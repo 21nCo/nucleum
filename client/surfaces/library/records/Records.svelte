@@ -2,6 +2,7 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { Arrangement } from "@21n/ui/elements/direction.enum";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import CollectionThumbnail from "@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte";
   import SpaceThumbnail from "@nucleum/features/spaces/thumbnail/SpaceThumbnail.svelte";
@@ -48,6 +49,8 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore } from "@datafn/svelte";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   type RecordItem =
     | INodeThumb
     | ICollection
@@ -86,6 +89,7 @@
     visibleProps?: IProperty[];
     onClick?: ((event: CustomEvent<RecordItem>) => void) | undefined;
   } = $props();
+  const isVisible = resolveHostVisibility();
   let parentBgIndex = 1;
   let multiSelectContext = $derived({
     resource,
@@ -102,24 +106,32 @@
       )
       .map((item) => item.id.toString())
   );
-  const collectionCountsStore = $derived.by(() =>
-    toSvelteDataStore(
-      datafn.relationCountsSignal(
+  const collectionCountsStore = $derived.by(() => {
+    const ids = collectionIds;
+    return toSvelteDataStore(
+      signalWhileVisible(
+        () =>
+          datafn.relationCountsSignal(
+            {
+              resource: Resource.collection,
+              relation: "items",
+              ids,
+              targetFilters: {
+                isArchived: { $ne: true },
+                trashedAt: { $is_null: true },
+                isAncestorInactive: { $ne: true }
+              }
+            },
+            datafnHeavyComputedSignalOptions
+          ),
         {
-          resource: Resource.collection,
-          relation: "items",
-          ids: collectionIds,
-          targetFilters: {
-            isArchived: { $ne: true },
-            trashedAt: { $is_null: true },
-            isAncestorInactive: { $ne: true }
-          }
-        },
-        datafnHeavyComputedSignalOptions
+          isVisible,
+          resources: [Resource.collection, Resource.node, Resource.objective]
+        }
       ),
       { initialData: {} }
-    )
-  );
+    );
+  });
 
   function asNodeThumb(item: RecordItem): INodeThumb {
     return item as INodeThumb;
@@ -455,7 +467,7 @@
             onClick={(e) => handleClick(e, item)}
           />
         {:else if resource === Resource.file}
-          <button
+          <UnstyledButton
             id={resourceIdToElementId("thumbnail", item.id, accessPoint)}
             data-id={item.id}
             class="relative h-40"
@@ -467,7 +479,7 @@
               isUseThumbnailIfAvailable={true}
               class={cn("h-full w-full rounded-md object-cover", {})}
             />
-          </button>
+          </UnstyledButton>
         {:else if resource === Resource.event}
           <EventThumbnail
             item={asEvent(item)}

@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import type { Snippet } from "svelte";
   import AppMenuSwitcher from "@nucleum/shell/leftPanel/appMenuSwitcher/AppMenuSwitcher.svelte";
   import { LayoutContext } from "@nucleum/shell/layout-mode.type";
@@ -12,6 +13,7 @@
   import LeftNavSettingsPopover from "@nucleum/shell/leftPanel/LeftNavSettingsPopover.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
   import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { onMount } from "svelte";
@@ -77,7 +79,8 @@
       "app-chrome flex items-center justify-center h-full w-full bg-bgs2",
       $appStore.currentComponent?.panel && {
         "rounded-lg border-none": isRounded,
-        "border-r border-chrome-line app-framed:border-r-0": !isRounded
+        "border-r border-chrome-line app-framed:border-r-0 [&:not(:has([data-side-panel]))]:border-r-0":
+          !isRounded
       }
     )}
   >
@@ -102,10 +105,10 @@
       onkeydown={handleLeftNavKeyDown}
       style={isRounded ? "height: calc(100% - 1rem);" : "height:100%"}
     >
-      <button
+      <UnstyledButton
         type="button"
         aria-label="Toggle sidebar width"
-        tabindex="-1"
+        tabindex={-1}
         class={cn("absolute inset-y-0 right-0 z-10 w-3 bg-transparent", {
           "cursor-w-resize": !isHideMenuLabels,
           "cursor-e-resize": isHideMenuLabels
@@ -114,7 +117,7 @@
           event.stopPropagation();
           handleToggleMenuLabels();
         }}
-      ></button>
+      />
       <div class="w-full flex flex-col gap-8 overflow-auto pt-3">
         <div
           class={cn(
@@ -137,16 +140,16 @@
               }}
               role="presentation"
             >
-              <button
+              <UnstyledButton
                 data-testid="leftnav-settings"
                 class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-bgs3 transition-colors duration-200"
-                use:popover={{
+                {@attach fromAction(popover, () => ({
                   content: LeftNavSettingsPopover,
                   id: "leftnav-settings-popover",
                   placement: Placement.Right,
                   triggerMethod: [PopoverTriggerMethod.CLICK],
                   offsetInPx: 10
-                }}
+                }))}
                 onclick={(event) => {
                   event.stopPropagation();
                 }}
@@ -156,7 +159,7 @@
                   size={Size.md}
                   class="text-fgs3"
                 />
-              </button>
+              </UnstyledButton>
             </div>
           {/if}
         </div>

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
-  import { Arrangement } from "@21n/ui/elements/direction.enum";
+  import { Arrangement, Placement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -26,6 +29,7 @@
     resolveTargetLabel
   } from "@nucleum/features/spaces/space.utils";
   import type { ISpaceWallContext } from "@nucleum/features/spaces/wall/space-wall.type";
+  import SpaceWallRemoveButton from "@nucleum/features/spaces/wall/SpaceWallRemoveButton.svelte";
   import SpaceWallPageCard from "@nucleum/features/spaces/wall/SpaceWallPageCard.svelte";
 
   let {
@@ -93,11 +97,15 @@
   data-resource-id={resourceId}
 >
   {#if status && isBlocked}
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-3 w-full p-3 rounded-md border border-brs2 bg-bgs2 text-left cursor-not-allowed"
       aria-disabled="true"
-      title={status.text}
+      {@attach fromAction(tooltip, () => ({
+        text: status.text,
+        isPerPointer: true,
+        direction: Placement.Bottom
+      }))}
       onclick={() => open()}
     >
       <span
@@ -123,11 +131,12 @@
         </span>
         <span class="text-b4 text-fgs3">{status.text}</span>
       </span>
-    </button>
+    </UnstyledButton>
   {:else if !target}
     <div
       class="w-full h-44 rounded-md border border-brs2 bg-bgs2 animate-pulse"
       aria-hidden="true"
+      aria-busy="true"
     ></div>
   {:else if isMarkdownPage}
     <SpaceWallPageCard
@@ -172,18 +181,6 @@
     />
   {/if}
   {#if wall.isEditMode}
-    <button
-      type="button"
-      class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-sm notouch:hover:bg-bgs2"
-      aria-label={`Remove ${label}`}
-      title="Remove from space"
-      data-testid="space-wall-remove"
-      onclick={(event) => {
-        event.stopPropagation();
-        wall.onDelete(item, label);
-      }}
-    >
-      <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
-    </button>
+    <SpaceWallRemoveButton {label} onRemove={() => wall.onDelete(item, label)} />
   {/if}
 </li>

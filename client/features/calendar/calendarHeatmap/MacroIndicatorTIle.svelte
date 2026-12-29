@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import type { YearlyData } from "@nucleum/features/calendar/calendarHeatmap/calendarHeatmap.types";
   let {
     data,
@@ -11,13 +12,13 @@
 </script>
 
 <span>
-  <button id="MaITile">
+  <UnstyledButton class="macro-indicator-tile" id="MaITile">
     {resolvedTileValue ?? ""}
-  </button>
+  </UnstyledButton>
 </span>
 
 <style>
-  button {
+  span :global(.macro-indicator-tile) {
     color: var(--colors-fg-s2, #545454);
     font-size: 14px;
     font-weight: 350;

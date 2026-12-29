@@ -37,8 +37,7 @@
 </script>
 
 <div class="w-full my-16 px-8 text-center flex flex-col gap-4 items-center">
-  <div class="text-[4rem] mb-4">
-    <!-- 🎉 -->
+  <div class="mb-4">
     <PlanIcon type={$account.plan?.plan} />
   </div>
 

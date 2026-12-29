@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -25,6 +26,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import {
     authClient,
     resolveAuthFnSessionMode
@@ -74,7 +76,7 @@
   async function handleClick() {
     if (!isValidFormData()) return;
     actionInProgress = true;
-    const client = await authClient();
+    const client = await authClient({ region: await resolveSignInRegion() });
     const sessionMode = isLoginFromExtension
       ? "hybrid"
       : resolveAuthFnSessionMode();
@@ -294,7 +296,7 @@
         />
       </div>
     {:else if mode !== "cloud-only" && !$view.isPortrait}
-      <button
+      <UnstyledButton
         class={cn(
           "group flex flex-col justify-center items-center w-full  p-3",
           {
@@ -317,7 +319,7 @@
             Single device use & free forever. No signup required.
           </div>
         {/if}
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
 </div>

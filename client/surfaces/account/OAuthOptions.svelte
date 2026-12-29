@@ -2,6 +2,7 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { properCase } from "@21n/shared-utils/text.utils";
   import { cn } from "@21n/ui/environment/presentation";
@@ -161,7 +162,9 @@
           onclick={() => onClick(provider)}
         />
       {:else}
-        <button
+        <UnstyledButton
+          type="button"
+          aria-label={"Continue with " + properCase(provider)}
           class="w-12 h-12 rounded-full flex items-center justify-center bg-bgs2 hover:bg-bgs2-striped"
           onclick={() => onClick(provider)}
         >
@@ -170,7 +173,7 @@
             size={Size.md}
             class="text-fgs1 fill-fgs1"
           />
-        </button>
+        </UnstyledButton>
       {/if}
     {/each}
   {/if}

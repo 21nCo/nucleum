@@ -46,22 +46,52 @@
   }
 
   /**
-   * For a submenu that takes focus on a keyboard open: Right arrow opens a
-   * closed submenu like Enter does, and Enter, Space or Right arrow on a
-   * submenu already shown, such as by hover, move focus into it without
-   * toggling it.
+   * Keeps the rest of a Space press, its repeats and its release, from the
+   * submenu item that now has focus and from the page's shortcuts. It ends on
+   * the release, or on the next press when the release was never seen, and not
+   * with the row, which can close while Space is still down.
+   */
+  function consumeHeldSpace() {
+    const view = rowRef?.ownerDocument.defaultView;
+    if (!view) return;
+    const consume = (event: KeyboardEvent) => {
+      if (event.key !== " ") return;
+      const isRepeat = event.type === "keydown" && event.repeat;
+      if (!isRepeat) {
+        view.removeEventListener("keydown", consume, true);
+        view.removeEventListener("keyup", consume, true);
+      }
+      if (event.type === "keydown" && !isRepeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    view.addEventListener("keydown", consume, true);
+    view.addEventListener("keyup", consume, true);
+  }
+
+  /**
+   * For a submenu that takes focus on a keyboard open: Space and Right arrow
+   * open a closed submenu like Enter does, and Enter, Space or Right arrow on
+   * a submenu already shown, such as by hover, move focus into it without
+   * toggling it. Enter opens through the browser's own click; Space cannot,
+   * because an app-wide key handler prevents that click, so the row keeps
+   * Space from that handler and its shortcuts, also while it stays held.
    */
   function handleKeydown(event: KeyboardEvent) {
     if (!isFocusedOnKeyboardOpen || !keyboardOpenKeys.includes(event.key))
       return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
+    if (event.key === " ") {
+      event.stopPropagation();
+      consumeHeldSpace();
+    }
     if (isSubmenuShown) {
       event.preventDefault();
       focusSubmenu();
       return;
     }
-    if (event.key !== "ArrowRight") return;
+    if (event.key === "Enter") return;
     event.preventDefault();
     rowRef?.click();
   }

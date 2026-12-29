@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { resizeListener } from "@21n/ui/actions/resize.action";
@@ -33,14 +35,14 @@
   const isConstrainedWidth = $derived(width > 0 && width < 200);
 </script>
 
-<button
+<UnstyledButton
   class="flex flex-col w-full px-1"
   onclick={() => {
     navigation.openResource(item.id, AccessMode.PAGE);
   }}
-  use:resizeListener={(el) => {
+  {@attach fromAction(resizeListener, () => (el) => {
     width = el.width;
-  }}
+  })}
 >
   <div
     class={cn("flex justify-between flex-wrap gap--2 w-full", {
@@ -69,4 +71,4 @@
   {#if !isConstrainedHeight}
     <LogThumbnailObjectivesInfo session={item} />
   {/if}
-</button>
+</UnstyledButton>

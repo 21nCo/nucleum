@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -43,7 +44,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "flex items-center justify-center whitespace-nowrap gap-2 text-b2 hover:text-aps1 hover:border-aps1 px-2 min-h-[2rem] hover:bg-aps3 group",
     {
@@ -68,4 +69,4 @@
   {#if !isHideLabel}
     <span>{isSaved ? "Saved to Memotron" : "Save to Memotron"}</span>
   {/if}
-</button>
+</UnstyledButton>

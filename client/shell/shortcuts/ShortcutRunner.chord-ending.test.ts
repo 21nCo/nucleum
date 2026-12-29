@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
   datafn: {
+    table: () => ({ signal: () => ({ subscribe: (fn: (records: object[]) => void) => { fn([]); return () => {}; }, dispose: () => {} }) }),
     kv: {
       signal: () => ({
         subscribe: (fn: (value: object) => void) => {

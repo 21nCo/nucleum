@@ -14,22 +14,40 @@
   import { onDestroy } from "svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-  import type { IActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import type {
+    FillEmbed,
+    IActiveCaptureStore
+  } from "@nucleum/features/memory/capture/capture.store";
+  import type { IUnsavedRecording } from "@nucleum/features/memory/capture/capture.type";
   import InlineErrorMessage from "@21n/ui/elements/text/InlineErrorMessage.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
+  import {
+    confirmationNotification,
+    toasts
+  } from "@nucleum/shared-state/notifications/notification.store";
+  import { isUploadFailureShown } from "@nucleum/shared-state/files/file-upload";
   import { cn } from "@21n/ui/environment/presentation";
+  import { logger } from "@nucleum/client/runtime/logging/logger";
 
   let {
     captureStore,
     accessPoint = ResourceAccessPoint.CAPTURE,
     creationContext = undefined,
+    embedBlockId = undefined,
+    embeddedId = undefined,
+    fillEmbed = undefined,
     onSaved = undefined,
     onClear = undefined
   }: {
     captureStore: IActiveCaptureStore;
     accessPoint?: ResourceAccessPoint;
     creationContext?: IRecordId | undefined;
+    /** Embed block the recording is made in; the capture store keeps a recording it could not save under it. */
+    embedBlockId?: IRecordId | undefined;
+    /** What that block refers to in this view. */
+    embeddedId?: IRecordId | undefined;
+    /** Puts a stored recording into that block of this view. */
+    fillEmbed?: FillEmbed | undefined;
     onSaved?: ((result: any) => void) | undefined;
     onClear?: (() => void) | undefined;
   } = $props();
@@ -43,7 +61,40 @@
   let record: RecordPlugin;
   let isShowPreview = $state(false);
   let error = $state<string | undefined>(undefined);
+  let isSavingRecording = false;
+  /** What the embed block referred to when the recording started. */
+  let recordedReference: IRecordId | undefined;
+  /** The recording finished in this view, until it is stored or kept. */
+  let finishedData: Blob | undefined;
+  let isRecordingUnsaved = $state(false);
+  let isRecordingFinished = $state(false);
+  const unsavedRecording = $derived.by(() => {
+    if (accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED) {
+      return $captureStore.unsavedRecording;
+    }
+    return embedBlockId
+      ? $captureStore.unsavedEmbedRecordings?.[embedBlockId]
+      : undefined;
+  });
+  /** A recording whose save started in an earlier view of this embed. */
+  const savingRecording = $derived(
+    embedBlockId && !isShowPreview && !unsavedRecording
+      ? captureStore.resolveSavingEmbedRecording(embedBlockId)
+      : undefined
+  );
+  const shownRecording = $derived(unsavedRecording ?? savingRecording);
   const currentColors: any = retrieveCurrentColors($appearance);
+
+  $effect(() => {
+    if (
+      isRecordingUnsaved &&
+      accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+    ) {
+      return captureStore.holdForEmbedRecorder(
+        isRecordingFinished ? PlayActionState.STOPPED : recordingState
+      );
+    }
+  });
 
   onDestroy(() => {
     cleanup();
@@ -51,6 +102,8 @@
 
   function startRecording() {
     isShowPreview = true;
+    recordedReference = embeddedId || undefined;
+    finishedData = undefined;
     if (record?.isRecording()) {
       record.unAll();
       record.destroy();
@@ -61,6 +114,8 @@
       createWaveSurferForLiveVisualizer();
       record.startRecording().then(() => {
         recordingState = PlayActionState.RUNNING;
+        isRecordingFinished = false;
+        isRecordingUnsaved = true;
       });
     }, 10);
   }
@@ -91,6 +146,7 @@
       wavesurfer.destroy();
     }
     recordingState = PlayActionState.NOT_STARTED;
+    isRecordingUnsaved = false;
     url = "";
     blobRefernce = null;
     isShowPreview = false;
@@ -125,23 +181,77 @@
 
     record.on("record-end", (blob: Blob) => {
       blobRefernce = blob;
+      isRecordingFinished = true;
       onFinish();
     });
   }
 
+  /**
+   * An embed hands its recording over before the waveform image is ready, so a
+   * discard in between reaches it. Capture waits for the image, since its save
+   * removes the waveform.
+   */
   async function onFinish() {
-    const waveformBlob = await resolveWaveFormBlob();
-    const result = await captureStore.saveAudioRecording(
-      blobRefernce,
-      recordingDuration,
-      {
-        isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
-        creationContext,
-        thumbnailBlob: waveformBlob,
-        source: captureSource()
+    const data = blobRefernce;
+    finishedData = data;
+    const duration = recordingDuration;
+    const waveForm = resolveWaveFormBlob();
+    await saveRecording({
+      data,
+      duration,
+      embeddedId: recordedReference,
+      thumbnailBlob: embedBlockId ? waveForm : await waveForm
+    });
+  }
+
+  /**
+   * The save can end after this view and its block are gone, so what it needs
+   * of them is read before.
+   */
+  async function saveRecording(
+    recording: Omit<IUnsavedRecording, "thumbnailBlob"> & {
+      thumbnailBlob?: Blob | Promise<Blob | undefined>;
+    }
+  ) {
+    if (isSavingRecording) return;
+    const blockId = embedBlockId;
+    const fill = fillEmbed;
+    if (
+      blockId &&
+      captureStore.isSavingEmbedRecording(blockId, recording.data)
+    ) {
+      return;
+    }
+    isSavingRecording = true;
+    try {
+      const result = await captureStore.saveAudioRecording(
+        recording.data,
+        recording.duration,
+        {
+          isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+          creationContext,
+          embedBlockId: blockId,
+          embeddedId: recording.embeddedId,
+          fillEmbed: fill,
+          thumbnailBlob: recording.thumbnailBlob,
+          source: captureSource()
+        }
+      );
+      if (captureStore.isDiscardedRecording(recording.data)) return;
+      if (fill) onClear?.();
+      else if (result || !unsavedRecording) onSaved?.(result);
+    } catch (error) {
+      const message = "Recording not saved. Keep this open and try again.";
+      if (!captureStore.reportNoteNotStored(error, message)) {
+        if (!blockId) throw error;
+        logger.error({ at: "AudioCapture.saveRecording", error });
+        if (!isUploadFailureShown(error)) toasts.error(message);
       }
-    );
-    onSaved?.(result);
+      cleanup();
+    } finally {
+      isSavingRecording = false;
+      isRecordingUnsaved = false;
+    }
   }
 
   async function resolveWaveFormBlob() {
@@ -155,14 +265,15 @@
   }
 
   function onGoBack() {
-    if (recordingState !== PlayActionState.NOT_STARTED) {
+    const shownData = isShowPreview ? undefined : shownRecording?.data;
+    if (recordingState !== PlayActionState.NOT_STARTED || shownRecording) {
       confirmationNotification.notify({
         title: "Are you sure you want to go back?",
         message: "You will lose your recording.",
         confirmAction: {
           label: "Go back",
           callback: async () => {
-            proceedToGoBack();
+            proceedToGoBack(shownData);
           }
         }
       });
@@ -171,9 +282,17 @@
     }
   }
 
-  function proceedToGoBack() {
+  /**
+   * Gives up the recording of this view only. Another one of the same block is
+   * offered next, so the recorder stays open for it.
+   */
+  function proceedToGoBack(shownData?: Blob) {
     cleanup();
-    onClear?.();
+    const data = shownData ?? finishedData;
+    if (embedBlockId && data) {
+      captureStore.discardEmbedRecording(embedBlockId, data);
+    }
+    if (!embedBlockId || !unsavedRecording) onClear?.();
   }
 </script>
 
@@ -199,6 +318,10 @@
           {formatSeconds(recordingDuration, TimeFormat.CLOCK)}
         </p>
       </div>
+    {:else if shownRecording}
+      <p class="m-auto text-h1 font-medium text-fgs2">
+        {formatSeconds(shownRecording.duration, TimeFormat.CLOCK)}
+      </p>
     {/if}
   </div>
   {#if $view.isConstrainedWidth || recordingState === PlayActionState.NOT_STARTED}
@@ -219,7 +342,17 @@
             : undefined}
           style={ButtonStyle.PLAIN}
         />
-        {#if recordingState === PlayActionState.NOT_STARTED}
+        {#if unsavedRecording}
+          <PlayerControl
+            onclick={() => saveRecording(unsavedRecording)}
+            icon="save"
+            type={ButtonVariant.PRIMARY}
+            label="Save"
+            size={Size.lg}
+          />
+        {:else if savingRecording}
+          <p class="m-auto text-b2 text-fgs2">Saving...</p>
+        {:else if recordingState === PlayActionState.NOT_STARTED}
           <PlayerControl
             onclick={startRecording}
             icon="microphone"

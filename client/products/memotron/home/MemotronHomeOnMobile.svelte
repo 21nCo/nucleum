@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { setContext } from "svelte";
+  import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -28,6 +30,8 @@
   } from "@nucleum/shared-state/notifications/notification.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { inlineToasts } from "@nucleum/shared-state/notifications/notification.store";
   import NotificationListener from "@nucleum/shell/notifications/NotificationListener.svelte";
   import FileUploader from "@nucleum/features/memory/capture/FileUploader.svelte";
@@ -47,14 +51,23 @@
   let captureStore = $state<IActiveCaptureStore>(
     ActiveCaptureStore.resolve(captureId)
   );
+  setContext(Context.CAPTURE, {
+    get id() {
+      return captureStore.id;
+    }
+  });
   let writerRef = $state<Writer | null>(null);
   const isBoxedLayout = true;
   let inlineToast = $state<InlineToast | null>(null);
   const dev_isExpandableCaptureSection = false;
   let dev_iosCameraCaptureMethod: "input" | "swift-relay" = "input";
-  let cameraCaptureRef = $state<HTMLInputElement>();
+  let cameraCaptureRef = $state<HTMLInputElement | null>(null);
   const transitionDuration = 250;
   initializeCaptureStore();
+  /** Files that are not saved yet keep the capture view open, so nothing else replaces them. */
+  const isCapturing = $derived(
+    mode === "capture" || !!$captureStore.selectedFiles
+  );
 
   function initializeCaptureStore() {
     captureId = generateResourceId(Resource.capture);
@@ -99,18 +112,37 @@
   }
 
   function onClear() {
+    if (captureStore.holdForUnsavedEmbedRecording()) {
+      mode = "capture";
+      return;
+    }
     reset();
   }
 
   async function onSave() {
-    await captureStore.save();
-    reset();
+    if (await captureStore.save()) reset();
   }
 
   function reset() {
     mode = undefined;
     captureStore.reset();
     initializeCaptureStore();
+  }
+
+  /**
+   * Starts the next upload on a new draft ID so its writes cannot race the
+   * saved draft's cleanup. Keeps the upload view and its links toggle open.
+   */
+  function startNextFileDraft(store: IActiveCaptureStore) {
+    if (store !== captureStore) return;
+    const { isLinksExpanded, isEmpty } = store.get();
+    initializeCaptureStore();
+    captureStore.update((prev) => ({
+      ...prev,
+      method: CaptureMethod.UPLOAD,
+      isLinksExpanded,
+      isEmpty
+    }));
   }
 
   function onInlineToastEvent(event: CustomEvent<InlineToast>) {
@@ -133,8 +165,7 @@
   }
 
   async function handleCapture(e: Event) {
-    await captureStore.handleCapture(e);
-    reset();
+    if (await captureStore.handleCapture(e)) reset();
   }
 
   function focusWriter() {
@@ -155,9 +186,9 @@
     isFullPage={true}
   />
 {:else}
-  <PhoneHome isSlotExpanded={mode === "capture"}>
+  <PhoneHome isSlotExpanded={isCapturing}>
     {#snippet slot()}
-      {#if mode === "capture"}
+      {#if isCapturing || $captureStore.method === CaptureMethod.UPLOAD}
         <div
           class="flex items-center p-4"
           in:fly={{
@@ -166,15 +197,17 @@
             easing: quintOut
           }}
         >
-          <CaptureTopBar
-            {captureStore}
-            isHomeContext={true}
-            onFocusBody={() => {
-              writerRef?.focus();
-            }}
-            {onClear}
-            {onSave}
-          />
+          {#key `${captureId}:${$captureStore.refreshId}`}
+            <CaptureTopBar
+              {captureStore}
+              isHomeContext={true}
+              onFocusBody={() => {
+                writerRef?.focus();
+              }}
+              {onClear}
+              {onSave}
+            />
+          {/key}
         </div>
       {/if}
 
@@ -224,7 +257,7 @@
       {/if}
       <div
         class={cn("flex-1 min-h-0 overflow-y-auto", {
-          "mt-4": mode === undefined,
+          "mt-4": !isCapturing,
           "bg-bgs1 border-t border-brs2": isBoxedLayout,
           "rounded-t-[32px]": dev_isExpandableCaptureSection
         })}
@@ -236,29 +269,30 @@
                 "w-full flex items-start bg-bgs1 text-left mb-4 relative",
                 {
                   "p-4 rounded-lg": !isBoxedLayout,
-                  "min-h-32 grow": mode === undefined,
-                  "h-full": mode === "capture"
+                  "min-h-32 grow": !isCapturing,
+                  "h-full": isCapturing
                 }
               )}
             >
               <!-- Double entry here to avoid keyboard adjustment issues on iOS Webview -->
-              <button
-                type="button"
-                aria-label="Focus capture editor"
-                class={cn("absolute w-full h-full", {
-                  "z-50": mode === undefined,
-                  "-z-10": mode === "capture"
-                })}
-                onclick={() => {
-                  focusWriter();
-                  if (!mode) setModeToCapture();
-                }}
-              ></button>
+              {#if $captureStore.method === CaptureMethod.MARKDOWN}
+                <UnstyledButton
+                  type="button"
+                  aria-label="Focus capture editor"
+                  class={cn("absolute w-full h-full", {
+                    "z-50": !isCapturing,
+                    "-z-10": isCapturing
+                  })}
+                  onclick={() => {
+                    focusWriter();
+                    if (!mode) setModeToCapture();
+                  }}
+                />
+              {/if}
               {#if $captureStore.method === CaptureMethod.CAMERA && dev_iosCameraCaptureMethod === "input" && $context.isEmbed && $context.os === OperatingSystem.IOS}
                 <!-- <CameraCaptureUsingInput {captureStore} /> -->
-                <input
-                  bind:this={cameraCaptureRef}
-                  type="file"
+                <FileInput
+                  bind:element={cameraCaptureRef}
                   accept="image/*"
                   capture="environment"
                   onchange={handleCapture}
@@ -267,7 +301,12 @@
                   class="hidden"
                 />
               {:else if $captureStore.method === CaptureMethod.UPLOAD && !($context.isEmbed && $context.os === OperatingSystem.IOS)}
-                <FileUploader {captureStore} {onClear} />
+                <FileUploader
+                  {captureStore}
+                  {onClear}
+          saveUploadDetails={true}
+                  onFilesSaved={startNextFileDraft}
+                />
               {:else}
                 {#key $captureStore.refreshId}
                   <Writer
@@ -281,7 +320,7 @@
                 {/key}
               {/if}
             </div>
-            {#if mode === undefined && $account.dataMode !== UserDataMode.LOCAL && $context.isInOfflineMode}
+            {#if !isCapturing && $account.dataMode !== UserDataMode.LOCAL && $context.isInOfflineMode}
               <div class="py-1.5">
                 <InlineInfoBanner
                   type={InfoTextType.WARNING}
@@ -291,7 +330,7 @@
               </div>
             {/if}
           </div>
-          {#if !mode}
+          {#if !isCapturing}
             <TypeSelectorOnMobile
               selected={$captureStore.method}
               onCapture={handleCapture}

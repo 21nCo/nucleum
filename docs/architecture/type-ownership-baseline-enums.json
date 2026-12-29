@@ -1,0 +1,420 @@
+{
+  "baseline": "32154c37",
+  "enums": {
+    "client/application/taco/taco.type.ts": {
+      "TranscriptionModel": "export enum TranscriptionModel {\n    TINY_EN = \"tiny.en\",\n    BASE_EN = \"base.en\",\n    SMALL_EN = \"small.en\",\n    MEDIUM_EN = \"medium.en\",\n    DISTILL_SMALL_EN = \"distil-small.en\"\n}"
+    },
+    "client/components/nestedList/nestedList.type.ts": {
+      "NestedListStyle": "export enum NestedListStyle {\n    DEFAULT = \"DEFAULT\",\n    OUTLINED = \"OUTLINED\"\n}"
+    },
+    "client/datafn/resource.type.ts": {
+      "AccessMode": "export enum AccessMode {\n    INLINE = \"inline\",\n    SPLIT = \"split\",\n    FSPLIT = \"fsplit\",\n    POP = \"r\",\n    FULL = \"full\",\n    TAB = \"tab\",\n    OPEN_IN_BACKGROUND = \"open-in-background\",\n    SLIDESHOW = \"slideshow\",\n    SHEET = \"sheet\",\n    RIGHT = \"right\",\n    MAIN = \"m\"\n}",
+      "ResourceActionType": "export enum ResourceActionType {\n    BROWSE = \"browse\",\n    OPEN = \"open\",\n    CREATE = \"create\",\n    EDIT = \"edit\",\n    ARCHIVE = \"archive\",\n    UNARCHIVE = \"unarchive\",\n    DELETE = \"delete\",\n    RESTORE = \"restore\",\n    SHARE = \"share\",\n    EXPORT = \"export\",\n    FOCUS = \"focus\",\n    PIN = \"pin\",\n    UNPIN = \"unpin\",\n    SELECT = \"select\",\n    STAR = \"star\",\n    UNSTAR = \"unstar\",\n    DUPLICATE = \"duplicate\",\n    LOCK = \"lock\",\n    UNLOCK = \"unlock\",\n    LINK = \"link\",\n    UNLINK = \"unlink\",\n    ADD_TO = \"ADD_TO\",\n    MOVE = \"move\",\n    CONVERT = \"convert\",\n    REMOVE_FROM = \"REMOVE_FROM\",\n    EDIT_TITLE = \"EDIT_TITLE\",\n    EDIT_LINKS = \"EDIT_LINKS\",\n    EDIT_NOTES = \"EDIT_NOTES\",\n    EDIT_COVER = \"EDIT_COVER\",\n    COPY_LINK = \"COPY_LINK\",\n    COPY_CONTENTS = \"COPY_CONTENTS\",\n    TOGGLE_READ_MODE = \"TOGGLE_READ_MODE\",\n    TOGGLE_FOCUS_MODE = \"TOGGLE_FOCUS_MODE\",\n    SET_COVER_PHOTO = \"SET_COVER_PHOTO\"\n}",
+      "ResourceAccessPoint": "export enum ResourceAccessPoint {\n    BROWSER = \"browser\",\n    LIBRARY = \"library\",\n    JOURNAL = \"journal\",\n    TABS = \"tabs\",\n    SELF = \"self\",\n    OTHER = \"other\",\n    NODE = \"node\",\n    NODE_LINKS = \"nodelinks\",\n    DEFAULT_RIGHT_PANE_LINKS = \"defaultrightpanelinks\",\n    NODE_TRACES = \"nodetraces\",\n    COLLECTION = \"collection\",\n    SEARCH_RESULT = \"searchresult\",\n    MARKDOWN_EMBED = \"markdownembed\",\n    MARKDOWN_MENTION = \"markdownmention\",\n    MARKDOWN = \"markdown\",\n    COMBINATION = \"combination\",\n    CAPTURE = \"capture\",\n    CLIPPER = \"clipper\",\n    PICKER = \"picker\",\n    FORM = \"form\",\n    OBJECTIVE = \"objective\",\n    FOCUS = \"focus\",\n    CALENDAR = \"calendar\",\n    ANALYTICS = \"analytics\",\n    MAP = \"map\"\n}",
+      "ResourceAccessPointState": "export enum ResourceAccessPointState {\n    DEFAULT = \"default\",\n    EDIT = \"edit\",\n    SEARCH = \"search\"\n}"
+    },
+    "client/extensions/clipper/contentScripts/KindleHighlights.types.ts": {
+      "contentType": "export enum contentType {\n    BookNode = \"KINDLE_NOTES&HIGHLIGHTS_BOOK\",\n    HighlightNode = \"KINDLE_NOTE&HIGHLIGHT\"\n}",
+      "kindleSyncState": "export enum kindleSyncState {\n    Sync = \"SYNC\",\n    Syncing = \"SYNCING\",\n    Synced = \"Synced\"\n}"
+    },
+    "client/extensions/clipper/contentScripts/types.ts": {
+      "SyncStatus": "export enum SyncStatus {\n    SYNCED = \"SYNCED\",\n    SYNCING = \"SYNCING\",\n    NOT_SYNCED = \"NOT_SYNCED\",\n    ERRORED = \"ERRORED\"\n}"
+    },
+    "client/extensions/clipper/sidePanel/sidePanel.type.ts": {
+      "SidePanelPageType": "export enum SidePanelPageType {\n    DEFAULT = \"default\",\n    MEMOTRON = \"memotron\",\n    UNSUPPORTED = \"unsupported\"\n}"
+    },
+    "client/extensions/extension.store.ts": {
+      "DatafnExtensionMethod": "export enum DatafnExtensionMethod {\n    PULL = \"pull\",\n    RECONCILE = \"reconcile\",\n    SELECT_MANY = \"selectMany\",\n    SELECT = \"select\",\n    MUTATION = \"mutation\",\n    KV_MERGE = \"kvMerge\"\n}"
+    },
+    "client/features/calendar/birdView/Birdview.type.ts": {
+      "Itemtype": "export enum Itemtype {\n    YEAR = \"YEAR\",\n    MONTH = \"MONTH\",\n    DAY = \"DAY\"\n}"
+    },
+    "client/features/calendar/calendar.type.ts": {
+      "CalendarLayout": "export enum CalendarLayout {\n    Classic = \"classic\",\n    Bird = \"bird\",\n    Heatmap = \"heatmap\"\n}",
+      "CalendarColumnPanel": "export enum CalendarColumnPanel {\n    Timeline = \"timeline\",\n    Overview = \"overview\",\n    Notes = \"notes\",\n    Activity = \"activity\",\n    Tasks = \"tasks\"\n}",
+      "CalendarHistoryTab": "export enum CalendarHistoryTab {\n    ALL = \"all\",\n    FOCUS_SESSIONS = \"focus-sessions\",\n    NODES = \"nodes\",\n    ACTIVITY = \"activity\"\n}",
+      "CalendarExpansionMode": "export enum CalendarExpansionMode {\n    JOURNAL = \"journal\",\n    TIMELINE = \"timeline\"\n}",
+      "CalendarColumnLayout": "export enum CalendarColumnLayout {\n    FULL = \"full\",\n    SPLIT = \"split\",\n    TABS = \"tabs\"\n}",
+      "CalendarTileIndicatorDisplayType": "export enum CalendarTileIndicatorDisplayType {\n    DOTS = \"dots\",\n    METRICS = \"metrics\",\n    EXPANDED = \"expanded\"\n}"
+    },
+    "client/features/calendar/calendarHeatmap/calendarHeatmap.types.ts": {
+      "TileAppearance": "export enum TileAppearance {\n    DEFAULT,\n    FTile,\n    MTile,\n    LTile\n}",
+      "TileScale": "export enum TileScale {\n    DAYS = \"Days\",\n    MONTHS = \"Months\",\n    YEARS = \"Years\"\n}",
+      "CalendarHmVariant": "export enum CalendarHmVariant {\n    YEARS_SWITCH,\n    SCALE_SWITCH,\n    PLAIN\n}"
+    },
+    "client/features/collections/collection.type.ts": {
+      "CollectionType": "export enum CollectionType {\n    TYPED = \"TYPED\",\n    UNTYPED = \"UNTYPED\",\n    QUERY = \"QUERY\",\n    SYNCED = \"SYNCED\"\n}",
+      "CollectionLayout": "export enum CollectionLayout {\n    BOARD = \"BOARD\",\n    TABLE = \"TABLE\",\n    CALENDAR = \"CALENDAR\",\n    MAP = \"MAP\"\n}",
+      "CollectionObjectKey": "export enum CollectionObjectKey {\n    typeToExtend = \"typeToExtend\",\n    isCaptureShortcutEnabled = \"isCaptureShortcutEnabled\"\n}"
+    },
+    "client/features/collections/properties/property.type.ts": {
+      "PropertyType": "export enum PropertyType {\n    TEXT = \"text\",\n    NUMBER = \"number\",\n    EMAIL = \"email\",\n    URL = \"url\",\n    SINGLE_SELECT = \"single-select\",\n    MULTI_SELECT = \"multi-select\",\n    UNIVERSAL = \"universal\",\n    CHECKBOX = \"checkbox\",\n    RATING = \"rating\",\n    DATE = \"date\",\n    RANGE = \"range\",\n    LINK_LIST = \"link-list\",\n    FILE = \"file\",\n    CREATED_TIME = \"created-time\",\n    MODIFIED_TIME = \"modified-time\",\n    CREATED_BY = \"created-by\",\n    MODIFIED_BY = \"modified-by\",\n    LOCATION = \"location\",\n    NUMBER_OF_VISITS = \"number-of-visits\",\n    SYSTEM_ID = \"system-id\",\n    FORMULA = \"formula\",\n    AI_AUTOFILL = \"ai-autofill\",\n    CUSTOM_ID = \"custom-id\",\n    LINKS_COUNT = \"links-count\",\n    COLORS = \"colors\",\n    SCENE = \"scene\",\n    TIME_TRACKING = \"time-tracking\",\n    CALENDAR_EVENT = \"calendar-event\",\n    OBJECTIVE = \"objective\",\n    GIT = \"git\"\n}",
+      "UniversalPropertyType": "export enum UniversalPropertyType {\n    NONE = \"none\",\n    COUNTRY = \"country\",\n    LANGUAGE = \"language\",\n    CURRENCY = \"currency\",\n    CONTINENT = \"continent\",\n    TIMEZONE = \"timezone\",\n    WEATHER = \"weather\",\n    MOOD_LOG = \"mood-log\",\n    REACTION = \"reaction\",\n    DAY_OF_WEEK = \"day-of-week\",\n    MONTH = \"month\"\n}"
+    },
+    "client/features/collections/properties/propertyTypeSelector/propertyTypeSelector.type.ts": {
+      "PropertyTypeMode": "export enum PropertyTypeMode {\n    MANUAL = \"manual\",\n    AUTO = \"auto\"\n}",
+      "PropertyTypeGroup": "export enum PropertyTypeGroup {\n    DEFAULT = \"default\",\n    TEXT = \"text\",\n    SELECT = \"select\",\n    WIZARD = \"wizard\",\n    SYSTEM = \"system\",\n    RULE_BASED = \"rule-based\",\n    DETECTION = \"detection\",\n    INTEGRATION = \"integration\"\n}"
+    },
+    "client/features/files/file.type.ts": {
+      "FileType": "export enum FileType {\n    IMAGE = \"image\",\n    VIDEO = \"video\",\n    AUDIO = \"audio\",\n    PDF = \"application\",\n    UNKNOWN = \"unknown\"\n}"
+    },
+    "client/features/focus/analytics/analytics.types.ts": {
+      "AnalyticsCardGrouping": "export enum AnalyticsCardGrouping {\n    DEFAULT = \"DEFAULT\",\n    TOP_LEVEL_OBJECTIVES = \"TOP_LEVEL_OBJECTIVES\",\n    TAGS = \"TAGS\"\n}",
+      "AnalyticsCardType": "export enum AnalyticsCardType {\n    PIE = \"pie\",\n    DONUT = \"donut\",\n    BAR = \"bar\",\n    LINE = \"line\",\n    AREA = \"area\",\n    TOP_N = \"top_n\",\n    TARGETS = \"targets\",\n    METRICS = \"metrics\",\n    CALENDAR = \"calendar\",\n    HOURLY = \"hourly\",\n    SUNBURST = \"sunburst\",\n    TREEMAP = \"treemap\",\n    HOURLY_HEATMAP = \"hourly_heatmap\"\n}"
+    },
+    "client/features/focus/goals/goal.type.ts": {
+      "ObjectiveType": "export enum ObjectiveType {\n    INDEFINITE = \"INDEFINITE\",\n    DEFINITE = \"DEFINITE\",\n    ROUTINE = \"ROUTINE\"\n}",
+      "SubObjectivesLayout": "export enum SubObjectivesLayout {\n    DEFAULT = \"DEFAULT\",\n    TREE = \"TREE\",\n    STEPS = \"STEPS\",\n    TABS = \"TABS\",\n    BOARDS = \"BOARDS\"\n}",
+      "ObjectiveStatus": "export enum ObjectiveStatus {\n    NOT_STARTED = \"NOT_STARTED\",\n    IN_PROGRESS = \"IN_PROGRESS\",\n    COMPLETED = \"COMPLETED\"\n}"
+    },
+    "client/features/focus/logs/log.type.ts": {
+      "SessionType": "export enum SessionType {\n    PREDEFINED_INTERVALS = \"PREDEFINED_INTERVALS\",\n    COUNTDOWN = \"COUNTDOWN\",\n    COUNTUP = \"COUNTUP\",\n    MANUAL_ENTRY = \"MANUAL_ENTRY\"\n}",
+      "LastActionPerformed": "export enum LastActionPerformed {\n    START_TIME_CHANGED = \"START_TIME_CHANGED\",\n    END_TIME_CHANGED = \"END_TIME_CHANGED\",\n    DURATION_CHANGED = \"DURATION_CHANGED\"\n}"
+    },
+    "client/features/focus/tasks/task.type.ts": {
+      "TaskSubTypeForSwitcher": "export enum TaskSubTypeForSwitcher {\n    BY_DATE = \"bydate\",\n    BY_MONTH = \"bymonth\",\n    OVERDUE = \"overdue\",\n    WITHOUT_DUE_DATE = \"without-due-date\",\n    WITHOUT_OBJECTIVE = \"without-objective\"\n}",
+      "TaskDueDateFilter": "export enum TaskDueDateFilter {\n    ALL = \"all\",\n    OVERDUE = \"overdue\",\n    WITHOUT_DUE_DATE = \"without-due-date\"\n}"
+    },
+    "client/features/memory/audio/AudioToMarkdown.type.ts": {
+      "ListKeys": "export enum ListKeys {\n    OL = \"ol\",\n    OL_CHILD = \"olchild\",\n    OL_SUB_CHILD = \"olsubchild\",\n    OL_SUB_SUB_CHILD = \"olsubsubchild\",\n    UL = \"ul\",\n    UL_CHILD = \"ulchild\",\n    UL_SUB_CHILD = \"ulsubchild\",\n    UL_SUB_SUB_CHILD = \"ulsubsubchild\"\n}",
+      "HeadingKeys": "export enum HeadingKeys {\n    H1 = \"h1\",\n    H2 = \"h2\",\n    H3 = \"h3\",\n    H4 = \"h4\",\n    H5 = \"h5\",\n    H6 = \"h6\"\n}",
+      "InlineKeys": "export enum InlineKeys {\n    ITALIC = \"italic\",\n    BOLD = \"bold\"\n}",
+      "BlockKeys": "export enum BlockKeys {\n    SIMPLE_TEXT = \"simpletext\",\n    QUOTE = \"quote\",\n    DIVIDER = \"divider\",\n    DOUBLE_DIVIDER = \"doubledivider\"\n}"
+    },
+    "client/features/memory/audio/audio.type.ts": {
+      "AudioView": "export enum AudioView {\n    TRANSCRIPTION = \"Transcription\",\n    MARKDOWN = \"Markdown\",\n    SUMMARY = \"Summary\"\n}"
+    },
+    "client/features/memory/capture/capture.type.ts": {
+      "CaptureMethod": "export enum CaptureMethod {\n    MARKDOWN = \"MARKDOWN\",\n    NOTE = \"NOTE\",\n    AUDIO = \"AUDIO\",\n    CAMERA = \"CAMERA\",\n    SKETCH = \"SKETCH\",\n    CANVAS = \"CANVAS\",\n    WEB = \"WEB\",\n    UPLOAD = \"UPLOAD\",\n    SCAN = \"SCAN\",\n    PASTE = \"PASTE\"\n}"
+    },
+    "client/features/memory/common/clip.type.ts": {
+      "ClipperExtensionEvent": "export enum ClipperExtensionEvent {\n    CLIPS_CHANGED = \"CLIPS_CHANGED\",\n    PAGE_SAVING_STATUS = \"PAGE_SAVING_STATUS\",\n    RESOLVE_TEXT_HIGHLIGHTS_ORDER = \"RESOLVE_TEXT_HIGHLIGHTS_ORDER\",\n    SCREENSHOT = \"screenshot\",\n    SAVE_WEBPAGE = \"SAVE_WEBPAGE\",\n    TAKE_SCREENSHOT_SHORTCUT = \"TAKE_SCREENSHOT_SHORTCUT\",\n    REFRESH_CLIPS_RENDERING = \"REFRESH_CLIPS_RENDERING\",\n    MUTATION_RELAY = \"MUTATION_RELAY\",\n    START_SYNC = \"START_SYNC\",\n    REFRESH_CLIP = \"REFRESH_CLIP\",\n    MINIMIZE_TOOLBAR = \"MINIMIZE_TOOLBAR\",\n    TOGGLE_TOOLBAR_VISIBILITY = \"TOGGLE_TOOLBAR_VISIBILITY\",\n    ACTIVATE_LINK_BOX = \"ACTIVATE_LINK_BOX\",\n    ON_COLLECTION_LINK_CHANGES = \"ON_COLLECTION_LINK_CHANGES\"\n}",
+      "ClipperElementIdentifier": "export enum ClipperElementIdentifier {\n    MAIN_TWEET_POST = \"memotron-clipper-main-tweet-post\"\n}"
+    },
+    "client/features/memory/linking/link.type.ts": {
+      "LinkType": "export enum LinkType {\n    DIRECT = \"DIRECT\",\n    MENTION = \"MENTION\",\n    SUGGESTION = \"SUGGESTION\"\n}"
+    },
+    "client/features/memory/markdown/md.type.ts": {
+      "InlineType": "export enum InlineType {\n    MENTION = \"MENTION\",\n    DATE = \"DATE\",\n    LINK = \"LINK\",\n    LINK_MENTION = \"LINK_MENTION\",\n    CODE = \"CODE\",\n    BOLD = \"BOLD\",\n    ITALIC = \"ITALIC\",\n    UNDERLINE = \"UNDERLINE\",\n    STRIKE = \"STRIKE\",\n    SUBSCRIPT = \"SUBSCRIPT\",\n    SUPERSCRIPT = \"SUPERSCRIPT\"\n}",
+      "BlockContext": "export enum BlockContext {\n    DEFAULT = \"DEFAULT\",\n    LIST_CHILD = \"LIST_CHILD\"\n}",
+      "BlockAction": "export enum BlockAction {\n    CONVERT = \"convert\",\n    INSERT = \"insert\",\n    INSERT_MANY = \"insert_many\",\n    MENTION = \"mention\",\n    DELETE = \"delete\",\n    DELETE_MANY = \"delete_many\",\n    MOVEUP = \"moveup\",\n    MOVEDOWN = \"movedown\",\n    LINK = \"link\",\n    DUPLICATE = \"duplicate\",\n    COPY_LINK = \"COPY_LINK\",\n    INSERT_ABOVE = \"INSERT_ABOVE\",\n    INSERT_BELOW = \"INSERT_BELOW\",\n    COPY_BLOCK_TEXT = \"COPY_BLOCK_TEXT\",\n    GO_TO_EXTERNAL_LINK = \"GO_TO_EXTERNAL_LINK\",\n    FOCUS = \"FOCUS\",\n    OPEN_AS_SPLIT = \"OPEN_AS_SPLIT\",\n    OPEN_IN_FULL_SCREEN = \"OPEN_IN_FULL_SCREEN\",\n    OPEN_AS_TAB = \"OPEN_AS_TAB\",\n    COLOR = \"COLOR\",\n    CALLOUT_SETTINGS = \"CALLOUT_SETTINGS\",\n    SHORTCUTS = \"SHORTCUTS\",\n    DOWNLOAD = \"DOWNLOAD\",\n    EMBED_PREVIEW_TOGGLE = \"EMBED_PREVIEW_TOGGLE\",\n    CHANGE = \"change\",\n    TAB = \"tab\",\n    SHIFT_TAB = \"shifttab\",\n    BACKSPACE_WITH_CONTENT = \"BACKSPACE_WITH_CONTENT\",\n    PASTE = \"paste\"\n}"
+    },
+    "client/features/memory/memory-action.enum.ts": {
+      "MemotronAction": "export enum MemotronAction {\n    PREVIEW_IMAGE_UPLOADER = \"preview-image-uploader\",\n    CAPTURE = \"capture\",\n    CAPTURE_DND = \"capture-dnd\",\n    CAPTURE_SECONDARY = \"capture2\",\n    JOURNAL_MODAL_VIEWER = \"journal-modal-viewer\",\n    SERENDIPITY = \"serendipity\",\n    PUBLISH = \"publish\",\n    HISTORY = \"history\",\n    EDIT_COLLECTION_PROPERTIES = \"edit-collection-properties\",\n    CREATE_TYPE = \"create-type\",\n    LIBRARY = \"library\",\n    SEARCH = \"search\",\n    PASTE_CONFIRMATION = \"paste-confirmation\",\n    ADD_NODE_TO_COLLECTION = \"add-node-to-collection\",\n    BULK_LINK = \"bulk-link\",\n    OPEN_CHAT = \"open-chat\",\n    CALLOUT_SETTINGS = \"edit-callout-settings\",\n    IMPORT_APP_DATA = \"import-app-data\",\n    EDIT_CAPTURE_SHORTCUTS = \"edit-capture-shortcuts\",\n    CAPTURE_SETTINGS = \"capture-settings\",\n    RELATIONS_AS_SETTINGS = \"relations-as-settings\",\n    ACTIVATE_LINK_BOX = \"ACTIVATE_LINK_BOX\",\n    NODE_SETTINGS = \"node-settings\"\n}"
+    },
+    "client/features/memory/memory.type.ts": {
+      "MemotronEvent": "export enum MemotronEvent {\n    BLOCK_HOVER = \"blockHover\"\n}"
+    },
+    "client/features/memory/node/birdView/birdView.type.ts": {
+      "NodeBirdViewMode": "export enum NodeBirdViewMode {\n    Graph = \"Graph\",\n    Timeline = \"Timeline\",\n    Serendipity = \"Serendipity\"\n}"
+    },
+    "client/features/memory/node/node.type.ts": {
+      "ListType": "export enum ListType {\n    ORDERED = \"ORDERED\",\n    UNORDERED = \"UNORDERED\",\n    CHECKLIST = \"CHECKLIST\",\n    TOGGLELIST = \"TOGGLELIST\"\n}",
+      "NodeMetaType": "export enum NodeMetaType {\n    CALENDAR_NOTES = \"CALENDAR_NOTES\",\n    AUDIO_TRANSCRIPT = \"AUDIO_TRANSCRIPT\"\n}",
+      "NodeType": "export enum NodeType {\n    UNKNOWN = \"UNKNOWN\",\n    NODULAR_MARKDOWN = \"NODULAR_MARKDOWN\",\n    NON_NODULAR_MARKDOWN = \"NON_NODULAR_MARKDOWN\",\n    HEADING1 = \"HEADING1\",\n    HEADING2 = \"HEADING2\",\n    HEADING3 = \"HEADING3\",\n    HEADING4 = \"HEADING4\",\n    HEADING5 = \"HEADING5\",\n    SIMPLE_TEXT = \"SIMPLE_TEXT\",\n    QUOTE = \"QUOTE\",\n    CODE = \"CODE\",\n    LATEX = \"LATEX\",\n    CALLOUT = \"CALLOUT\",\n    LINK = \"LINK\",\n    LIST = \"LIST\",\n    ORDERED_LIST = \"ORDERED_LIST\",\n    CHECKLIST = \"CHECKLIST\",\n    IMAGE = \"IMAGE\",\n    AUDIO = \"AUDIO\",\n    VIDEO = \"VIDEO\",\n    PDF = \"PDF\",\n    FILE = \"FILE\",\n    SKETCH = \"SKETCH\",\n    EMBED = \"EMBED\",\n    TOC = \"TOC\",\n    NODE_AS_EMBED = \"NODE_AS_EMBED\",\n    COLLECTION_AS_EMBED = \"COLLECTION_AS_EMBED\",\n    TASK_AS_EMBED = \"TASK_AS_EMBED\",\n    GRAPH_AS_EMBED = \"GRAPH_AS_EMBED\",\n    CALENDAR_AS_EMBED = \"CALENDAR_AS_EMBED\",\n    TREE_OF_LINKS = \"TREE_OF_LINKS\",\n    GIST = \"GIST\",\n    DIVIDER = \"DIVIDER\",\n    DOUBLE_DIVIDER = \"DOUBLE_DIVIDER\",\n    TABLE = \"TABLE\",\n    STACK = \"STACK\",\n    MEDIA_GRID = \"MEDIA_GRID\",\n    COLUMNS = \"COLUMNS\",\n    TABS = \"TABS\",\n    CARDS = \"CARDS\",\n    ACCORDION = \"ACCORDION\",\n    PDF_BOOKMARK = \"PDF_CLIP\",\n    AUDIO_BOOKMARK = \"AUDIO_BOOKMARK\",\n    VIDEO_BOOKMARK = \"VIDEO_BOOKMARK\",\n    WEB_TEXT_BOOKMARK = \"TEXT_CLIP\",\n    WEB_SCREENSHOT = \"WEB_SCREENSHOT_CLIP\",\n    KINDLE_HIGHLIGHT = \"KINDLE_HIGHLIGHT\",\n    YOUTUBE_BOOKMARK = \"YOUTUBE_TIMESTAMP_CLIP\",\n    WEB_VIDEO_BOOKMARK = \"WEB_VIDEO_BOOKMARK\",\n    WEB_PAGE = \"WEB_PAGE\",\n    KINDLE_BOOK = \"KINDLE_BOOK\",\n    TWEET = \"TWEET\",\n    TWITTER_PROFILE = \"TWITTER_PROFILE\",\n    MASTODON_POST = \"MASTODON_POST\",\n    MASTODON_PROFILE = \"MASTODON_PROFILE\",\n    BLUESKY_POST = \"BLUESKY_POST\",\n    BLUESKY_PROFILE = \"BLUESKY_PROFILE\",\n    THREADS_POST = \"THREADS_POST\",\n    THREADS_PROFILE = \"THREADS_PROFILE\",\n    LINKEDIN_POST = \"LINKEDIN_POST\",\n    LINKEDIN_PROFILE = \"LINKEDIN_PROFILE\",\n    LINKEDIN_GROUP = \"LINKEDIN_GROUP\",\n    INSTAGRAM_POST = \"INSTAGRAM_POST\",\n    INSTAGRAM_REEL = \"INSTAGRAM_REEL\",\n    INSTAGRAM_PROFILE = \"INSTAGRAM_PROFILE\",\n    FACEBOOK_POST = \"FACEBOOK_POST\",\n    FACEBOOK_PROFILE = \"FACEBOOK_PROFILE\",\n    FACEBOOK_GROUP = \"FACEBOOK_GROUP\",\n    REDDIT_POST = \"REDDIT_POST\",\n    REDDIT_PROFILE = \"REDDIT_PROFILE\",\n    REDDIT_SUB = \"REDDIT_SUB\",\n    DISCORD_THREAD = \"DISCORD_THREAD\",\n    YOUTUBE_VIDEO = \"YOUTUBE_VIDEO\",\n    YOUTUBE_SHORT = \"YOUTUBE_SHORT\",\n    YOUTUBE_CHANNEL = \"YOUTUBE_CHANNEL\",\n    COURSERA_VIDEO = \"COURSERA_VIDEO\",\n    UDEMY_VIDEO = \"UDEMY_VIDEO\",\n    EDX_VIDEO = \"EDX_VIDEO\",\n    SKILLSHARE_VIDEO = \"SKILLSHARE_VIDEO\",\n    VIMEO_VIDEO = \"VIMEO_VIDEO\",\n    RUMBLE_VIDEO = \"RUMBLE_VIDEO\",\n    INSTRUCTURE_VIDEO = \"INSTRUCTURE_VIDEO\",\n    KHAN_VIDEO = \"KHAN_VIDEO\",\n    MOODLE_VIDEO = \"MOODLE_VIDEO\",\n    TED_VIDEO = \"TED_VIDEO\",\n    TWITCH_STREAM = \"TWITCH_STREAM\",\n    STACKOVERFLOW_THREAD = \"STACKOVERFLOW_THREAD\",\n    GITHUB_REPO = \"GITHUB_REPO\",\n    GITHUB_PROFILE = \"GITHUB_PROFILE\",\n    GITHUB_DISCUSSION = \"GITHUB_DISCUSSION\",\n    GITLAB_PROJECT = \"GITLAB_PROJECT\"\n}",
+      "NodeThumbnailVariant": "export enum NodeThumbnailVariant {\n    LIST = \"LIST\",\n    GRID = \"GRID\",\n    TIMELINE = \"TIMELINE\"\n}",
+      "MediaGridType": "export enum MediaGridType {\n    AUTO = \"AUTO\",\n    COLUMNS = \"COLUMNS\"\n}",
+      "NodeIdPrefix": "export enum NodeIdPrefix {\n    TWITTER_PROFILE = \"twitterProfile\",\n    TWEET = \"tweet\"\n}",
+      "NodeView": "export enum NodeView {\n    CONTENT = \"content\",\n    BIRD = \"bird\"\n}"
+    },
+    "client/features/memory/pdfAnnotator/pdfAnnotator.type.ts": {
+      "AnnotationType": "export enum AnnotationType {\n    HIGHLIGHT = \"HIGHLIGHT\",\n    LINETHROUGH = \"LINE-THROUGH\",\n    UNDERLINE = \"UNDERLINE\",\n    COMMENT = \"COMMENT\",\n    TASK = \"TASK\",\n    SHAPE = \"SHAPE\",\n    NONE = \"NONE\"\n}"
+    },
+    "client/features/spaces/combination/combination.type.ts": {
+      "CombinationNavItemType": "export enum CombinationNavItemType {\n    SECTION = \"section\",\n    RESOURCE = \"resource\"\n}",
+      "CombinationType": "export enum CombinationType {\n    SIDENAV = \"sidenav\",\n    WHITEBOARD = \"whiteboard\",\n    MINDMAP = \"mindmap\",\n    WALL = \"wall\",\n    TIMELINE = \"timeline\",\n    NOTEBOOK = \"notebook\",\n    CANVAS = \"canvas\"\n}"
+    },
+    "client/layout/layers/cache/cache.type.ts": {
+      "CacheKey": "export enum CacheKey {\n    COUNT = \"count\",\n    SUB_TYPE_COUNTS = \"sub-type-counts\",\n    ITEM_COUNTS = \"item-counts\",\n    LIBRARY_DEFAULT_RECORDS = \"library-default-records\",\n    CALENDAR_CACHE = \"calendar-cache\",\n    TYPED_COLLECTION_CACHE = \"typed-collection-cache\"\n}"
+    },
+    "client/persistence/persistence.type.ts": {
+      "ClientStorageKey": "export enum ClientStorageKey {\n    ENV = \"env\",\n    PRODUCT = \"product\",\n    IS_EXTENSION_LOGIN = \"isExtensionLogin\",\n    EMBED_OAUTH = \"embedOAuth\",\n    APP_DATA = \"appData\",\n    STOKEN = \"stoken\",\n    USER = \"user\",\n    AUTHFN_TOKEN = \"authfnToken\",\n    AUTHFN_WIDGET_TOKEN = \"authfnWidgetToken\",\n    REGION = \"region\",\n    USER_REGION_MAP = \"userRegionMap\",\n    USER_INFO = \"userInfo\",\n    USER_PLAN = \"userPlan\",\n    GUEST = \"guest\",\n    SPACE_IN_CONTEXT = \"spaceInContext\",\n    OFFLINE_SESSION_ID = \"offlineSessionId\",\n    DAP_ID = \"dapId\",\n    INTERCOM_ID = \"intercomId\",\n    OFFLINE_MODE = \"offlineMode\",\n    DATAFN_OFFLINABILITY = \"datafnOfflinability\",\n    DATAFN_E2EE_SETTINGS = \"datafnE2eeSettings\",\n    DATAFN_E2EE_LOCAL_KEYS = \"datafnE2eeLocalKeys\",\n    LEGACY_LOCAL_DATA_RECOVERY = \"legacyLocalDataRecovery\",\n    LOW_DATA_MODE = \"lowDataMode\",\n    GUEST_TOOLBAR_STATE = \"guestToolbarState\",\n    FALLBACKS_RUN_STATUS = \"fallbacksRunStatus\",\n    RECENTS = \"recents\",\n    EXTENSION_BOOTUP = \"extensionBootup\",\n    LAST_INDEXED_AT = \"lastIndexedAt\",\n    TABLES = \"tables\"\n}"
+    },
+    "client/products/memotron/import/data.type.ts": {
+      "ImportSource": "export enum ImportSource {\n    POCKET = \"POCKET\"\n}",
+      "StepType": "export enum StepType {\n    UPLOAD = \"UPLOAD\",\n    NON_INTERACTIVE = \"NON_INTERACTIVE\",\n    FIELD_MAPPING = \"FIELD_MAPPING\"\n}"
+    },
+    "client/products/memotron/overview/overview.type.ts": {
+      "MemotronOverviewPanel": "export enum MemotronOverviewPanel {\n    GRAPH = \"graph\",\n    MAP = \"map\"\n}"
+    },
+    "client/products/memotron/taco/taco.types.ts": {
+      "TranscriptionModel": "export enum TranscriptionModel {\n    TINY_EN = \"Xenova/whisper-tiny.en\",\n    SMALL_EN = \"Xenova/whisper-small.en\",\n    BASE_EN = \"Xenova/whisper-base.en\",\n    MEDIUM_EN = \"Xenova/whisper-medium.en\",\n    DISTILL_SMALL_EN = \"distil-whisper/distil-small.en\"\n}",
+      "TacoActions": "export enum TacoActions {\n    INITIALIZE_TRANSCRIBER,\n    RESET_TRANSCRIBER,\n    GET_TRANSCRIPTION,\n    INITIALIZE_FEATURE_EXTRACTOR,\n    RESET_FEATURE_EXTRACTOR,\n    GET_EMBEDDINGS,\n    GEN_EMBEDDINGS_AND_RETURN_PROCESSED_DATA,\n    INITIALIZE_QUESTION_ANSWERER,\n    RESET_QUESTION_ANSWERER,\n    GET_ANSWER,\n    INITIALIZE_TEXT2TEXT_GENERATOR,\n    RESET_TEXT2TEXT_GENERATOR,\n    T2TGENERATE_TEXT,\n    INITIALIZE_TEXT_GENERATOR,\n    RESET_TEXT_GENERATOR,\n    GENERATE_TEXT\n}",
+      "TacoLocalAIOptions": "export enum TacoLocalAIOptions {\n    SEMANTIC_SEARCH = \"semanticSearch\",\n    AUDIO_TRANSCRIPTION = \"audioTranscription\",\n    MARKDOWN_QA = \"markdownQA\"\n}"
+    },
+    "client/products/pointron/settings/data/data.type.ts": {
+      "ImportSource": "export enum ImportSource {\n    SELF = \"SELF\",\n    CSV = \"CSV\",\n    ATRACKER = \"ATRACKER\",\n    SESSION = \"SESSION\",\n    TOGGL_TRACK = \"TOGGL_TRACK\",\n    TIMEMATOR = \"TIMEMATOR\"\n}",
+      "StepType": "export enum StepType {\n    UPLOAD = \"UPLOAD\",\n    NON_INTERACTIVE = \"NON_INTERACTIVE\"\n}"
+    },
+    "client/runtime/logging/log.type.ts": {
+      "LogType": "export enum LogType {\n    ERROR,\n    WARN,\n    INFO,\n    TRACE,\n    DEBUG\n}"
+    },
+    "client/stores/preferences/preferences.type.ts": {
+      "Preference": "export enum Preference {\n    TRANSCRIPTION_METHOD = \"transcriptionMethod\",\n    TRANSCRIPTION_MODEL = \"transcriptionModel\",\n    AUTO_TRANSCRIBE = \"autoTranscribe\",\n    TRANSCRIPTION_LANGUAGE = \"transcriptionLanguage\",\n    NOTES_TEMPLATE = \"notesTemplate\",\n    IMPORT_HISTORY = \"importHistory\",\n    CALENDAR_TILE_INDICATORS_MONTH = \"calendarTileIndicatorsMonth\",\n    CALENDAR_TILE_INDICATORS_YEAR = \"calendarTileIndicatorsYear\",\n    HIDE_HIGHLIGHT_COLORS = \"hideHighlightColors\"\n}",
+      "PreferencesScope": "export enum PreferencesScope {\n    DEFAULT = \"DEFAULT\",\n    PRODUCT = \"PRODUCT\"\n}"
+    },
+    "client/stores/uiState/uiState.type.ts": {
+      "UIState": "export enum UIState {\n    isOnboardingComplete = \"isOnboardingComplete\",\n    isInThinMode = \"isInThinMode\",\n    isHideLeftNavBar = \"isHideLeftNavBar\",\n    hideShortcutHints = \"hideShortcutHints\",\n    completelyHideLeftNavBar = \"completelyHideLeftNavBar\",\n    hideLeftNavMenuLabels = \"hideLeftNavMenuLabels\",\n    arrangement = \"arrangement\",\n    universalPropertyRecents = \"universalPropertyRecents\",\n    nucleusOverviewPanel = \"nucleusOverviewPanel\",\n    quickFocusLayout = \"quickFocusLayout\",\n    quickFocusTag = \"quickFocusTag\",\n    focusComposeType = \"focusComposeType\",\n    focusAdvancedComposeMode = \"focusAdvancedComposeMode\",\n    journalYearSelection = \"journalYearSelection\",\n    analyticsPage = \"analyticsPage\",\n    manualLogQuickDuration = \"manualLogQuickDuration\",\n    manualLogRecentObjectives = \"manualLogRecentObjectives\",\n    manualLogDurationMethod = \"manualLogDurationMethod\",\n    recentFocusItems = \"recentFocusItems\",\n    focusItemsPickFromPanel = \"focusItemsPickFromPanel\",\n    objectivePanelSelection = \"objectivePanelSelection\",\n    captureShortcutRecents = \"captureShortcutRecents\",\n    openNodesUponSave = \"openNodesUponSave\",\n    memotronOverviewPanel = \"memotronOverviewPanel\",\n    calendarLayout = \"calendarLayout\",\n    classicCalendarScale = \"classicCalendarScale\",\n    classicCalendarColumnWidth = \"classicCalendarColumnWidth\",\n    calendarColumnPanel = \"calendarColumnPanel\",\n    calendarHistoryTab = \"calendarHistoryTab\",\n    calendarDayTimelineScale = \"calendarDayTimelineScale\",\n    calendarDayTimelinePanelSelection = \"calendarDayTimelinePanelSelection\",\n    showCompletedTasks = \"showCompletedTasks\",\n    taskLibraryFiltersExpanded = \"taskLibraryFiltersExpanded\",\n    taskLibrarySelectedSubType = \"taskLibrarySelectedSubType\",\n    analyticsChartStandaloneShowOptions = \"analyticsChartStandaloneShowOptions\"\n}",
+      "UIStateScope": "export enum UIStateScope {\n    DEFAULT = \"DEFAULT\",\n    PRODUCT = \"PRODUCT\",\n    DEVICE = \"DEVICE\",\n    DAP = \"DAP\"\n}"
+    },
+    "client/types/accordionIconRenderType.enum.ts": {
+      "AccordionIconRenderType": "export enum AccordionIconRenderType {\n    VISIBLE = \"visible\",\n    HIDDEN = \"hidden\",\n    NOT_MOUNTED = \"not_mounted\"\n}"
+    },
+    "client/types/accordionState.enum.ts": {
+      "AccordionState": "export enum AccordionState {\n    collapsed = \"collapsed\",\n    expanded = \"expanded\"\n}"
+    },
+    "client/types/account.type.ts": {
+      "LicenseType": "export enum LicenseType {\n    EA_LIFETIME = \"EA_LIFETIME\",\n    EA_EXTENDED = \"EA_EXTENDED\",\n    LIFETIME = \"LIFETIME\",\n    YEARLY = \"YEARLY\",\n    MONTHLY = \"MONTHLY\",\n    FREE = \"FREE\"\n}",
+      "UserDataMode": "export enum UserDataMode {\n    NONE = \"NONE\",\n    LOCAL = \"LOCAL\",\n    CLOUD = \"CLOUD\"\n}",
+      "UserSessionType": "export enum UserSessionType {\n    UNDETERMINED = \"UNDETERMINED\",\n    NEW = \"NEW\",\n    RETURNING = \"RETURNING\"\n}",
+      "PlanStatus": "export enum PlanStatus {\n    ACTIVE = \"active\",\n    CANCELLED = \"cancelled\",\n    REFUNDED = \"refunded\"\n}",
+      "TrialPlanType": "export enum TrialPlanType {\n    ONE_YEAR = \"1year\",\n    FOUR_MONTHS = \"4mo\",\n    ONE_MONTH = \"1mo\",\n    TWO_WEEKS = \"2w\"\n}"
+    },
+    "client/types/action.enum.ts": {
+      "Action": "export enum Action {\n    CMD = \"CMD\",\n    CLOSE = \"CLOSE\",\n    CREATE = \"create\",\n    MODE_OF_INTERACTION = \"MODE_OF_INTERACTION\",\n    EDIT_MODE = \"EDIT_MODE\",\n    USER_LOGIN = \"USER_LOGIN\",\n    USER_SIGNUP = \"USER_SIGNUP\",\n    HELP = \"help\",\n    SETTINGS = \"cp\",\n    ACCOUNT = \"account\",\n    PYOD = \"mod\",\n    DEVELOPER = \"developer\",\n    USER_PLAN = \"USER_PLAN\",\n    USER_BILLING = \"USER_BILLING\",\n    USER_PLAN_CANCELATION = \"USER_PLAN_CANCELATION\",\n    PLAN_ONBOARDING = \"plan_onboarding\",\n    INACTIVE_PLAN = \"INACTIVE_PLAN\",\n    EXPIRED_PLAN = \"EXPIRED_PLAN\",\n    TOGGLE_SIDEBAR = \"TOGGLE_SIDEBAR\",\n    MOBILE_TOAST = \"MOBILE_TOAST\",\n    CONFIRMATION = \"CONFIRMATION\",\n    ROADMAP = \"roadmap\",\n    CHANGELOG = \"changelog\",\n    PRIVACY_POLICY = \"privacy\",\n    TERMS_OF_SERVICE = \"tos\",\n    TERMS_OF_SERVICE_APPLE = \"tosapple\",\n    SEARCH = \"search\",\n    GLOBAL_SEARCH_MODAL = \"global-search-modal\",\n    EXTENSTION_LOGIN = \"ext_login\",\n    EXTENSTION_UNINSTALL = \"EXTENSTION_UNINSTALL\",\n    MARKDOWN_SHORTCUTS = \"MARKDOWN_SHORTCUTS\",\n    HOT_KEYS = \"HOT_KEYS\",\n    COVER_PICKER = \"COVER_PICKER\",\n    SYNC_SETTINGS = \"sync\",\n    ARTIFICIAL_INTELLIGENCE = \"ai\",\n    DOCS = \"docs\",\n    GUIDES = \"guides\",\n    GO_BACK = \"GO_BACK\",\n    GO_FORWARD = \"GO_FORWARD\",\n    ADD_ITEM_TO_COLLECTION = \"add-item-to-collection\",\n    LIBRARY = \"library\",\n    LIBRARY_PORTRAIT = \"librarypt\",\n    OVERVIEW = \"overview\",\n    HOME = \"home\",\n    MOBILEHOME = \"mobilehome\",\n    CALENDAR = \"calendar\",\n    BULK_LINK = \"bulk-link\",\n    EDIT_TASK_OBJECTIVE = \"edit-task-objective\",\n    CALENDAR_DAY = \"calendar-day\",\n    HISTORY = \"history\",\n    CREDITS = \"credits\",\n    DATA_SETTINGS = \"data-settings\",\n    CALENDAR_SETTINGS = \"calendar-settings\",\n    APPEARANCE_SETTINGS = \"appearance-settings\",\n    DATETIME_SETTINGS = \"datetime-settings\",\n    SHORTCUTS = \"shortcuts\",\n    ACCESSIBILITY = \"accessibility\",\n    IMPORT_FROM_OTHER_APPS = \"import-from-other-apps\",\n    OFFLINE_STATUS = \"offline-status\",\n    NAVIGATOR = \"navigator\",\n    RHOMBUS = \"rhombus\",\n    TODAY = \"today\",\n    FEED = \"feed\"\n}"
+    },
+    "client/types/action.type.ts": {
+      "ActionType": "export enum ActionType {\n    PAGE = \"PAGE\",\n    LINK = \"LINK\",\n    MODAL = \"MODAL\",\n    INLINE = \"INLINE\",\n    FUNCTION = \"FUNCTION\",\n    CONFIRMATION = \"CONFIRMATION_MODAL\",\n    SEARCH_CMD = \"SEARCH_CMD\",\n    EVENT = \"EVENT\",\n    RESOURCE = \"RESOURCE\",\n    CACHE = \"CACHE\",\n    LIVE = \"LIVE\"\n}",
+      "PaintType": "export enum PaintType {\n    YSTACK,\n    XSTACK,\n    YMENU,\n    XMENU,\n    PANEL_ON_LEFT,\n    JUMP_TO_PARENT\n}",
+      "ThinModeBehavior": "export enum ThinModeBehavior {\n    JUMP_TO_PARENT,\n    GRAND_CHILDREN_ON_MENU,\n    RIGHT_PANEL_AS_PLAYER,\n    YSTACK,\n    HIDE\n}",
+      "ContentType": "export enum ContentType {\n    BLOCK,\n    SECTION,\n    INLINE,\n    BUTTON,\n    TOGGLE,\n    SPACE_DOC\n}"
+    },
+    "client/types/analytics.type.ts": {
+      "ChartType": "export enum ChartType {\n    LINE = \"line\",\n    PIE = \"pie\",\n    BAR = \"bar\",\n    AREA = \"area\",\n    DOUGHNUT = \"doughnut\",\n    TREEMAP = \"treemap\",\n    CALENDARHEATMAP = \"calendarheatmap\",\n    STACKEDBAR = \"stackedbar\",\n    STACKEDAREA = \"stackedarea\",\n    GUAGE = \"guage\",\n    CALENDAR = \"calendar\",\n    HOURLY = \"hourly\",\n    SUNBURST = \"sunburst\",\n    HOURLY_HEATMAP = \"hourly_heatmap\"\n}"
+    },
+    "client/types/appStore.type.ts": {
+      "AppSearchParam": "export enum AppSearchParam {\n    RETURN_TO = \"returnTo\",\n    BACK = \"back\",\n    EDIT = \"edit\",\n    TYPE = \"type\",\n    TAB = \"tab\",\n    PANEL = \"panel\",\n    VIEW = \"view\",\n    LINK = \"link\",\n    BULK = \"bulk\",\n    MODE = \"mode\",\n    CLIPBOARD = \"clipboard\",\n    RESOURCE = \"resource\",\n    STARRED = \"starred\",\n    ARCHIVED = \"archived\",\n    DATE = \"date\",\n    SETTING = \"setting\",\n    CODE = \"code\",\n    TOKEN = \"token\",\n    MSG = \"msg\",\n    EXT = \"ext\",\n    PROVIDER = \"provider\",\n    GUEST = \"guest\",\n    POP_AT = \"popAt\",\n    FSPLIT_AT = \"fsplitAt\",\n    SPLIT_AT = \"splitAt\",\n    FULL_AT = \"fullAt\",\n    DEPTH = \"depth\",\n    TRAVERSE = \"traverse\",\n    NODE_VIEW = \"nodeView\",\n    SEARCH = \"search\",\n    RIGHT = \"right\",\n    MAX = \"max\"\n}",
+      "Context": "export enum Context {\n    CONTAINER = \"container\",\n    NODE = \"node\",\n    MARKDOWN = \"markdown\",\n    CONTENT = \"content\",\n    CAPTURE = \"capture\",\n    BLOCK = \"block\",\n    CALENDAR_CONTENT = \"calendar-content\"\n}"
+    },
+    "client/types/appearance.type.ts": {
+      "AppSkin": "export enum AppSkin {\n    Clean = \"clean\",\n    Glassy = \"glassy\",\n    Vibrant = \"vibrant\",\n    Futuristic = \"futuristic\"\n}",
+      "ColorStrength": "export enum ColorStrength {\n    ExtraSubtle = \"extraSubtle\",\n    Subtle = \"subtle\",\n    Normal = \"normal\",\n    Strong = \"strong\",\n    ExtraStrong = \"extraStrong\"\n}",
+      "ColorType": "export enum ColorType {\n    None = \"none\",\n    Background = \"background\",\n    Foreground = \"foreground\",\n    Outline = \"outline\",\n    Border = \"border\",\n    Fill = \"fill\"\n}",
+      "Theme": "export enum Theme {\n    LIGHT = \"light\",\n    DARK = \"dark\"\n}",
+      "Color": "export enum Color {\n    PRIMARY = \"PRIMARY\",\n    SECONDARY = \"SECONDARY\",\n    ACTIVE_FG = \"ACTIVE_FG\",\n    FG = \"FG\",\n    FGS2 = \"FGS2\",\n    BG = \"BG\",\n    RED = \"RED\",\n    GREEN = \"GREEN\",\n    CUSTOM = \"CUSTOM\"\n}"
+    },
+    "client/types/avatar.type.ts": {
+      "AvatarType": "export enum AvatarType {\n    EMOJI = \"EMOJI\",\n    ICON = \"ICON\",\n    CUSTOM_UPLOAD = \"CUSTOM_UPLOAD\"\n}",
+      "AvatarPickerContext": "export enum AvatarPickerContext {\n    DEFAULT = \"DEFAULT\",\n    RATING_AVATAR = \"RATING_AVATAR\",\n    CALLOUT_AVATAR = \"CALLOUT_AVATAR\"\n}"
+    },
+    "client/types/button.type.ts": {
+      "ButtonStyle": "export enum ButtonStyle {\n    DEFAULT = \"default\",\n    PLAIN = \"plain\",\n    OUTLINED = \"outlined\"\n}",
+      "ButtonVariant": "export enum ButtonVariant {\n    PRIMARY = \"primary\",\n    SECONDARY = \"secondary\",\n    DANGER = \"danger\",\n    SUCCESS = \"success\"\n}",
+      "LinkVariant": "export enum LinkVariant {\n    DOTTED = \"dotted\",\n    ARROW = \"arrow\"\n}"
+    },
+    "client/types/cellVariant.enum.ts": {
+      "CellVariant": "export enum CellVariant {\n    ROW = \"ROW\",\n    COLUMN = \"COLUMN\"\n}"
+    },
+    "client/types/chartVariant.enum.ts": {
+      "ChartVariant": "export enum ChartVariant {\n    CARBON = \"CARBON\",\n    CUSTOM = \"CUSTOM\"\n}"
+    },
+    "client/types/chipVariant.enum.ts": {
+      "ChipVariant": "export enum ChipVariant {\n    OUTLINED = \"outlined\",\n    FILLED = \"filled\"\n}"
+    },
+    "client/types/cloud.enum.ts": {
+      "Cloud": "export enum Cloud {\n    local,\n    icloud,\n    google\n}"
+    },
+    "client/types/context.type.ts": {
+      "Embed": "export enum Embed {\n    NONE = \"NONE\",\n    HANDSET = \"HANDSET\",\n    TABLET = \"TABLET\",\n    DESKTOP = \"DESKTOP\",\n    TV = \"TV\",\n    WATCH = \"WATCH\",\n    CAR = \"CAR\"\n}",
+      "OperatingSystem": "export enum OperatingSystem {\n    UNDETERMINED = \"UNDETERMINED\",\n    IOS = \"IOS\",\n    MACOS = \"MACOS\",\n    TVOS = \"TVOS\",\n    ANDROID = \"ANDROID\",\n    WINDOWS = \"WINDOWS\",\n    LINUX = \"LINUX\",\n    CHROME_OS = \"CHROME_OS\"\n}"
+    },
+    "client/types/data.type.ts": {
+      "StoreDataType": "export enum StoreDataType {\n    FIR = \"FIR\",\n    IFR = \"IFR\",\n    FCR = \"FCR\",\n    KVO = \"KVO\",\n    NA = \"NA\"\n}",
+      "PersistenceActionType": "export enum PersistenceActionType {\n    CREATE = \"CREATE\",\n    INSERT = \"INSERT\",\n    REPLACE = \"REPLACE\",\n    MERGE = \"MERGE\",\n    DELETE = \"DELETE\",\n    BULK_DELETE = \"BULK_DELETE\",\n    BULK_MERGE = \"BULK_MERGE\",\n    BULK_INSERT = \"BULK_INSERT\",\n    CUSTOM = \"CUSTOM\"\n}",
+      "IResourceFilterOperator": "export enum IResourceFilterOperator {\n    EQUALS = \"equals\",\n    NOT_EQUALS = \"notEquals\",\n    GREATER_THAN = \"greaterThan\",\n    GREATER_THAN_OR_EQUALS = \"greaterThanOrEqual\",\n    LESS_THAN = \"lessThan\",\n    LESS_THAN_OR_EQUALS = \"lessThanOrEqual\",\n    IN = \"in\",\n    NOT_IN = \"notIn\",\n    CONTAINS = \"contains\"\n}",
+      "IResourceFilterDateGrouping": "export enum IResourceFilterDateGrouping {\n    DAY = \"day\",\n    WEEK = \"week\",\n    MONTH = \"month\",\n    YEAR = \"year\"\n}",
+      "ResourceFilterCondition": "export enum ResourceFilterCondition {\n    EQUALS = \"EQUALS\",\n    NOT_EQUALS = \"NOT_EQUALS\",\n    GREATER_THAN = \"GREATER_THAN\",\n    GREATER_THAN_OR_EQUALS = \"GREATER_THAN_OR_EQUALS\",\n    LESS_THAN = \"LESS_THAN\",\n    LESS_THAN_OR_EQUALS = \"LESS_THAN_OR_EQUALS\",\n    IN = \"IN\",\n    NOT_IN = \"NOT_IN\",\n    CONTAINS = \"CONTAINS\",\n    NOT_CONTAINS = \"NOT_CONTAINS\",\n    STARTS_WITH = \"STARTS_WITH\",\n    ENDS_WITH = \"ENDS_WITH\",\n    IS_NULL = \"IS_NULL\",\n    IS_NOT_NULL = \"IS_NOT_NULL\"\n}",
+      "FilterCombinationMethod": "export enum FilterCombinationMethod {\n    AND = \"AND\",\n    OR = \"OR\"\n}",
+      "SearchType": "export enum SearchType {\n    FULL_TEXT = \"FULL_TEXT\",\n    SEMANTIC = \"SEMANTIC\"\n}",
+      "RemovalProperty": "export enum RemovalProperty {\n    IS_ARCHIVED = \"isArchived\",\n    TRASHED_AT = \"trashedAt\"\n}"
+    },
+    "client/types/direction.enum.ts": {
+      "Placement": "export enum Placement {\n    Top = \"top\",\n    Bottom = \"bottom\",\n    Left = \"left\",\n    Right = \"right\",\n    BottomLeft = \"bottom-left\",\n    BottomRight = \"bottom-right\",\n    TopLeft = \"top-left\",\n    TopRight = \"top-right\",\n    BottomCenter = \"bottom-center\",\n    TopCenter = \"top-center\",\n    Center = \"center\"\n}",
+      "Orientation": "export enum Orientation {\n    Horizontal = \"horizontal\",\n    Vertical = \"vertical\"\n}",
+      "Arrangement": "export enum Arrangement {\n    LIST = \"LIST\",\n    GRID = \"GRID\",\n    TIMELINE = \"TIMELINE\",\n    MASONRY = \"MASONRY\"\n}"
+    },
+    "client/types/dragstatus.enum.ts": {
+      "DragStatus": "export enum DragStatus {\n    NONE,\n    STARTED,\n    DRAGGING,\n    DROPPED\n}"
+    },
+    "client/types/dropdownItem.type.ts": {
+      "DropDownStyle": "export enum DropDownStyle {\n    DEFAULT,\n    OUTLINED,\n    PANEL_SWITCH\n}"
+    },
+    "client/types/embedMessage.enum.ts": {
+      "EmbedMessage": "export enum EmbedMessage {\n    PING = \"PING\",\n    MOUNT = \"MOUNT\",\n    HAPTIC = \"HAPTIC\",\n    CAMERA = \"CAMERA\",\n    SHEET_MOUNTED = \"SHEET_MOUNTED\",\n    CLEAR_NOTIFICATIONS = \"CLEAR_NOTIFICATIONS\",\n    MENU_ITEM_SELECTED = \"MENU_ITEM_SELECTED\",\n    RESTORE_PURCHASE = \"RESTORE_PURCHASE\",\n    CHECK_SUBSCRIPTION = \"CHECK_SUBSCRIPTION\",\n    MODIFY_SUBSCRIPTION = \"MODIFY_SUBSCRIPTION\",\n    LOCATION = \"LOCATION\",\n    TRANSCRIBE_AUDIO = \"TRANSCRIBE_AUDIO\",\n    RETRIEVE_JOB = \"RETRIEVE_JOB\",\n    DOWNLOAD_MODEL = \"DOWNLOAD_MODEL\"\n}",
+      "EmbedDataMessage": "export enum EmbedDataMessage {\n    BG = \"bg\",\n    COLORS = \"colorscheme\",\n    ROOT_FONT_SIZE = \"rootFontSize\",\n    MODAL = \"modal\",\n    PURCHASE = \"purchase\",\n    MESSAGE = \"message\",\n    DATA = \"data\",\n    FILE = \"file\",\n    FETCH = \"fetch\",\n    DOWNLOAD = \"download\",\n    RELOAD = \"reload\",\n    ERROR = \"error\",\n    NOTIFICATIONS = \"notifications\",\n    ACCOUNT = \"account\",\n    AUTHFN_NATIVE_HANDOFF = \"authfn.nativeHandoffRequested\",\n    AUTHFN_NATIVE_APPLE_SIGN_IN = \"authfn.nativeAppleSignInRequested\",\n    AUTHFN_SIGN_OUT = \"authfn.signOut\",\n    OAUTH = \"oauth\",\n    LINK = \"link\",\n    LOG = \"log\",\n    ENABLE_GESTURE_NAVIGATION = \"enableGestureNavigation\"\n}"
+    },
+    "client/types/event.enum.ts": {
+      "GlobalEvent": "export enum GlobalEvent {\n    NONE = \"NONE\",\n    EVENT = \"event\",\n    SHOW_APPEARANCE_PREVIEW = \"SHOW_APPEARANCE_PREVIEW\",\n    USER_LOGIN = \"USER_LOGIN\",\n    USER_SIGNUP = \"USER_SIGNUP\",\n    BOOTSTRAP = \"BOOTSTRAP\",\n    CUSTOM_NAVIGATION = \"custom:navigation\",\n    PERSIST_APPEARANCE_USER = \"PERSIST_APPEARANCE_USER\",\n    CUSTOM_ALERT = \"custom:alert\",\n    ACTIVATE_SEARCH_BOX = \"ACTIVATE_SEARCH_BOX\",\n    ENTER = \"Enter\",\n    ESCAPE = \"Escape\",\n    HIDE_POPOVER = \"hidePopover\",\n    APP_MENU_SWITCHED = \"APP_MENU_SWITCHED\",\n    FOCUS_MODE = \"focusMode\",\n    APP_LOADING_STATUS = \"appLoadingStatus\",\n    RELOAD_RESOURCE = \"reloadResource\",\n    SEARCH_RESULT_KEYUP = \"searchresultkeyup\",\n    SEARCH_RESULT_KEYDOWN = \"searchresultkeydown\",\n    ADD_TO_RECENTS = \"addToRecents\",\n    TOGGLE_SEARCH_PARAM = \"toggleSearchParam\",\n    COLLAPSE_PANEL = \"collapsePanel\",\n    EXPAND_PANEL = \"expandPanel\",\n    INLINE_TOAST = \"inlinetoast\",\n    NAV = \"nav\"\n}",
+      "PlayActionState": "export enum PlayActionState {\n    NOT_STARTED = \"NOT_STARTED\",\n    RUNNING = \"RUNNING\",\n    PAUSED = \"PAUSED\",\n    STOPPED = \"STOPPED\",\n    PREVIEWING = \"PREVIEWING\",\n    PAUSEPREVIEWING = \"PAUSEPREVIEWING\",\n    RESUMEPREVIEWING = \"RESUMEPREVIEWING\"\n}"
+    },
+    "client/types/extension.type.ts": {
+      "ExtensionEvent": "export enum ExtensionEvent {\n    TAB_CHANGE = \"TAB_CHANGE\",\n    TAB_UPDATE = \"TAB_UPDATE\",\n    CLICK_FROM_SIDEPANEL = \"CLICK_FROM_SIDEPANEL\",\n    TOGGLE_SIDEPANEL = \"TOGGLE_SIDEPANEL\",\n    PAGE_STATE = \"PAGE_STATE\",\n    PAGE_STATE_TRIGGER = \"PAGE_STATE_TRIGGER\",\n    UPLOAD_TO_S3_USING_UPLOAD_URL = \"UPLOAD_TO_S3_USING_UPLOAD_URL\",\n    FLUX_DELEGATION = \"flux\",\n    LOGIN = \"login\",\n    LOGOUT = \"logout\",\n    TOKEN_NOT_FOUND = \"token_not_found\",\n    UPLOAD_FILE = \"upload\",\n    RUN = \"run\",\n    BOOTUP = \"bootup\",\n    MUTATION = \"mutation\",\n    API_CALL = \"api_call\",\n    SIDEPANEL_OPENED = \"sidepanel_opened\",\n    SIDEPANEL_CLOSED = \"sidepanel_closed\"\n}"
+    },
+    "client/types/feedback.type.ts": {
+      "LoadingAnimationType": "export enum LoadingAnimationType {\n    PAGE_PULSE = \"page_pulse\",\n    LOGS_PULSE = \"logs_pulse\",\n    DASHBOARD_PULSE = \"dashboard_pulse\",\n    SPINNER = \"spinner\",\n    QUICK_FOCUS_ITEMS_GRID_PULSE = \"quick_focus_items_grid_pulse\",\n    FOCUS_ITEMS_PULSE = \"focus_items_pulse\",\n    OVERVIEW_CARDS_PULSE = \"overview_cards_pulse\",\n    ON_THIS_DAY_PULSE = \"on_this_day_pulse\",\n    ANALYTICS_CHART_PULSE = \"analytics_chart_pulse\"\n}"
+    },
+    "client/types/fileSizeMeasurement.enum.ts": {
+      "FileSizeMeasurement": "export enum FileSizeMeasurement {\n    BITS = \"BITS\",\n    BYTES = \"BYTES\",\n    KILOBYTES = \"KILOBYTES\",\n    MEGABYTES = \"MEGABYTES\",\n    GIGABYTES = \"GIGABYTES\",\n    TERABYTES = \"TERABYTES\"\n}"
+    },
+    "client/types/gathery/gatheryEvent.enum.ts": {
+      "GatheryEvent": "export enum GatheryEvent {\n    SPACE_BROWSER = \"space-browser\",\n    NEW_DOC = \"new-doc\",\n    OPEN_DOC = \"open-doc\",\n    CREATE_SPACE = \"create-space\"\n}"
+    },
+    "client/types/generalVariants.enum.ts": {
+      "GeneralVariants": "export enum GeneralVariants {\n    NORMAL = \"NORMAL\",\n    PRIMARY = \"PRIMARY\",\n    SECONDARY = \"SECONDARY\",\n    TERTIARY = \"TERTIARY\",\n    SUCCESS = \"SUCCESS\",\n    DANGER = \"DANGER\",\n    WARNING = \"WARNING\",\n    INFO = \"INFO\",\n    LIGHT = \"LIGHT\",\n    DARK = \"DARK\",\n    ADD = \"ADD\"\n}"
+    },
+    "client/types/haptic.enum.ts": {
+      "HapticFeedback": "export enum HapticFeedback {\n    MENUITEM = \"menuitem\",\n    THRESHOLD = \"threshold\",\n    PRESSANDHOLD = \"pressandhold\"\n}"
+    },
+    "client/types/icon.type.ts": {
+      "IconVariant": "export enum IconVariant {\n    Outline = \"outline\",\n    Solid = \"solid\",\n    Duotone = \"duotone\",\n    Mini = \"mini\",\n    Micro = \"micro\"\n}",
+      "BellIconVariant": "export enum BellIconVariant {\n    Default = \"default\",\n    Alert = \"alert\",\n    Slash = \"slash\",\n    Snooze = \"snooze\"\n}",
+      "ChatIconVariant": "export enum ChatIconVariant {\n    Default = \"default\",\n    WithText = \"withText\",\n    WithEllipsis = \"withEllipsis\",\n    LeftRight = \"leftRight\",\n    Oval = \"oval\",\n    OvalEllipsis = \"ovalEllipsis\",\n    BottomCenter = \"bottomCenter\"\n}"
+    },
+    "client/types/input.type.ts": {
+      "InputStyle": "export enum InputStyle {\n    PLAIN = \"plain\",\n    BORDERED = \"bordered\",\n    FILLED = \"filled\"\n}"
+    },
+    "client/types/interaction-mode.type.ts": {
+      "InteractionMode": "export enum InteractionMode {\n    DEFAULT = \"DEFAULT\",\n    KEYBOARD_CENTRIC = \"KEYBOARD_CENTRIC\",\n    COMMAND_ONLY = \"COMMAND_ONLY\",\n    VOICE_ONLY = \"VOICE_ONLY\",\n    AGENT = \"AGENT\"\n}"
+    },
+    "client/types/keyboard.type.ts": {
+      "ModifierKey": "export enum ModifierKey {\n    ALT = \"Alt\",\n    SHIFT = \"Shift\",\n    META = \"Meta\",\n    CTRL = \"Control\"\n}",
+      "KeyboardKey": "export enum KeyboardKey {\n    ENTER = \"Enter\",\n    ESCAPE = \"Escape\",\n    TAB = \"Tab\",\n    BACKSPACE = \"Backspace\",\n    DELETE = \"Delete\",\n    ARROW_LEFT = \"ArrowLeft\",\n    ARROW_RIGHT = \"ArrowRight\",\n    ARROW_UP = \"ArrowUp\",\n    ARROW_DOWN = \"ArrowDown\",\n    PAGE_UP = \"PageUp\",\n    PAGE_DOWN = \"PageDown\",\n    HOME = \"Home\",\n    END = \"End\",\n    SPACE = \"Space\",\n    COMMA = \"Comma\",\n    PERIOD = \"Period\",\n    SLASH = \"Slash\",\n    SEMICOLON = \"Semicolon\",\n    EQUAL = \"Equal\",\n    MINUS = \"Minus\",\n    PLUS = \"Plus\",\n    ASTERISK = \"Asterisk\",\n    QUOTE = \"Quote\",\n    TILDE = \"Tilde\",\n    LEFT_BRACKET = \"LeftBracket\",\n    RIGHT_BRACKET = \"RightBracket\",\n    BACKSLASH = \"Backslash\",\n    CAPS_LOCK = \"CapsLock\"\n}"
+    },
+    "client/types/layout.enum.ts": {
+      "LayoutType": "export enum LayoutType {\n    ONEPANEL,\n    TWOPANEL\n}"
+    },
+    "client/types/layout.type.ts": {
+      "LayoutContext": "export enum LayoutContext {\n    DEFAULT,\n    MINIMIZED,\n    PORTRAIT,\n    THIN,\n    THIN_WITH_LABEL\n}",
+      "Layout": "export enum Layout {\n    LIST,\n    GRID\n}"
+    },
+    "client/types/notification.type.ts": {
+      "AlertType": "export enum AlertType {\n    SUCCESS = \"SUCCESS\",\n    ERROR = \"ERROR\",\n    WARNING = \"WARNING\",\n    INFO = \"INFO\",\n    PROGRESS = \"PROGRESS\"\n}"
+    },
+    "client/types/oauth.type.ts": {
+      "IdentityProvider": "export enum IdentityProvider {\n    Domain = \"domain\",\n    Email = \"email\",\n    Phone = \"phone\",\n    RealHuman = \"realhuman\",\n    Google = \"google.com\",\n    Apple = \"apple.com\",\n    Github = \"github.com\",\n    Dribbble = \"dribbble.com\",\n    Stackoverflow = \"stackoverflow.com\",\n    Linkedin = \"linkedin.com\",\n    GenericLink = \"generic-link\",\n    Twitter = \"twitter.com\",\n    Facebook = \"facebook.com\",\n    Instagram = \"instagram.com\",\n    Youtube = \"youtube.com\",\n    Twitch = \"twitch.com\",\n    Reddit = \"reddit.com\",\n    Medium = \"medium.com\",\n    Devto = \"devto\",\n    Hashnode = \"hashnode\",\n    Producthunt = \"producthunt.com\",\n    Behance = \"behance.net\",\n    Gitlab = \"gitlab.com\",\n    Bitbucket = \"bitbucket.org\",\n    Codepen = \"codepen\",\n    Kaggle = \"kaggle.com\",\n    Kaggle2 = \"kaggle2\",\n    FiveHundredPx = \"500px.com\",\n    Spotify = \"open.spotify.com\",\n    SoundCloud = \"soundcloud.com\",\n    Substack = \"substack.com\",\n    Unknown = \"unknown\"\n}"
+    },
+    "client/types/os.enum.ts": {
+      "OS": "export enum OS {\n    WINDOWS = \"WINDOWS\",\n    MAC = \"MAC\",\n    IOS = \"IOS\",\n    ANDROID = \"ANDROID\",\n    OTHER = \"OTHER\",\n    MOBILE_RESOLVER = \"RESOLVER\"\n}"
+    },
+    "client/types/pointron/control.enum.ts": {
+      "Control": "export enum Control {\n    START,\n    BREAK,\n    FINISH,\n    RESUME,\n    SKIPBREAK,\n    EXTEND,\n    ABANDON\n}"
+    },
+    "client/types/pointron/headerType.enum.ts": {
+      "HeaderType": "export enum HeaderType {\n    STICKY = \"STICKY\",\n    FIXED = \"FIXED\",\n    NORMAL = \"NORMAL\"\n}"
+    },
+    "client/types/pointron/otherApps.enum.ts": {
+      "OtherApps": "export enum OtherApps {\n    ATRACKER = \"ATRACKER\",\n    SESSION = \"SESSION\",\n    TOGGL_TRACK = \"TOGGL_TRACK\",\n    TIMEMATOR = \"TIMEMATOR\"\n}"
+    },
+    "client/types/pointron/pointronAction.enum.ts": {
+      "PointronAction": "export enum PointronAction {\n    FOCUS = \"focus\",\n    SHOW_ZEN_FOCUS = \"SHOW_ZEN_FOCUS\",\n    MANUAL_FOCUS_ENTRY = \"MANUAL_FOCUS_ENTRY\",\n    LOGS = \"LOGS\",\n    ADD_TAG = \"ADD_TAG\",\n    EDIT_TAG = \"EDIT_TAG\",\n    IMPORT_APP_DATA = \"IMPORT_APP_DATA\",\n    CONVERT_TO_SUBOBJECTIVE = \"CONVERT_TO_SUBOBJECTIVE\",\n    CONVERT_TO_ROOT_OBJECTIVE = \"CONVERT_TO_ROOT_OBJECTIVE\",\n    DELETE_OBJECTIVE = \"DELETE_OBJECTIVE\",\n    EDIT_PRESET = \"EDIT_PRESET\",\n    OBJECTIVES_UPDATED = \"OBJECTIVES_UPDATED\",\n    REFRESH_FOCUSITEMS = \"REFRESH_FOCUSITEMS\",\n    TAG_LIST_UPDATED = \"TAG_LIST_UPDATED\",\n    SUCCESSFUL_CONVERSION_TO_SUBOBJECTIVE = \"SUCCESSFUL_CONVERSION_TO_SUBOBJECTIVE\",\n    COMPOSE_BY_END_TIME_MODAL = \"SELECT_END_TIME\",\n    COMPOSE_TIME_MODAL = \"COMPOSE_TIME\",\n    SAVE_PRESET_MODAL = \"SAVE_PRESET\",\n    REFRESH_HORIZON_CHARTS = \"REFRESH_HORIZON_CHARTS\",\n    BACKGROUND_MUSIC = \"BACKGROUND_MUSIC\",\n    ABANDON_SESSION = \"ABANDON_SESSION\",\n    FULL_SCREEN_FOCUS = \"FULL_SCREEN_FOCUS\",\n    FOCUS_PLAYER = \"FOCUS_PLAYER\",\n    CREATE_EDIT_OBJECTIVE = \"CREATE_EDIT_OBJECTIVE\",\n    THINK_MODE = \"THINK_MODE\",\n    SESSION_SETTINGS_MODAL = \"session-settings\",\n    DELETE_SESSION = \"DELETE_SESSION\",\n    SHOW_FOCUSITEMS_MODAL = \"SHOW_FOCUSITEMS_MODAL\",\n    PREDEFINED_INTERVAL_NOTIFIER_OVERLAY = \"PREDEFINED_INTERVAL_NOTIFIER_OVERLAY\",\n    SET_TARGETS = \"targets\",\n    TAGS = \"tags\",\n    ANALYTICS_VIEWS_PAGE_EDIT_MOBILE = \"ANALYTICS_VIEWS_PAGE_EDIT_MOBILE\",\n    QUICK_FOCUS = \"QUICK_FOCUS\",\n    QUICK_FOCUS_SEARCH = \"QUICK_FOCUS_SEARCH\",\n    START_FOCUS_SESSION = \"START_FOCUS_SESSION\",\n    FINISH_FOCUS_SESSION = \"FINISH_FOCUS_SESSION\",\n    TOGGLE_FOCUS_SESSION = \"TOGGLE_FOCUS_SESSION\",\n    PIN_TO_QUICK_FOCUS = \"PIN_TO_QUICK_FOCUS\",\n    IMPORT_EXPORT_TRIGGER = \"importexport\",\n    IMPORT_ONBOARDING = \"importonboarding\",\n    IMPORT_EXPORT = \"importexportpage\",\n    SELECT_PARENT_OBJECTIVE = \"selectParentObjective\",\n    CREATE_TASK_INLINE = \"createTaskInline\"\n}"
+    },
+    "client/types/pointron/pointronEvent.enum.ts": {
+      "PointronEvent": "export enum PointronEvent {\n    INTERVAL_ENDED = \"INTERVAL_ENDED\",\n    BREAK_ENDED = \"BREAK_ENDED\",\n    SESSION_FINISHED = \"SESSION_FINISHED\",\n    SESSION_CLOSED = \"SESSION_CLOSED\",\n    SESSION_TIME_IS_UP = \"SESSION_TIME_IS_UP\",\n    BREAK_REMINDER = \"BREAK_REMINDER\",\n    REFRESH_FOCUSITEMS = \"REFRESH_FOCUSITEMS\",\n    REFRESH_QUICK_FOCUS = \"REFRESH_QUICK_FOCUS\",\n    REFRESH_LOGS = \"REFRESH_LOGS\"\n}"
+    },
+    "client/types/pointron/session.type.ts": {
+      "SessionBlockType": "export enum SessionBlockType {\n    FOCUS = \"FOCUS\",\n    BREAK = \"BREAK\",\n    IDLE = \"IDLE\"\n}",
+      "BlockType": "export enum BlockType {\n    BREAK,\n    FOCUS,\n    NONE\n}",
+      "SessionUIContext": "export enum SessionUIContext {\n    DEFAULT = \"DEFAULT\",\n    ZEN_ON_DESKTOP = \"ZEN_ON_DESKTOP\",\n    THIN_ON_DESKTOP = \"THIN_ON_DESKTOP\",\n    FOCUS_PLAYER = \"FOCUS_PLAYER\",\n    PIP = \"PIP\",\n    OBJECTIVE_PAGE = \"OBJECTIVE_PAGE\"\n}"
+    },
+    "client/types/pointron/sessionComposition.type.ts": {
+      "SessionCompositionType": "export enum SessionCompositionType {\n    POMODORO = \"Pomodoro\",\n    TARGET_FOCUS = \"Focus target\",\n    TOTAL_DURATION = \"Total duration\",\n    END_TIME_FIXED = \"End time\",\n    SLIDER = \"Slider\",\n    COUNTUP = \"Countup\"\n}",
+      "BreakCompositionType": "export enum BreakCompositionType {\n    REMINDER = \"Reminder\",\n    PREDEFINED = \"Predefined\"\n}"
+    },
+    "client/types/pointron/sessionState.enum.ts": {
+      "SessionState": "export enum SessionState {\n    NOT_STARTED,\n    FOCUS_RUNNING,\n    FOCUS_COMPLETED,\n    BREAK_RUNNING,\n    BREAK_COMPLETED,\n    TIME_IS_RUNNING_OUT,\n    TIME_IS_UP,\n    FINISHED,\n    PRE_FINISHED\n}"
+    },
+    "client/types/pointron/tagId.enum.ts": {
+      "TagId": "export enum TagId {\n    ALL = \"all\",\n    STARRED = \"starred\"\n}"
+    },
+    "client/types/pointron/taskStatus.enum.ts": {
+      "TaskStatus": "export enum TaskStatus {\n    NOT_STARTED,\n    IN_PROGRESS,\n    COMPLETED\n}"
+    },
+    "client/types/pointron/timerMode.enum.ts": {
+      "TimerMode": "export enum TimerMode {\n    MINIMAL,\n    JOURNAL\n}"
+    },
+    "client/types/popover.type.ts": {
+      "PopoverTriggerMethod": "export enum PopoverTriggerMethod {\n    CLICK = \"click\",\n    RIGHT_CLICK = \"right-click\",\n    HOVER = \"hover\",\n    NONE = \"none\",\n    SHOW_BY_DEFAULT = \"show-by-default\"\n}"
+    },
+    "client/types/resource-error.type.ts": {
+      "ResourceErrorCode": "export enum ResourceErrorCode {\n    ALREADY_EXISTS = \"ALREADY_EXISTS\",\n    NOT_FOUND = \"NOT_FOUND\",\n    INVALID_ARGUMENT = \"INVALID_ARGUMENT\",\n    INTERNAL_ERROR = \"INTERNAL_ERROR\"\n}",
+      "ErrorMessage": "export enum ErrorMessage {\n    DEFAULT = \"Something went wrong. Please try again later.\"\n}"
+    },
+    "client/types/resource-panel.type.ts": {
+      "ResourcePanelType": "export enum ResourcePanelType {\n    DEFAULT = \"default\",\n    NONE = \"none\",\n    CONTENT = \"content\",\n    OVERVIEW = \"overview\",\n    PROPERTIES = \"properties\",\n    LINKS = \"links\",\n    ACTIVITY = \"activity\",\n    METADATA = \"metadata\",\n    OUTLINE = \"outline\",\n    BOOKMARKS = \"bookmarks\",\n    SIDENOTES = \"sidenotes\",\n    ANALYTICS = \"analytics\",\n    INFO = \"info\",\n    SUB = \"sub\",\n    TASKS = \"tasks\"\n}"
+    },
+    "client/types/select.type.ts": {
+      "OptionSelectorStyle": "export enum OptionSelectorStyle {\n    TRAIN,\n    OUTLINE,\n    CHECK_CIRCLE,\n    ICON\n}",
+      "ContextMenuType": "export enum ContextMenuType {\n    DEFAULT,\n    SWITCH\n}"
+    },
+    "client/types/size.enum.ts": {
+      "Size": "export enum Size {\n    xxs = \"xxs\",\n    xs = \"xs\",\n    sm = \"sm\",\n    md = \"md\",\n    lg = \"lg\",\n    xl = \"xl\",\n    xxl = \"xxl\",\n    full = \"full\"\n}"
+    },
+    "client/types/statusMessage.type.ts": {
+      "StatusMessageType": "export enum StatusMessageType {\n    SUCCESS = \"success\",\n    ERROR = \"error\",\n    WARNING = \"warning\",\n    INFO = \"info\",\n    DEFAULT = \"default\"\n}"
+    },
+    "client/types/switcher.enum.ts": {
+      "SwitcherStyle": "export enum SwitcherStyle {\n    Default,\n    Vertical,\n    Horizontal,\n    HorizontalAndWraps\n}",
+      "PanelSwitcherStyle": "export enum PanelSwitcherStyle {\n    BAR,\n    TRAIN,\n    SNAKE\n}",
+      "SelectionItemActiveStyle": "export enum SelectionItemActiveStyle {\n    UNKNOWN,\n    NONE,\n    CIRCLE_WITH_BACKGROUND,\n    CIRCLE,\n    SIDEBAR,\n    SIDEDOT,\n    BOTTOMDOT,\n    BOTTOMBAR,\n    ACCENT_BACKGROUND,\n    ACCENTROUNDEDBACKGROUND,\n    ACCENT_COLOR,\n    BG_COLOR\n}",
+      "VerticalSwitcherStyle": "export enum VerticalSwitcherStyle {\n    BAR,\n    GRADIENT,\n    DOT,\n    BG,\n    BAR_V2\n}",
+      "BarStyle": "export enum BarStyle {\n    DOT = \"DOT\",\n    UNDER = \"UNDER\",\n    EXACT = \"EXACT\",\n    OVERFLOW = \"OVERFLOW\"\n}",
+      "PanelSwitcherActiveItemStrength": "export enum PanelSwitcherActiveItemStrength {\n    DEFAULT,\n    SUBTLE,\n    STRONG\n}"
+    },
+    "client/types/table.type.ts": {
+      "TableCellType": "export enum TableCellType {\n    TEXT_INPUT = \"TEXT_INPUT\",\n    DROPDOWN = \"DROPDOWN\",\n    CHECKBOX = \"CHECKBOX\",\n    DATE_PICKER = \"DATE_PICKER\",\n    TOGGLE = \"TOGGLE\",\n    ACTION = \"ACTION\",\n    CUSTOM = \"CUSTOM\"\n}",
+      "TableCellDefaultAction": "export enum TableCellDefaultAction {\n    REORDER = \"REORDER\",\n    REMOVE = \"REMOVE\",\n    SELECT_ROW = \"SELECT_ROW\",\n    MULTI_SELECT_ROW = \"MULTI_SELECT_ROW\"\n}"
+    },
+    "client/types/text.enum.ts": {
+      "TextStyle": "export enum TextStyle {\n    PAGE_HEADING,\n    PAGE_HEADING_SUBTLE,\n    PANEL_HEADING,\n    PANEL_HEADING_SMALL,\n    SECTION_HEADING,\n    SECTION_HEADING_SMALL,\n    SECTION_DESCRIPTION,\n    FORM_LABEL\n}"
+    },
+    "client/types/text.type.ts": {
+      "InfoTextType": "export enum InfoTextType {\n    INFO = \"info\",\n    TIP = \"lightbulb\",\n    WARNING = \"warning\",\n    ERROR = \"error\"\n}"
+    },
+    "client/types/textinput.enum.ts": {
+      "TextInputStyle": "export enum TextInputStyle {\n    PLAIN,\n    WITH_BACKGROUND,\n    OUTLINED\n}"
+    },
+    "client/types/time.type.ts": {
+      "TimeScale": "export enum TimeScale {\n    DAYS = \"DAYS\",\n    WEEKS = \"WEEKS\",\n    MONTHS = \"MONTHS\",\n    QUARTERS = \"QUARTERS\",\n    YEARS = \"YEARS\"\n}",
+      "TimeScaleUnit": "export enum TimeScaleUnit {\n    PART = \"PART\",\n    DAY = \"DAY\",\n    WEEK = \"WEEK\",\n    MONTH = \"MONTH\",\n    QUARTER = \"QUARTER\",\n    YEAR = \"YEAR\"\n}",
+      "TimePeriodType": "export enum TimePeriodType {\n    RELATIVE = \"RELATIVE\",\n    UPPER_RELATIVE = \"UPPER_RELATIVE\",\n    CALENDAR_BOUND = \"CALENDAR_BOUND\",\n    ABSOLUTE = \"ABSOLUTE\"\n}",
+      "TimeFormat": "export enum TimeFormat {\n    VERBOSE = \"verbose\",\n    CLOCK = \"clock\",\n    DECIMALS = \"decimals\"\n}",
+      "TimeUnit": "export enum TimeUnit {\n    SECONDS = \"seconds\",\n    MINUTES = \"minutes\",\n    HOURS = \"hours\"\n}"
+    },
+    "client/types/uploadStatus.enum.ts": {
+      "UploadStatus": "export enum UploadStatus {\n    NOT_STARTED = \"NOT_STARTED\",\n    UPLOADING = \"UPLOADING\",\n    UPLOADED = \"UPLOADED\",\n    FAILED = \"FAILED\"\n}"
+    },
+    "client/types/view.type.ts": {
+      "Display": "export enum Display {\n    MO = \"mo\",\n    TP = \"tp\",\n    LP = \"lp\",\n    DP = \"dp\",\n    TK = \"2k\",\n    CW = \"cw\",\n    UW = \"uw\",\n    CH = \"ch\",\n    VM = \"vm\"\n}"
+    },
+    "schema/product.type.ts": {
+      "ProductBase": "enum ProductBase {\n    NUCLEUM = \"nucleum\",\n    POINTRON = \"pointron\",\n    MEMOTRON = \"memotron\"\n}",
+      "OverviewPanelBase": "enum OverviewPanelBase {\n    FOCUS = \"focus\",\n    MEMORY = \"memory\",\n    GRAPH = \"graph\",\n    MAP = \"map\",\n    DASHBOARD = \"dashboard\"\n}",
+      "Extension": "export enum Extension {\n    MEMOTRON_CLIPPER = \"memotron-clipper\",\n    MEMOTRON_SHARE = \"memotron-share\"\n}"
+    },
+    "schema/resource.enum.ts": {
+      "ResourceBase": "enum ResourceBase {\n    ALL = \"ALL\",\n    unknown = \"unknown\",\n    everything = \"everything\",\n    globalPreferences = \"globalPreferences\",\n    preferences = \"preferences\",\n    TailwindTheme = \"TailwindTheme\",\n    appData = \"appData\",\n    space = \"space\",\n    spaceInContext = \"spaceInContext\",\n    appearance = \"appearance\",\n    kv = \"kv\",\n    appMenu = \"appMenu\",\n    accessLog = \"accessLog\",\n    uiState = \"uiState\",\n    keyboardShortcuts = \"keyboardShortcuts\",\n    mutation = \"mutation\",\n    event = \"event\",\n    tag = \"tag\",\n    import = \"import\",\n    todo = \"todo\",\n    pointronPreferences = \"pointronPreferences\",\n    SessionStore = \"SessionStore\",\n    SessionStoreV2 = \"SessionStoreV2\",\n    pointSessionSnapshot = \"pointSessionSnapshot\",\n    pointSessionFocusItems = \"pointSessionFocusItems\",\n    pointSessionSnapshotv2 = \"pointSessionSnapshotv2\",\n    pointSessionFocusItemsv2 = \"pointSessionFocusItemsv2\",\n    PointSession = \"PointSession\",\n    PointTask = \"PointTask\",\n    PointTag = \"PointTag\",\n    PointLog = \"PointLog\",\n    PointTimer = \"PointTimer\",\n    PointGoal = \"PointGoal\",\n    objective = \"objective\",\n    logsPane = \"logsPane\",\n    targetsPane = \"targetsPane\",\n    focusHeatmap = \"focusHeatmap\",\n    pointAnalyticsConfig = \"pointAnalyticsConfig\",\n    quickFocusItems = \"quickFocusItems\",\n    task = \"task\",\n    session = \"session\",\n    sessionLog = \"sessionLog\",\n    sessionFocusItems = \"sessionFocusItems\",\n    collection = \"collection\",\n    property = \"property\",\n    view = \"view\",\n    file = \"file\",\n    place = \"place\",\n    input = \"input\",\n    curation = \"curation\",\n    nodelinks = \"nodelinks\",\n    capture = \"capture\",\n    type = \"type\",\n    vector = \"vector\",\n    node = \"node\",\n    relation = \"relation\",\n    link = \"link\",\n    linkTag = \"linkTag\",\n    markdownSettings = \"markdownSettings\",\n    highlight = \"highlight\",\n    clipperToolbarState = \"clipperToolbarState\",\n    clipperSync = \"clipperSync\"\n}",
+      "MetaResource": "export enum MetaResource {\n    calendarNotes = \"calendarNotes\"\n}"
+    },
+    "server/common/account/account.type.ts": {
+      "CONTEXT": "export enum CONTEXT {\n    ADMIN = \"ADMIN\",\n    USER = \"USER\",\n    SPACE = \"SPACE\"\n}",
+      "SpaceAction": "export enum SpaceAction {\n    CREATE = \"create\",\n    SWITCH = \"switch\",\n    GET_ALL = \"get_all\"\n}",
+      "MemberRole": "export enum MemberRole {\n    ADMIN = \"admin\",\n    MEMBER = \"member\"\n}"
+    },
+    "server/common/sync/providers/types.ts": {
+      "SyncProvider": "export enum SyncProvider {\n    SURREAL = \"surreal\",\n    DYNAMODB = \"dynamodb\"\n}"
+    },
+    "server/database/providers/types.ts": {
+      "DatabaseProvider": "export enum DatabaseProvider {\n    SURREAL = \"surreal\",\n    DYNAMODB = \"dynamodb\",\n    TURSO = \"turso\"\n}"
+    },
+    "shared/types/plan.type.ts": {
+      "PaymentProvider": "export enum PaymentProvider {\n    SELF = \"self\",\n    APPLE = \"apple\",\n    GOOGLE = \"google\",\n    MICROSOFT = \"microsoft\"\n}"
+    },
+    "shared/types/subscription.type.ts": {
+      "BillingCycle": "export enum BillingCycle {\n    MONTHLY = \"monthly\",\n    YEARLY = \"yearly\",\n    LIFETIME = \"lifetime\"\n}",
+      "PlanType": "export enum PlanType {\n    TRIAL = \"trial\",\n    CLOUD_SYNC = \"sync\",\n    NUCLEUS = \"nucleus\"\n}"
+    },
+    "shared/types/sync.type.ts": {
+      "SyncMethod": "export enum SyncMethod {\n    SYNC_UP = \"up\",\n    SYNC_DOWN = \"down\",\n    CLONE_UP = \"cloneup\",\n    CLONE_DOWN = \"clonedown\",\n    CLONE_DOWN_V2 = \"clonedownv2\",\n    CLONE_DOWN_PAGINATE = \"paginate\",\n    CLONE_DOWN_PAGINATE_V2 = \"paginatev2\",\n    RECONCILE = \"reconcile\"\n}"
+    }
+  }
+}

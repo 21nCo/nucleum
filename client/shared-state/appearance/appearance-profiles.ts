@@ -22,9 +22,6 @@ import type {
 /** Id prefix of profiles defined in code rather than stored. */
 export const BUILT_IN_APPEARANCE_PROFILE_PREFIX = "builtin:";
 
-/** Command bar action that lists profiles and applies the chosen one. */
-export const SWITCH_APPEARANCE_PROFILE_ACTION = "switch-appearance-profile";
-
 /** An appearance profile as shown to the user. */
 export type AppearanceProfile = {
   id: string;
@@ -260,6 +257,8 @@ function writeProfile(id: string, profile: StoredAppearanceProfile | null) {
 export function applyAppearanceProfile(id: string) {
   const profile = findProfile(id);
   if (!profile) return;
+  appearance.setPendingTypeface("typeface");
+  appearance.setPendingTypeface("darkTypeface");
   return userPreferences.modify(
     resolveApplyProfilePatch(userPreferences.get(), profile)
   );

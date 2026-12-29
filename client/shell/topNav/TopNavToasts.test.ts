@@ -18,6 +18,7 @@ import {
   toastDefaultDuration,
   toasts
 } from "@nucleum/shared-state/notifications/notification.store";
+import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
 import TopNavToasts from "./TopNavToasts.svelte";
 
 const messages = () => get(toasts).map((toast) => toast.message);
@@ -111,5 +112,15 @@ describe("TopNavToasts keyboard focus", () => {
     expect(list).toContain("max-w-[calc(100%-1rem)]");
     expect(list).toContain("left-1/2");
     expect(list).not.toContain("right-0");
+  });
+
+  it("stacks the open list on the layer of the kit's popover", async () => {
+    toasts.success("First");
+    toasts.success("Second");
+    const { getByTestId } = render(TopNavToasts);
+    await flush();
+    await fireEvent.click(getByTestId("top-bar-toast-count"));
+    await flush();
+    expect(getByTestId("top-bar-toast-list").style.zIndex).toBe(POPOVER_Z_INDEX);
   });
 });

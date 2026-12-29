@@ -10,6 +10,8 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
 import { isSameResource, resourceInList } from "@nucleum/datafn/resource.utils";
 import {
@@ -19,6 +21,7 @@ import {
 import { resolveUnixTimestamp } from "@21n/shared-utils/time.utils";
 import { getUtcSafeDay } from "@21n/ui/elements/datetime/datetime.utils";
 import type { ITaskCapture } from "@nucleum/features/focus/tasks/task.type";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
 
 const seedFocusItemsStore: IFocusItemsStore = {
@@ -76,6 +79,20 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     }
   }
 
+  /** Shows one message when any of these saves is refused, unless the account changed. */
+  private async reportRefusal(...saves: Promise<unknown>[]) {
+    const account = datafn.currentNamespace();
+    try {
+      await Promise.all(
+        saves.map(async (save) => assertDatafnMutationSucceeded(await save))
+      );
+    } catch (error) {
+      logger.error({ at: "saveFocusItems", error });
+      if (account === datafn.currentNamespace() && !isAccountMismatch(error))
+        toasts.error("Couldn't save the focus item change. Try again.");
+    }
+  }
+
   reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
     this.modify(
@@ -117,7 +134,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
     let id = generateResourceId(Resource.task);
-    await this.addTask(id, objectiveId);
+    const listing = this.listTask(id, objectiveId);
+    await Promise.resolve();
     const task: ITaskCapture = {
       id,
       label,
@@ -130,15 +148,21 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       type: Resource.task,
       timestamp: new Date()
     });
-    await datafn.task.mutate({
+    const creation = datafn.task.mutate({
       operation: "insert",
       id: id.toString(),
       record: task
     });
+    this.reportRefusal(listing, creation);
+    await creation.catch(() => undefined);
     return [task];
   }
 
   async addTask(id: IRecordId, objectiveId?: IRecordId) {
+    this.reportRefusal(this.listTask(id, objectiveId));
+  }
+
+  private listTask(id: IRecordId, objectiveId?: IRecordId) {
     let n = this.get();
     if (n.items.some(resourceInList(id)))
       throw new Error("Task already exists");
@@ -170,7 +194,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       }
     }
 
-    this.modify({
+    const saving = this.modify({
       items: [
         ...(n.items.map((x: IFocusItem) => {
           if (objectiveId && isSameResource(x.id, objectiveId))
@@ -185,6 +209,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       ]
     });
     if (objectiveId) this.onObjectiveSelected(objectiveId);
+    return saving;
   }
 
   async addObjective(id: IRecordId) {
@@ -199,7 +224,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     } else {
       n.items.push({ id, tasks: [], blocks: [] });
     }
-    this.modify(n);
+    this.reportRefusal(this.modify(n));
     this.onObjectiveSelected(id);
   }
   async resetToPresetObjectives(ids: IRecordId[]) {

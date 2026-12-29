@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { startTouch, moveTouch } from "@nucleum/shell/interaction/touch-gestures";
   import {
     activeSession,
@@ -9,6 +10,7 @@
   import view from "@21n/ui/environment/view.store";
   import ControlBar from "@nucleum/features/focus/elements/controls/ControlBar.svelte";
   import { onMount, tick } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import FocusPlayerTimeText from "@nucleum/features/focus/player/FocusPlayerTimeText.svelte";
   import InlineLoadingAnimation from "@21n/ui/elements/feedback/animations/InlineLoadingAnimation.svelte";
   import { SessionState } from "@nucleum/features/focus/sessionState.enum";
@@ -431,17 +433,17 @@
               />
               {#if !$view.isPortrait && !isPipShown}
                 {#if !$context.isEmbed}
-                  <button
+                  <UnstyledButton
                     class="flex items-center justify-center"
                     onclick={showPip}
-                    use:hoverable={{
+                    {@attach fromAction(hoverable, () => ({
                       onHover: (v) => {
                         hoverState.pipHovering = v;
                       }
-                    }}
-                    use:tooltip={{
+                    }))}
+                    {@attach fromAction(tooltip, () => ({
                       text: "Picture in Picture"
-                    }}
+                    }))}
                   >
                     <Icon
                       icon="pip"
@@ -456,7 +458,7 @@
                           $activeSession.state != SessionState.FOCUS_RUNNING
                       })}
                     />
-                  </button>
+                  </UnstyledButton>
                 {/if}
                 <div
                   class="flex justify-center items-center"

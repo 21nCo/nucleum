@@ -4,10 +4,22 @@ import { getSchema } from '@filefn/server';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { wrapWithSchema, type Adapter } from '@superfunctions/db';
 import type { StorageAdapter } from '@superfunctions/storage';
+import {
+  createFileMutations,
+  fileTestRecord,
+  fileTestMutation,
+  postAs,
+  startFileDeletionServer,
+  storedFileEvents,
+  TEST_COMMIT_EVENT_SECRET
+} from '../testing/file-deletion-server.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { FileFn } from '@filefn/server';
+import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
+import { ACCOUNT_PURGES_MODEL } from './account-purges.js';
 import {
   createFileDeletionCascade,
+  drainFileDeletionEvents,
   fileRecordDeletions,
   FILE_DELETIONS_MODEL
 } from './file-deletions.js';
@@ -130,24 +142,7 @@ async function signUp(harness: AccountTestHarness): Promise<Headers> {
   return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
 }
 
-let mutationSequence = 0;
-
-function fileMutation(
-  operation: string,
-  id: string,
-  record?: Record<string, unknown>
-): Record<string, unknown> {
-  mutationSequence += 1;
-  return {
-    resource: 'file',
-    version: 1,
-    operation,
-    id,
-    ...(record ? { record } : {}),
-    clientId: 'file-deletions-test',
-    mutationId: `file-deletions-${mutationSequence}`
-  };
-}
+const fileMutation = createFileMutations('file-deletions');
 
 async function pushAll(
   fixture: Fixture,
@@ -168,14 +163,7 @@ async function push(
 }
 
 function fileRecord(recordId: string, fileId: string): Record<string, unknown> {
-  return {
-    id: recordId,
-    label: 'photo.png',
-    type: 'image/png',
-    size: 4,
-    name: 'photo.png',
-    fileId
-  };
+  return { id: recordId, ...fileTestRecord(fileId, 'photo.png') };
 }
 
 /** Creates a `file` record pointing at a new FileFn file owned by the record's actor. */
@@ -270,6 +258,116 @@ async function pendingDeletions(fixture: Fixture): Promise<Record<string, unknow
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('file deletion commit event delivery', () => {
+  async function prepareDeletion(fixture: Fixture, ownerOverride?: string) {
+    const actor = 'test-commit-owner';
+    const fileId = 'file_test_commit_delivery';
+    const recordId = 'file:test-commit-delivery';
+    const storageKey = await createFileFnFile(fixture, fileId, ownerOverride ?? actor);
+    const file = { fileId, recordId, storageKey };
+    const database = fixture.harness.datafnDatabase;
+    const server = await startFileDeletionServer(database);
+    const seed = fileTestMutation('insert', recordId, fileTestRecord(fileId));
+    expect((await postAs(server, actor, 'mutation', seed)).status).toBe(200);
+    const drain = (now = Date.now) => drainFileDeletionEvents({
+      database, secret: [TEST_COMMIT_EVENT_SECRET], getFileFn: fixture.harness.services.getFileFn, now
+    });
+    return { database, file, server, actor, drain };
+  }
+
+  it.each(['surviving reference', 'restored record', 'another owner'] as const)(
+    'retains the stored object for %s', async (reason) => {
+      const fixture = createFixture();
+      const { file, server, actor, database, drain } = await prepareDeletion(
+        fixture, reason === 'another owner' ? 'test-other-owner' : undefined
+      );
+      try {
+        if (reason === 'surviving reference') {
+          const reference = fileTestMutation('insert', 'file:test-surviving', fileTestRecord(file.fileId));
+          expect((await postAs(server, actor, 'mutation', reference)).status).toBe(200);
+        }
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+        if (reason === 'restored record') {
+          const restored = fileTestMutation('insert', file.recordId, fileTestRecord(file.fileId));
+          expect((await postAs(server, actor, 'mutation', restored)).status).toBe(200);
+        }
+        expect(await storedFileEvents(database)).toHaveLength(1);
+        expect(await drain()).toMatchObject({ skipped: reason === 'another owner' ? 0 : 1 });
+        expect(await storedFileEvents(database)).toEqual([]);
+        expect(await fileExists(fixture, file.fileId)).toBe(true);
+        expect(fixture.deletedKeys).toEqual([]);
+      } finally {
+        await server.close();
+      }
+    }
+  );
+
+  it.each(['before the drain', 'after a failed attempt'] as const)(
+    'deletes the old file when its record id is reused for another file %s', async (moment) => {
+      const fixture = createFixture();
+      const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+      const replacementId = 'file_test_commit_replacement';
+      await createFileFnFile(fixture, replacementId, actor);
+      try {
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+        if (moment === 'after a failed attempt') {
+          fixture.failFileFn.next = true;
+          expect(await drain()).toMatchObject({ retried: 1, delivered: 0 });
+        }
+        const reused = fileTestMutation('insert', file.recordId, fileTestRecord(replacementId));
+        expect((await postAs(server, actor, 'mutation', reused)).status).toBe(200);
+        expect(await drain(() => Date.now() + 60_000)).toMatchObject({ delivered: 1, skipped: 0 });
+        expect(await storedFileEvents(database)).toEqual([]);
+        expect(await fileExists(fixture, file.fileId)).toBe(false);
+        expect(await fileExists(fixture, replacementId)).toBe(true);
+        expect(fixture.deletedKeys).toEqual([file.storageKey]);
+      } finally {
+        await server.close();
+      }
+    }
+  );
+
+  it.each([false, true])('retries FileFn failure with reattachment=%s', async (reattached) => {
+    const fixture = createFixture();
+    const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+    try {
+      expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+      fixture.failFileFn.next = true;
+      expect(await drain()).toMatchObject({ retried: 1, delivered: 0 });
+      expect(await storedFileEvents(database)).toEqual([expect.objectContaining({ state: 'authorized' })]);
+      expect(await fileExists(fixture, file.fileId)).toBe(true);
+      if (reattached) {
+        const reference = fileTestMutation('insert', 'file:test-retry-reference', fileTestRecord(file.fileId));
+        expect((await postAs(server, actor, 'mutation', reference)).status).toBe(200);
+      }
+      const later = () => Date.now() + 60_000;
+      expect(await drain(later)).toMatchObject({ delivered: 1, retried: 0 });
+      expect(await drain(later)).toMatchObject({ claimed: 0 });
+      expect(await storedFileEvents(database)).toEqual([]);
+      expect(await fileExists(fixture, file.fileId)).toBe(reattached);
+      expect(fixture.deletedKeys).toEqual(reattached ? [] : [file.storageKey]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('leaves a deletion without an authorized account pending', async () => {
+    const fixture = createFixture();
+    const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+    try {
+      const deletion = fileTestMutation('delete', file.recordId);
+      const response = await postAs(server, actor, 'mutation', deletion, ['memotron:read', 'memotron:write']);
+      expect(response.status).toBe(200);
+      expect(await drain()).toMatchObject({ deferred: 1, delivered: 0 });
+      expect(await storedFileEvents(database)).toEqual([expect.objectContaining({ state: 'queued' })]);
+      expect(await fileExists(fixture, file.fileId)).toBe(true);
+      expect(fixture.deletedKeys).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
 });
 
 describe('file record deletion cascade', () => {
@@ -713,5 +811,340 @@ describe('fileRecordDeletions', () => {
         fileIds: [{ fileId: 'F1', write: write(1) }, { fileId: 'F2', write: write(2) }]
       }
     ]);
+  });
+});
+
+async function deleteAccount(fixture: Fixture, user: Headers): Promise<Response> {
+  return fixture.harness.app.fetch(new Request(`${base}/auth/account`, {
+    method: 'DELETE',
+    headers: user
+  }));
+}
+
+/** Row counts of `namespace` in every DataFn resource table and the change and revision logs. */
+async function namespaceRows(fixture: Fixture, namespace: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const database = fixture.harness.datafnDatabase;
+  for (const { name } of nucleumDatafnSchema.resources) {
+    const rows = await database.findMany({
+      model: name,
+      where: [{ field: '__ns', operator: 'eq', value: namespace }]
+    });
+    if (rows.length > 0) counts[name] = rows.length;
+  }
+  for (const table of ['__datafn_changes', '__datafn_revisions']) {
+    const rows = await database.internal.findMany(table, [
+      { field: 'namespace', op: 'eq', value: namespace }
+    ]);
+    if (rows.length > 0) counts[table] = rows.length;
+  }
+  return counts;
+}
+
+async function searchObjectiveIds(fixture: Fixture, namespace: string): Promise<string[]> {
+  const index = fixture.harness.services.getSyncSearchIndex?.();
+  if (!index) throw new Error('Search index is not configured');
+  return index.provider.search({
+    resource: 'objective',
+    query: 'gamma',
+    namespaceFilter: [namespace],
+    limit: 100
+  });
+}
+
+/** Stores a completed upload session `ownerId` started for `fileId`, with one part. */
+async function createCompletedUpload(fixture: Fixture, fileId: string, ownerId: string): Promise<string> {
+  const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+  const uploadSessionId = `upload_${randomUUID()}`;
+  const now = new Date().toISOString();
+  await files.create({
+    model: 'uploadSessions',
+    namespace: 'filefn',
+    data: {
+      uploadSessionId,
+      fileId,
+      ownerId,
+      tenantId: null,
+      policy: 'default',
+      fileName: 'photo.png',
+      mimeType: 'image/png',
+      size: 4,
+      chunkSizeBytes: 4,
+      totalParts: 1,
+      uploadMode: 'proxy',
+      storageKey: `files/${fileId}/v1`,
+      status: 'completed',
+      metadata: {},
+      createdAt: now,
+      expiresAt: now
+    }
+  });
+  await files.create({
+    model: 'uploadParts',
+    namespace: 'filefn',
+    data: { uploadSessionId, partNumber: 1, etag: 'test-etag', size: 4, checksumSha256Base64: null }
+  });
+  return uploadSessionId;
+}
+
+async function uploadRows(fixture: Fixture, ownerId: string): Promise<number> {
+  const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+  const sessions = await files.findMany<{ uploadSessionId: string }>({
+    model: 'uploadSessions',
+    where: [{ field: 'ownerId', operator: 'eq', value: ownerId }],
+    namespace: 'filefn'
+  });
+  let parts = 0;
+  for (const { uploadSessionId } of sessions) {
+    parts += (await files.findMany({
+      model: 'uploadParts',
+      where: [{ field: 'uploadSessionId', operator: 'eq', value: uploadSessionId }],
+      namespace: 'filefn'
+    })).length;
+  }
+  return sessions.length + parts;
+}
+
+/** Moves the clock past the wait between an account deletion and its purge. */
+function passSettleDelay(): void {
+  vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+}
+
+async function pendingPurges(fixture: Fixture): Promise<Record<string, unknown>[]> {
+  return fixture.harness.datafnDatabase.findMany<Record<string, unknown>>({
+    model: ACCOUNT_PURGES_MODEL,
+    where: []
+  });
+}
+
+/**
+ * An account with two file records, a searchable objective, an unreferenced
+ * FileFn file, a completed upload and a pending file deletion.
+ */
+async function createAccountWithData(fixture: Fixture) {
+  const user = await signUp(fixture.harness);
+  const first = await createFileRecord(fixture, user);
+  const second = await createFileRecord(fixture, user);
+  const objectiveId = `objective:${randomUUID()}`;
+  expect((await call(fixture, '/datafn/mutation', user, {
+    resource: 'objective',
+    version: 1,
+    operation: 'insert',
+    id: objectiveId,
+    clientId: 'file-deletions-test',
+    mutationId: `${objectiveId}-insert`,
+    record: { label: 'Gamma purge search', type: 'INDEFINITE', status: 'NOT_STARTED' }
+  })).status).toBe(200);
+  const orphanFileId = `file_${randomUUID()}`;
+  const orphanKey = await createFileFnFile(fixture, orphanFileId, first.ownerId);
+  await createCompletedUpload(fixture, first.fileId, first.ownerId);
+  await fixture.harness.datafnDatabase.create({
+    model: FILE_DELETIONS_MODEL,
+    data: {
+      id: randomUUID(),
+      principalId: first.ownerId,
+      fileId: orphanFileId,
+      recordId: `file:${randomUUID()}`,
+      attempts: 0,
+      nextAttemptAt: Date.now() + 60 * 60 * 1000,
+      lastError: null,
+      createdAt: Date.now()
+    }
+  });
+  return {
+    user,
+    principalId: first.ownerId,
+    namespace: `user:${first.ownerId}`,
+    fileIds: [first.fileId, second.fileId, orphanFileId],
+    storageKeys: [first.storageKey, second.storageKey, orphanKey]
+  };
+}
+
+describe('deleted account purge', () => {
+  it('removes the account data, change log, search entries and files and leaves other accounts alone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const deleted = await createAccountWithData(fixture);
+    const kept = await createAccountWithData(fixture);
+    const keptRows = await namespaceRows(fixture, kept.namespace);
+    expect(await namespaceRows(fixture, deleted.namespace)).toMatchObject({
+      file: 2,
+      objective: 1,
+      __datafn_changes: expect.any(Number)
+    });
+    expect(await searchObjectiveIds(fixture, deleted.namespace)).toHaveLength(1);
+
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect(await pendingPurges(fixture)).toEqual([
+      expect.objectContaining({ principalId: deleted.principalId, namespace: deleted.namespace })
+    ]);
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 1, dropped: 0, retrying: 0
+    });
+    expect(await namespaceRows(fixture, deleted.namespace)).toMatchObject({ file: 2 });
+
+    passSettleDelay();
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+    });
+
+    expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
+    expect(await searchObjectiveIds(fixture, deleted.namespace)).toEqual([]);
+    for (const fileId of deleted.fileIds) {
+      expect(await fileExists(fixture, fileId)).toBe(false);
+    }
+    expect([...fixture.deletedKeys].sort()).toEqual([...deleted.storageKeys].sort());
+    expect(await uploadRows(fixture, deleted.principalId)).toBe(0);
+    expect(await pendingPurges(fixture)).toEqual([]);
+    expect((await pendingDeletions(fixture)).map((row) => row.principalId))
+      .toEqual([kept.principalId]);
+
+    expect(await namespaceRows(fixture, kept.namespace)).toEqual(keptRows);
+    expect(await searchObjectiveIds(fixture, kept.namespace)).toHaveLength(1);
+    for (const fileId of kept.fileIds) {
+      expect(await fileExists(fixture, fileId)).toBe(true);
+    }
+    expect(await uploadRows(fixture, kept.principalId)).toBe(2);
+  });
+
+  it('completes a purge that failed half-way on the next run', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const deleted = await createAccountWithData(fixture);
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
+    passSettleDelay();
+
+    fixture.failFileFn.next = true;
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 1
+    });
+    expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
+    expect(fixture.deletedKeys).toEqual([]);
+    const [pending] = await pendingPurges(fixture);
+    expect(pending).toMatchObject({ principalId: deleted.principalId, attempts: 1 });
+    expect(String(pending?.lastError)).toContain('FileFn database unavailable');
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+    });
+
+    vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+    });
+    for (const fileId of deleted.fileIds) {
+      expect(await fileExists(fixture, fileId)).toBe(false);
+    }
+    expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
+    expect(await pendingPurges(fixture)).toEqual([]);
+    expect(await pendingDeletions(fixture)).toEqual([]);
+  });
+
+  it('spreads a large account over several runs without counting a failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const deleted = await createAccountWithData(fixture);
+    const extraFileIds = Array.from({ length: 200 }, () => `file_${randomUUID()}`);
+    for (const fileId of extraFileIds) {
+      await createFileFnFile(fixture, fileId, deleted.principalId);
+    }
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
+    passSettleDelay();
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 1, waiting: 0, dropped: 0, retrying: 0
+    });
+    expect(fixture.deletedKeys).toHaveLength(200);
+    expect(await pendingPurges(fixture)).toEqual([
+      expect.objectContaining({ attempts: 0, lastError: null })
+    ]);
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+    });
+    for (const fileId of [...deleted.fileIds, ...extraFileIds]) {
+      expect(await fileExists(fixture, fileId)).toBe(false);
+    }
+    expect(await pendingPurges(fixture)).toEqual([]);
+  });
+
+  it('keeps retrying while a region holding the account files has no storage configured', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fileDatabase = memoryAdapter({ debug: false });
+    const fixture: Fixture = {
+      harness: createAccountTestHarness({
+        enableRateLimit: false,
+        files: { database: fileDatabase, storage: () => null }
+      }),
+      fileDatabase,
+      deletedKeys: [],
+      failFileFn: { next: false },
+      holdFileFn: { held: false, waiting: [] },
+      deferred: []
+    };
+    const user = await signUp(fixture.harness);
+    const file = await createFileRecord(fixture, user);
+    expect((await deleteAccount(fixture, user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
+    passSettleDelay();
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 1
+    });
+
+    expect(await fileExists(fixture, file.fileId)).toBe(true);
+    const [pending] = await pendingPurges(fixture);
+    expect(String(pending?.lastError)).toContain('FileFn storage is not configured');
+  });
+
+  it('refuses the account deletion when the purge cannot be recorded', async () => {
+    const fixture = createFixture();
+    const account = await createAccountWithData(fixture);
+    const create = fixture.harness.datafnDatabase.create.bind(fixture.harness.datafnDatabase);
+    vi.spyOn(fixture.harness.datafnDatabase, 'create').mockImplementation(async (params) => {
+      if (params.model === ACCOUNT_PURGES_MODEL) throw new Error('sync database unavailable');
+      return create(params);
+    });
+
+    expect((await deleteAccount(fixture, account.user)).status).toBeGreaterThanOrEqual(400);
+
+    expect((await call(fixture, '/auth/session', account.user)).status).toBe(200);
+    expect(await pendingPurges(fixture)).toEqual([]);
+    expect(await namespaceRows(fixture, account.namespace)).toMatchObject({ file: 2 });
+  });
+
+  it('never purges an account that still exists and drops its purge a day later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const account = await createAccountWithData(fixture);
+    const rows = await namespaceRows(fixture, account.namespace);
+    await fixture.harness.datafnDatabase.create({
+      model: ACCOUNT_PURGES_MODEL,
+      data: {
+        principalId: account.principalId,
+        namespace: account.namespace,
+        regionId: fixture.harness.services.regionId,
+        attempts: 0,
+        nextAttemptAt: Date.now(),
+        lastError: null,
+        createdAt: Date.now()
+      }
+    });
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 1, dropped: 0, retrying: 0
+    });
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 0, dropped: 1, retrying: 0
+    });
+
+    expect(await pendingPurges(fixture)).toEqual([]);
+    expect(await namespaceRows(fixture, account.namespace)).toEqual(rows);
+    for (const fileId of account.fileIds) {
+      expect(await fileExists(fixture, fileId)).toBe(true);
+    }
   });
 });

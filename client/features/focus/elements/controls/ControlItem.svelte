@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Extend from "@21n/ui/icons/Extend.svelte";
   import { Control } from "@nucleum/features/focus/elements/controls/control.enum";
   import { onMount } from "svelte";
@@ -51,7 +52,7 @@
   });
 </script>
 
-<button
+<UnstyledButton
   onclick={(event) => {
     clickHandler();
     event.stopPropagation();
@@ -127,4 +128,4 @@
       {/if}
     </div>
   {/if}
-</button>
+</UnstyledButton>

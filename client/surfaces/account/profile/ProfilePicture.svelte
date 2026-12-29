@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import account from "@nucleum/client/runtime/account/account.store";
   import { isValidString } from "@21n/shared-utils/text.utils";
   import { onMount } from "svelte";
@@ -15,6 +16,7 @@
     fileId: providedFileId = undefined,
     isEditing = false,
     isLoading = false,
+    isDecorative = false,
     onclick = undefined
   }: {
     context?:
@@ -25,6 +27,8 @@
     fileId?: IRecordId | undefined;
     isEditing?: boolean;
     isLoading?: boolean;
+    /** Shows only the picture, for a caller that is itself the control. */
+    isDecorative?: boolean;
     /** Runs when the picture is tapped. */
     onclick?: () => void;
   } = $props();
@@ -35,6 +39,18 @@
   const renderFileBasedProfilePicture = $derived(
     $appStore.product === Product.MEMOTRON ||
       $appStore.product === Product.NUCLEUM
+  );
+
+  const pictureClass = $derived(
+    cn(" flex justify-center items-center bg-bgs3", {
+      "rounded-full w-7 h-7 lp:w-6 lp:h-6": context === "topbar",
+      "rounded-full w-16 h-16": context === "cp-profile",
+      "rounded-full w-10 h-10": context === "mobile-topbar",
+      "rounded-md w-full border-4": context === "account-settings",
+      "border-transparent": context === "account-settings" && !isEditing,
+      "outline-2 outline-dashed outline-fgs3 border-bgs1":
+        context === "account-settings" && isEditing
+    })
   );
 
   function pickRandomEmoji() {
@@ -91,18 +107,7 @@
   }
 </script>
 
-<button
-  {onclick}
-  class={cn(" flex justify-center items-center bg-bgs3", {
-    "rounded-full w-7 h-7 lp:w-6 lp:h-6": context === "topbar",
-    "rounded-full w-16 h-16": context === "cp-profile",
-    "rounded-full w-10 h-10": context === "mobile-topbar",
-    "rounded-md w-full border-4": context === "account-settings",
-    "border-transparent": context === "account-settings" && !isEditing,
-    "outline-2 outline-dashed outline-fgs3 border-bgs1":
-      context === "account-settings" && isEditing
-  })}
->
+{#snippet picture()}
   {#if isLoading}
     <Icon icon="svg-spinners:90-ring-with-bg" />
   {:else if fileId && renderFileBasedProfilePicture}
@@ -138,4 +143,14 @@
       alt="Profile"
     />
   {/if}
-</button>
+{/snippet}
+
+{#if isDecorative}
+  <div class={pictureClass} aria-hidden="true">
+    {@render picture()}
+  </div>
+{:else}
+  <UnstyledButton {onclick} class={pictureClass}>
+    {@render picture()}
+  </UnstyledButton>
+{/if}

@@ -235,7 +235,10 @@
   }
 
   function resolveTypeface() {
-    return options?.typeface ?? "Sen";
+    return (
+      options?.typeface ??
+      '"Sen Variable", "Twenty One Native", system-ui, sans-serif'
+    );
   }
 
   function resolveTooltipBackground() {

@@ -60,9 +60,11 @@ export function createAccountTestHarness(
     regionLookupStore?: InMemoryRegionLookupStore;
     enableRateLimit?: boolean;
     corsOrigins?: string[];
+    interfaceRouting?: AccountDeployment["interfaceRouting"];
     files?: AccountFilesInfra;
     resolveClientIp?: AccountDeployment["resolveClientIp"];
     twoFactorKeyResolver?: AccountIntegrations["twoFactorKeyResolver"];
+    oauthProvider?: AccountIntegrations["oauthProvider"];
   } = {}
 ): AccountTestHarness {
   const regionId = input.regionId ?? "local";
@@ -140,12 +142,14 @@ export function createAccountTestHarness(
       regionLookupStore,
       regions,
       corsOrigins: input.corsOrigins,
+      interfaceRouting: input.interfaceRouting,
       resolveClientIp: input.resolveClientIp
     },
     integrations: {
       delivery,
       oauthProviders: oauth.oauthProviders,
       oauthPlugin: oauth.oauthPlugin,
+      oauthProvider: input.oauthProvider,
       twoFactorKeyResolver: input.twoFactorKeyResolver,
       authRateLimit: input.enableRateLimit === false ? false : undefined,
       syncRateLimit: input.enableRateLimit === false ? false : undefined,

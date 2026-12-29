@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppStyle } from "@21n/theme/app-style";
 import { FrameTone } from "@21n/theme/frame-tone";
 import { Theme } from "@21n/theme/appearance.type";
 import {
+  applyAppearanceProfile,
   builtInAppearanceProfiles,
   isAppearanceDifferent,
   resolveAppearanceProfiles,
@@ -13,8 +14,10 @@ import {
   resolveSaveProfilePatch,
   snapshotAppearance
 } from "./appearance-profiles";
-import { seedUserPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+import { seedUserPreferences, userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import type { StoredAppearanceProfile } from "@nucleum/shared-state/preferences/user-preferences.type";
+import appearance from "./appearance.store";
+import { get } from "svelte/store";
 
 const seedAppearance = seedUserPreferences.appearance;
 
@@ -31,6 +34,22 @@ const roundedDark: StoredAppearanceProfile = {
 };
 
 describe("appearance profiles", () => {
+  it("discards pending font picks when applying a profile", () => {
+    const modify = vi.spyOn(userPreferences, "modify").mockImplementation(() => new Promise(() => {}));
+    appearance.setPendingTypeface("typeface", { family: "Sora" });
+    appearance.setPendingTypeface("darkTypeface", { family: "Inter" });
+
+    try {
+      const [profile] = builtInAppearanceProfiles;
+      applyAppearanceProfile(profile.id);
+      expect(get(appearance).pendingTypefaces).toEqual({});
+      expect(modify).toHaveBeenCalledOnce();
+    } finally {
+      modify.mockRestore();
+      appearance.update((state) => ({ ...state, pendingTypefaces: undefined }));
+    }
+  });
+
   it("snapshots only the profile fields", () => {
     const snapshot = snapshotAppearance({
       ...seedAppearance,
@@ -171,14 +190,26 @@ describe("appearance profiles", () => {
   });
 
   it("treats legacy numeric scheme ids and a missing app style as equal to their normalized form", () => {
-    const stored = snapshotAppearance(seedAppearance);
+    const { appStyle: _, ...seedSnapshot } = snapshotAppearance(seedAppearance);
+    const legacySettings = {
+      ...seedSnapshot,
+      lightColorSchemeId: 42 as unknown as string
+    };
+    const expected = {
+      ...seedSnapshot,
+      lightColorSchemeId: "42",
+      appStyle: AppStyle.Boxed
+    };
+    const profiles = resolveAppearanceProfiles({
+      appearanceProfiles: {
+        legacy: { ...roundedDark, settings: legacySettings }
+      }
+    });
+
     expect(
-      isAppearanceDifferent(stored, {
-        ...stored,
-        appStyle: undefined,
-        lightColorSchemeId: Number(stored.lightColorSchemeId) as never
-      })
-    ).toBe(Number.isNaN(Number(stored.lightColorSchemeId)));
+      profiles.find((profile) => profile.id === "legacy")?.settings
+    ).toEqual(expected);
+    expect(isAppearanceDifferent(legacySettings, expected)).toBe(false);
   });
 
   it("saves a new profile and marks it applied in one patch, keeping the other profiles", () => {

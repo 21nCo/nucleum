@@ -9,6 +9,7 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
+  resolveSignInRegion,
   resolveStoredUserInformation,
   resolveStoredUserPlan
 } from "@nucleum/client/runtime/account/account-storage";
@@ -161,11 +162,12 @@ async function signOut(params?: {
       logger.error({ at: "account.signOut.destroyDatafn", error });
     }
     await clearCachedDatafnE2eeState();
+    const userInfo = account.get()?.userInfo;
     account.update(() => ({
       sessionType: UserSessionType.UNDETERMINED,
       dataMode: UserDataMode.NONE
     }));
-    await signout(params, "signOut account.store");
+    await signout(params, "signOut account.store", userInfo);
   } finally {
     reopenSessionLifetime();
   }
@@ -200,7 +202,8 @@ async function resolveAuthFnSessionUserInfo(): Promise<{
   userInfo: UserInformation;
 } | null> {
   const { authClient } = await import("@nucleum/client/runtime/account/auth");
-  const response = await (await authClient()).getSession();
+  const region = await resolveSignInRegion();
+  const response = await (await authClient({ region })).getSession();
   if (!response.ok || !response.data.session) return null;
   return {
     userInfo: resolveUserInfoFromAuthFnSession(response.data.session)
@@ -269,8 +272,9 @@ async function signInFromAuthFnSession(params?: {
   let authSession = params?.session;
   if (!authSession) {
     const { authClient } = await import("@nucleum/client/runtime/account/auth");
+    const region = params?.regionId ?? (await resolveSignInRegion());
     const response = await (
-      await authClient({ isPreventCachedInstance: true })
+      await authClient({ region, isPreventCachedInstance: true })
     ).getSession();
     if (response.ok && response.data.session) {
       authSession = response.data.session;

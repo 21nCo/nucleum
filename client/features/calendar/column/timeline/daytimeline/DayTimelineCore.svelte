@@ -11,6 +11,7 @@
   import { formatTime } from "@21n/shared-utils/datetime/date-formatting";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -25,11 +26,14 @@
     date = new Date(),
     data = [],
     layout,
+    isVisible = true,
     isRefreshing = false
   }: {
     date?: Date;
     data?: Array<CalendarTimelineEntry>;
     layout: CalendarColumnLayout;
+    /** Whether the timeline can be seen. A covered one drops its pill at once. */
+    isVisible?: boolean;
     isRefreshing?: boolean;
   } = $props();
 
@@ -305,8 +309,10 @@
   class="flex flex-col w-full h-full overflow-hidden bg-bgs1 relative"
   bind:this={container}
 >
-  {#if isRefreshing}
-    <RefreshingOverlayFeedback />
+  {#if isVisible}
+    {#if isRefreshing}
+      <RefreshingOverlayFeedback />
+    {/if}
   {/if}
   <div
     class="timeline-container flex flex-col w-full h-full overflow-y-auto relative pt-4"
@@ -364,7 +370,7 @@
           {formatTime($userPreferences, now)}
         </div>
         {#if isFocusing}
-          <button
+          <UnstyledButton
             class="absolute z-20 text-abg text-b3 flex justify-end rounded-md px-2 mr-1 right-0 whitespace-nowrap bg-aps1"
             style="top: {nowPosition - 10}px;"
             onclick={() => {
@@ -373,7 +379,7 @@
             }}
           >
             Focusing now...
-          </button>
+          </UnstyledButton>
         {/if}
       {/if}
 

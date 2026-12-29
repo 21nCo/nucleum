@@ -2,6 +2,8 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { Placement } from "@21n/ui/elements/direction.enum";
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { properCase } from "@21n/shared-utils/text.utils";
   import type { IResourceSwitchItem } from "@21n/ui/elements/select/select.type";
@@ -35,7 +37,7 @@
     onClick?: (() => void) | undefined;
   } = $props();
   let isHovering = $state(false);
-  let popRef: HTMLButtonElement;
+  let popRef = $state<HTMLButtonElement>();
   let resource = $derived(item.value as Resource);
   let isConstrainedWidth = $derived($view.isConstrainedWidth);
   let hasContextMenu = $derived(
@@ -52,7 +54,7 @@
         requireCommandHost().runAction(
           resourceAction(resource, ResourceActionType.CREATE)
         );
-        popRef.dispatchEvent(new CustomEvent("hide"));
+        popRef?.dispatchEvent(new CustomEvent("hide"));
       }
     };
     return [
@@ -64,19 +66,19 @@
   }
 </script>
 
-<button
-  bind:this={popRef}
-  use:hoverable={{
+<UnstyledButton
+  bind:ref={popRef}
+  {@attach fromAction(hoverable, () => ({
     onHover: (e) => (isHovering = e)
-  }}
-  use:popover={{
+  }))}
+  {@attach fromAction(popover, () => ({
     placement: Placement.BottomCenter,
     content: ContextMenu,
     triggerMethod: hasContextMenu ? [PopoverTriggerMethod.RIGHT_CLICK] : [],
     componentProps: { menuResolver: resolveContextMenu },
     id: "resourceSwitcherContextMenu",
     groupId: "resourceSwitcherContextMenuGroup"
-  }}
+  }))}
   class={cn(
     "relative flex-1 flex gap-1 items-center whitespace-nowrap border rounded-md text-b2 transition-all",
     {
@@ -157,4 +159,4 @@
       />
     </span>
   {/if}
-</button>
+</UnstyledButton>

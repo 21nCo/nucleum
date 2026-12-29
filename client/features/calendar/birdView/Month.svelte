@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { isSameDay } from "@21n/shared-utils/datetime/date-arithmetic";
   import { abg, cn } from "@21n/ui/environment/presentation";
   import {
@@ -49,7 +50,7 @@
       <p class="w-8 text-center text-b4 text-fgs3">{dayName}</p>
     {/each}
     {#each data as day, index (index)}
-      <button
+      <UnstyledButton
         class={cn("w-6 h-6 text-fgs1 text-b3 text-center rounded-full", {
           [abg()]: isSameDay(
             new Date(year + "-" + (monthIndex + 1) + "-" + day),
@@ -59,7 +60,7 @@
         style={index == 0 ? `grid-column-start: ${startDay};` : ""}
       >
         {day}
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
 </div>

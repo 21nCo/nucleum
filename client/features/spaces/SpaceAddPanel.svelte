@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
@@ -29,6 +28,7 @@
     items,
     targetSection = undefined,
     hint,
+    parentBgIndex = 1,
     class: className = undefined,
     onClearTarget,
     onSelect,
@@ -44,6 +44,8 @@
     /** Section that picked records and new sections go into; the root when absent. */
     targetSection?: ISpaceNavItem;
     hint: string;
+    /** Shade of the surface the panel sits on. */
+    parentBgIndex?: number;
     class?: string;
     onClearTarget: () => void;
     /** Receives the picked record and the section it was picked for. */
@@ -145,14 +147,15 @@
   {#if targetSection}
     <div class="flex items-center gap-1 text-b3 text-fgs2">
       <span class="truncate">Adding to {targetSection.label}</span>
-      <button
-        type="button"
-        class="p-0.5 rounded hover:bg-bgs2-striped"
-        aria-label="Add to the top level instead"
+      <Button
+        icon="minus-circle"
+        size={Size.xs}
+        style={ButtonStyle.GHOST}
+        isSquare={true}
+        {parentBgIndex}
+        ariaLabel="Add to the top level instead"
         onclick={onClearTarget}
-      >
-        <Icon icon="minus-circle" size={Size.xs} class="stroke-fgs3" />
-      </button>
+      />
     </div>
   {/if}
   <div class="flex items-start gap-1" data-testid="space-add-controls">

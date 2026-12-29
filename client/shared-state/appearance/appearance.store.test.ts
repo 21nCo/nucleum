@@ -97,3 +97,19 @@ describe("appearance.setColorSchemePair", () => {
     expect(get(appearance).colorScheme.id).toBe(blueLight);
   });
 });
+
+describe("appearance.setPendingTypeface", () => {
+  it("keeps unconfirmed font picks out of the saved appearance", () => {
+    localStorage.clear();
+    appearance.setPendingTypeface("typeface", { family: "Sora" });
+    try {
+      appearance.modifyUserThemeSetting(Theme.LIGHT);
+      const saved = JSON.stringify({ ...localStorage });
+      expect(saved).toContain("lightColorSchemeId");
+      expect(saved).not.toContain("Sora");
+      expect(get(appearance).pendingTypefaces?.typeface).toEqual({ family: "Sora" });
+    } finally {
+      appearance.setPendingTypeface("typeface");
+    }
+  });
+});

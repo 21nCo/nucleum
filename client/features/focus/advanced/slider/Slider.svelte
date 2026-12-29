@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onMount } from "svelte";
   import { roundOffToNdigitsAfterDecimal } from "@21n/shared-utils/number.utils";
   import { activeSession } from "@nucleum/features/focus/session.store";
@@ -619,7 +620,7 @@
       <div class="slider relative w-full overflow-hidden">
         <!-- Time-stops mapping no-overflow here,(full width) -->
 
-        <button
+        <UnstyledButton
           type="button"
           aria-label="Session duration slider"
           style={`padding:0 ${paddingForSliderTrack.right}px 0 ${paddingForSliderTrack.left}px; transform: translateX(${sliderTranslation}px)`}
@@ -643,7 +644,7 @@
                     ? `visibility:hidden;`
                     : `visibility:visible;`
                 }`}
-                class="count-up-stop relative time-stop py-4 px-3.5 min-w-[98px] text-[1rem] font-medium whitespace-nowrap"
+                class="count-up-stop relative time-stop py-4 px-3.5 min-w-[98px] text-base leading-[inherit] font-medium whitespace-nowrap"
               >
                 <!-- The min-width of this container is essential to make the time calculation accurately -->
                 <span>count-up</span>
@@ -745,7 +746,7 @@
                 >
                   <!-- If changed the bottom-[2px] value of the above div then also change the same in current-time div -->
                   <p
-                    class={`m-auto w-[fit-content] text-[0.75rem] text-fgs1 ${
+                    class={`m-auto w-[fit-content] text-xs leading-[inherit] text-fgs1 ${
                       index === timeStops.length - 1 &&
                       "mr-0 last-time-stop__label"
                     }`}
@@ -757,7 +758,7 @@
               </div>
             {/if}
           {/each}
-        </button>
+        </UnstyledButton>
       </div>
 
       <!-- Current time(white box at the center, along with black overlays on both sides), Also the animation is needed as soon as the timer starts getting ahead from 0m, hence the condition Math.abs(sliderTranslation) > distanceFromWhichCurrentTimeWillBeShown -->
@@ -775,7 +776,7 @@
       >
         <!-- Above bottom-[2px] value should be same as time-stop__label's value -->
         <!-- Left side of the current time white box(black overlay) -->
-        <button
+        <UnstyledButton
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
@@ -785,17 +786,17 @@
                 : 'via-bgs2/50 to-bgs2')
             : ''}"
           onclick={showTextPopover}
-        ></button>
-        <button
+        ></UnstyledButton>
+        <UnstyledButton
           class="bg-fgs1 px-1 min-w-[45px] flex justify-center items-center rounded-[1px]"
           onclick={showTextPopover}
         >
-          <p class="text-bgs1 text-[12px]">
+          <p class="duration-readout text-bgs1">
             {currentDisplayedTime}{isSessionRunning ? " left" : ""}
           </p>
-        </button>
+        </UnstyledButton>
         <!-- Right side of the current time white box(black overlay) -->
-        <button
+        <UnstyledButton
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
@@ -805,7 +806,7 @@
                 : 'via-bgs2/50 to-bgs2')
             : ''}"
           onclick={showTextPopover}
-        ></button>
+        ></UnstyledButton>
       </div>
 
       <!-- Below are the two overlays which are causing that blurry effect on the extremes of the timer-->
@@ -841,12 +842,13 @@
     </div>
 
     <!-- Center white triangle -->
-    <button
+    <UnstyledButton
       type="button"
       aria-label="Show session duration details"
-      class="center-triangle bg-fgs1 w-[20px] h-[18px] mt-3"
+      class="bg-fgs1 w-[20px] h-[18px] mt-3"
+      style="clip-path: polygon(50% 0%, 0% 100%, 100% 100%);"
       onclick={showTextPopover}
-    ></button>
+    ></UnstyledButton>
   </div>
 
   {#if !isSessionRunning && isShowTextBoxByDefault}
@@ -877,7 +879,7 @@
   .main-dial::after {
     position: absolute;
     content: "";
-    background-color: rgba(var(--colors-fgs1), 1);
+    background-color: rgb(var(--colors-fgs1) / 1);
     width: 1.5px;
     left: -0.25px;
     height: 100%;
@@ -886,30 +888,30 @@
   .gradient-to-right {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs3), 0) 0%,
-      rgba(var(--colors-bgs3), 1) 35%,
-      rgba(var(--colors-fgs1), 1) 50%,
-      rgba(var(--colors-bgs3), 1) 65%,
-      rgba(var(--colors-bgs3), 0) 100%
+      rgb(var(--colors-bgs3) / 0) 0%,
+      rgb(var(--colors-bgs3) / 1) 35%,
+      rgb(var(--colors-fgs1) / 1) 50%,
+      rgb(var(--colors-bgs3) / 1) 65%,
+      rgb(var(--colors-bgs3) / 0) 100%
     );
   }
   .gradient-to-bottom {
     background-image: linear-gradient(
       to bottom,
-      rgba(var(--colors-bgs3), 1) 0%,
-      rgba(var(--colors-fgs1), 1) 50%,
-      rgba(var(--colors-bgs3), 1) 100%
+      rgb(var(--colors-bgs3) / 1) 0%,
+      rgb(var(--colors-fgs1) / 1) 50%,
+      rgb(var(--colors-bgs3) / 1) 100%
     );
   }
-  .center-triangle {
-    clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+  .duration-readout {
+    font-size: 12px;
   }
 
   /* .right-overlay-current-time {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
       transparent 100%
     );
   }
@@ -917,14 +919,14 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
     );
   } */
   .left-overlay-slider {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
       transparent 100%
     );
   }
@@ -932,7 +934,7 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
     );
   }
 </style>

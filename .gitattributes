@@ -1,1 +1,2 @@
 services/account/drizzle/authfn/*.sql text eol=lf
+docs/architecture/type-ownership-baseline-enums.json text eol=lf

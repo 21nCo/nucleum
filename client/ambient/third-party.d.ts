@@ -16,6 +16,7 @@ interface InstagramRuntimeLike {
 
 interface NucleumNativeConfig {
   webOrigin?: string;
+  linkOrigin?: string;
   accountUrl?: string;
   accountDomain?: string;
   debugSinkUrl?: string;

@@ -13,6 +13,7 @@
     datafnE2eeState,
     validateDatafnE2eePassword
   } from "@nucleum/datafn/datafnE2ee.store";
+  import { isAccountMismatch } from "@nucleum/datafn/resource-error";
   import {
     confirmationNotification,
     toasts
@@ -81,7 +82,9 @@
       }
       resetE2eePasswordForm();
     } catch (error) {
-      logger.error({ at: "handleSubmitE2eePassword", error });
+      if (!isAccountMismatch(error)) {
+        logger.error({ at: "handleSubmitE2eePassword", error });
+      }
       toasts.error(
         e2eePasswordMode === "enable"
           ? "Unable to turn on end-to-end encryption"
@@ -108,7 +111,9 @@
             toasts.success("End-to-end encryption turned off");
             return true;
           } catch (error) {
-            logger.error({ at: "handleDisableE2ee", error });
+            if (!isAccountMismatch(error)) {
+              logger.error({ at: "handleDisableE2ee", error });
+            }
             toasts.error("Unable to turn off end-to-end encryption");
             return false;
           } finally {

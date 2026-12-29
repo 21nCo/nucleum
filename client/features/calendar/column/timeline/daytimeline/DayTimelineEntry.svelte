@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import dayjs from "dayjs";
   import type { CalendarTimelineEntry } from "@nucleum/features/calendar/calendar.type";
   import { requireActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
@@ -37,12 +39,12 @@
   );
 </script>
 
-<button
-  class="event-item absolute bg-bgs2 rounded-r-md border-l-2 border-aps1 truncate flex userdata hover:bg-bgs3-striped"
-  style="top: {entry.top}px; height: {entry.height}px; width: {width}; left: {left};"
-  use:resizeListener={(el) => {
+<UnstyledButton
+  class="absolute bg-bgs2 rounded-r-md border-l-2 border-aps1 truncate flex userdata hover:bg-bgs3-striped"
+  style="top: {entry.top}px; height: {entry.height}px; width: {width}; left: {left}; transition: transform 0.2s;"
+  {@attach fromAction(resizeListener, () => (el) => {
     height = el.height;
-  }}
+  })}
 >
   {#if entry.component}
     {@const ComponentResolver = requireActionRenderer()}
@@ -60,10 +62,4 @@
       <div class="text-fgs1 text-b3">{entry.item.label ?? "Untitled"}</div>
     </div>
   {/if}
-</button>
-
-<style>
-  .event-item {
-    transition: transform 0.2s;
-  }
-</style>
+</UnstyledButton>

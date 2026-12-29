@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   let {
@@ -20,7 +21,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class="outline outline-a1 rounded-full flex justify-center items-center {isActive
     ? 'bg-aps1'
     : 'bg-none'} {size === Size.lg
@@ -31,4 +32,4 @@
   onclick={clickHandler}
 >
   <Icon icon={item} {size} {isActive} />
-</button>
+</UnstyledButton>

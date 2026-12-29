@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
@@ -145,7 +146,7 @@
     </div>
   {/if}
   {#if isCurrentlyFocusing}
-    <button
+    <UnstyledButton
       class="flex items-center w-full justify-between gap-4 border border-brs3 p-3 rounded-md hover:bg-bgs2"
       onclick={() => {
         requireCommandHost().runAction(PointronAction.FOCUS);
@@ -153,7 +154,7 @@
     >
       <FocusPlayerTimeText context={SessionUIContext.OBJECTIVE_PAGE} />
       <ControlBar context={SessionUIContext.PIP} />
-    </button>
+    </UnstyledButton>
   {/if}
   {#if !$objective.isInEditMode}
     {#if $design === "current"}

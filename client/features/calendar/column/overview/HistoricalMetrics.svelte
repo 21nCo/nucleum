@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -23,7 +24,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class="flex flex-col items-center h-48 w-48 rounded-xl bg-bgs2 hover:bg-bgs3-striped overflow-hidden flex-1 min-w-48"
   onclick={() => {
     navigation.openResource(Action.CALENDAR_DAY, AccessMode.PAGE, {
@@ -53,4 +54,4 @@
   </div>
 
   <div class="w-full h-1 bg-gradient-to-r from-aps1 to-aps2"></div>
-</button>
+</UnstyledButton>

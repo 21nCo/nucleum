@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import type { IPropertyConfigOption } from "@nucleum/features/collections/properties/property.type";
   import SelectOptionEditItemView from "@nucleum/features/collections/properties/propertyConfig/selectProperty/SelectOptionEditItemView.svelte";
   import type { IPropertyConfigOptionGroup } from "@nucleum/features/collections/properties/property.type";
@@ -80,7 +81,7 @@
         }}
       />
     {:else if !isPreventDefaultGroupLabel}
-      <button
+      <UnstyledButton
         class="text-b2 text-fgs3 text-left"
         data-popover-id="select-options-popover"
         onclick={() => {
@@ -90,7 +91,7 @@
         }}
       >
         {group?.label ?? "Ungrouped"}
-      </button>
+      </UnstyledButton>
     {/if}
     {#if group}
       <span class="flex items-center">

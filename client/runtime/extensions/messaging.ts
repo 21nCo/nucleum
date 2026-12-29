@@ -43,9 +43,13 @@ export async function relayToContentScript(
   });
 }
 
-/** Relay to side panel. */
+/** Relay to side panel. A failed relay is only logged at debug level because a closed side panel is normal, so callers can ignore the result. */
 export async function relayToSidePanel(message: ExtensionRelayMessage) {
-  chrome.runtime.sendMessage(message);
+  try {
+    await chrome.runtime.sendMessage(message);
+  } catch (error) {
+    logger.debug({ at: "relayToSidePanel", event: message.event, error });
+  }
 }
 
 /** Relay to background script. */

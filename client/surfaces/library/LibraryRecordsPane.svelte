@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { canStarLibraryResource, createLibraryQuery } from "./library-query";
-  import { readable } from "svelte/store";
+  import {
+    canStarLibraryResource,
+    createLibraryQuery,
+    resolveLibraryReadResources
+  } from "./library-query";
+  import { readable, writable } from "svelte/store";
   import {
     LIBRARY_DEFAULT_SUBTYPE,
     resolveLibrarySubTypeOptions
@@ -82,8 +86,16 @@
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
   import {
     createPagedListStore,
+    mergePagedRecords,
     PAGED_LIST_PAGE_SIZE
   } from "@nucleum/datafn/paged-list.store";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import {
+    canReadLaterPages,
+    signalWhileVisible,
+    subscribeToChanges,
+    untilVisible
+  } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     resource,
@@ -103,6 +115,9 @@
     onSubTypeChange?: (subType: string) => void;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
+  const isCatchingUp = writable(false);
+  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -127,6 +142,8 @@
   let resolvedSearchSignature = $state("");
   let loadMoreMarker = $state<HTMLDivElement | undefined>(undefined);
   let isLoadMoreVisible = $state(false);
+  let isSearchOutdated = false;
+  let isSearchPageDue = false;
 
   const {
     queryLibraryRecords,
@@ -187,20 +204,35 @@
     metadata: resolveQueryMetadata(),
     sort: [...resolveSort(listQuery.resource), "id"]
   }));
-  const recordStore = $derived.by(() =>
-    toSvelteStore(
-      datafn.table(listQuery.resource).signal({
-        ...listRequest,
-        limit: PAGED_LIST_PAGE_SIZE
-      }),
-      { initialData: [] as any[] }
-    )
+  /** Resources whose changes re-run the list, and a search of it. */
+  const readResources = $derived(
+    resolveLibraryReadResources(listQuery.resource)
   );
+  const recordStore = $derived.by(() => {
+    const { resource } = listQuery;
+    const request = listRequest;
+    return toSvelteStore(
+      signalWhileVisible(
+        () =>
+          datafn.table(resource).signal({
+            ...request,
+            limit: PAGED_LIST_PAGE_SIZE
+          }),
+        {
+          isVisible,
+          resources: readResources,
+          isCatchingUp
+        }
+      ),
+      { initialData: [] as any[] }
+    );
+  });
   /** Later pages of the current list query; a new query starts a fresh pager. */
   const recordPager = $derived.by(() => {
     const table = datafn.table(listQuery.resource);
     const request = listRequest;
     return createPagedListStore<any>({
+      canRead: canReadPages,
       fetchPage: async ({ offset, limit }) => {
         const result = await table.query({
           ...request,
@@ -211,10 +243,19 @@
       }
     });
   });
+  /**
+   * The later pages are re-read once the first page is up to date, so a list
+   * that catches up on return reads each of them once.
+   */
   $effect(() => {
-    if (isCustom) return;
+    if (isCustom || $isCatchingUp) return;
     recordPager.setFirstPage($recordStore.data ?? []);
   });
+  const pagedRecords = $derived(
+    $isCatchingUp
+      ? mergePagedRecords($recordStore.data ?? [], $recordPager.items)
+      : $recordPager.items
+  );
   /**
    * Loads the next page while the load-more marker is on screen, once the
    * first page and any page in flight have finished loading and more may
@@ -226,6 +267,7 @@
   $effect(() => {
     if (
       !isLoadMoreVisible ||
+      !$isVisible ||
       isCustom ||
       isSearchActive ||
       $recordStore.loading ||
@@ -252,44 +294,52 @@
       rect && rect.top < window.innerHeight + 100 && rect.bottom > -100
     );
   }
-  const starredStore = $derived.by(() =>
-    !canStarLibraryResource(listQuery.resource)
-      ? readable({ data: [] as any[] })
-      : toSvelteStore(
-          datafn.table(listQuery.resource).signal({
-            select: resolveExpandedSelect(listQuery.resource),
-            filters: {
-              ...listQuery.filters,
-              isStarred: true
-            },
-            metadata: resolveQueryMetadata(),
-            sort: resolveSort(listQuery.resource)
-          }),
-          { initialData: [] as any[] }
-        )
-  );
+  const starredStore = $derived.by(() => {
+    const { resource } = listQuery;
+    if (!canStarLibraryResource(resource))
+      return readable({ data: [] as any[] });
+    const query = {
+      select: resolveExpandedSelect(resource),
+      filters: { ...listQuery.filters, isStarred: true },
+      metadata: resolveQueryMetadata(),
+      sort: resolveSort(resource)
+    };
+    return toSvelteStore(
+      signalWhileVisible(() => datafn.table(resource).signal(query), {
+        isVisible,
+        resources: readResources
+      }),
+      { initialData: [] as any[] }
+    );
+  });
   const countQuery = $derived.by(() => listQuery);
   /** Counted by DataFn (count: true) rather than by downloading every row. */
-  const countStore = $derived.by(() =>
-    toSvelteStore(
-      datafn.resourceCountsSignal(
-        {
-          resources: [countQuery.resource],
-          queriesByResource: {
-            [countQuery.resource]: resolveCountQuery(countQuery.filters)
-          }
-        },
-        datafnHeavyComputedSignalOptions
+  const countStore = $derived.by(() => {
+    const { resource } = countQuery;
+    const query = resolveCountQuery(countQuery.filters);
+    return toSvelteStore(
+      signalWhileVisible(
+        () =>
+          datafn.resourceCountsSignal(
+            {
+              resources: [resource],
+              queriesByResource: {
+                [resource]: query
+              }
+            },
+            datafnHeavyComputedSignalOptions
+          ),
+        { isVisible, resources: [resource] }
       ),
       { initialData: {} as Record<string, number> }
-    )
-  );
+    );
+  });
   const displayedData = $derived(
     isSearchActive
       ? isSearchResultPending
         ? []
         : data
-      : normalizeLibraryRecords($recordPager.items)
+      : normalizeLibraryRecords(pagedRecords)
   );
   const displayedStarredData = $derived(
     isSearchActive
@@ -387,7 +437,6 @@
   );
 
   let pageSub: any;
-  let datafnChangeUnsub: (() => void) | undefined;
   onMount(async () => {
     bulkEditChangeUnsub = bulkEditStore.count.subscribe((count) => {
       if (count === 0) {
@@ -403,36 +452,26 @@
     pageSub = page.subscribe(async (p) => {
       let isRefreshNeeded = false;
       if (p.url.searchParams.get(AppSearchParam.STARRED)) {
+        isRefreshNeeded = !isStarFilterSelected;
         isStarFilterSelected = true;
-        isRefreshNeeded = true;
       } else if (isStarFilterSelected) {
         isStarFilterSelected = false;
         isRefreshNeeded = true;
       }
 
       if (p.url.searchParams.get(AppSearchParam.ARCHIVED)) {
+        isRefreshNeeded ||= !isArchivedFilterSelected;
         isArchivedFilterSelected = true;
-        isRefreshNeeded = true;
       } else if (isArchivedFilterSelected) {
         isArchivedFilterSelected = false;
         isRefreshNeeded = true;
       }
       if (isRefreshNeeded) await refresh();
     });
-    datafnChangeUnsub = datafn.subscribe((event) => {
-      if (
-        event.type === "mutation_applied" &&
-        event.resource === signalResource &&
-        isSearchActive
-      ) {
-        refresh();
-      }
-    });
   });
 
   onDestroy(() => {
     if (pageSub) pageSub();
-    if (datafnChangeUnsub) datafnChangeUnsub();
     if (abortController) {
       abortController.abort();
       abortController = null;
@@ -440,6 +479,7 @@
     if (refreshResetTimeout) {
       clearTimeout(refreshResetTimeout);
     }
+    debouncedSearch.cancel();
     if (bulkEditChangeUnsub) bulkEditChangeUnsub();
     if (bulkEditStore.matchesContext(multiSelectContext)) {
       bulkEditStore.clear();
@@ -482,11 +522,37 @@
     }
   }
 
-  async function refresh(isPagination?: boolean) {
+  /**
+   * Runs a search that came due while the list was covered. It also covers the
+   * changes a delayed search still waits for, unless it only adds a page.
+   */
+  $effect(() => {
+    if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
+    const isNextPageOnly = !isSearchOutdated;
+    untrack(() => {
+      if (!isSearchActive) return;
+      if (!isNextPageOnly) debouncedSearch.cancel();
+      refresh(isNextPageOnly, true);
+    });
+    isSearchOutdated = false;
+    isSearchPageDue = false;
+  });
+
+  /**
+   * Reloads the list, or loads its next page. A search waits while the list is
+   * covered. With `isInPlace` it keeps its results on screen until the new
+   * ones arrive: as many as it shows, and the next page if that is due too.
+   */
+  async function refresh(isPagination?: boolean, isInPlace = false) {
     if (isCustom) return;
     if (!isSearchActive) {
       if (isPagination) recordPager.loadMore();
       else recordPager.reset();
+      return;
+    }
+    if (!$isVisible) {
+      if (isPagination) isSearchPageDue = true;
+      else isSearchOutdated = true;
       return;
     }
 
@@ -513,7 +579,7 @@
       resolvedSearchSignature = requestedSearchSignature;
       return;
     }
-    if (isPagination !== true) {
+    if (isPagination !== true && !isInPlace) {
       isRefreshing = true;
       data = [];
     }
@@ -522,7 +588,10 @@
       const newData = await queryLibraryRecords({
         filters,
         searchQuery: requestedSearchQuery,
-        limit: 50,
+        limit:
+          isInPlace && !isPagination
+            ? Math.max(50, data.length + (isSearchPageDue ? 50 : 0))
+            : 50,
         offset: isPagination ? data.length : 0,
         signal
       });
@@ -559,6 +628,7 @@
       console.timeEnd(refreshTimerLabel);
     } catch (e) {
       isRefreshing = false;
+      if (runId === searchRefreshRunId) isRefreshingTotalCount = false;
       if (e instanceof Error && e.message === "Operation aborted") {
         logger.log({ at: "Library - refresh - aborted", e });
       } else {
@@ -603,14 +673,30 @@
         return;
       }
 
+      /** Waits while the list is covered; a newer or due search counts itself. */
+      const isCountWanted = async () => {
+        await untilVisible(isVisible, signal);
+        return (
+          !isSearchOutdated &&
+          (!request ||
+            isLatestSearchRequest(
+              request.runId,
+              request.searchSignature,
+              request.signal
+            ))
+        );
+      };
       isRefreshingTotalCount = true;
+      if (!(await isCountWanted())) return;
       const nextTotalCount = await queryLibraryRecordCount({
         filters,
         subType: !isGenericSubType()
           ? (selectedSubType.toUpperCase() as NodeType | CollectionType)
           : undefined,
-        signal
+        signal,
+        canCountRows: isCountWanted
       });
+      if (nextTotalCount === undefined) return;
       if (
         request &&
         !isLatestSearchRequest(
@@ -634,6 +720,16 @@
   }
 
   const debouncedSearch = debouncer(refresh, 500);
+
+  /** Several changes in a row share one search. */
+  $effect(() => {
+    if (isCustom) return;
+    return subscribeToChanges(readResources, () => {
+      if (!isSearchActive) return;
+      if ($isVisible) debouncedSearch(false, true);
+      else refresh(false, true);
+    });
+  });
 
   $effect(() => {
     if (!subType) return;

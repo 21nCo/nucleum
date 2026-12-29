@@ -16,7 +16,9 @@ import {
   UpdateCommand,
   DeleteCommand,
   GetCommand,
-  ScanCommand
+  ScanCommand,
+  TransactWriteCommand,
+  TransactWriteCommandInput
 } from "@aws-sdk/lib-dynamodb";
 import * as crypto from "crypto";
 import {
@@ -25,6 +27,8 @@ import {
   IActivity
 } from "$lib/server/common/account/account.type";
 import { IUserProfileInfo } from "@nucleum/schema/account/profile.type";
+import { generateRandomIdv2 } from "$lib/shared/utils/crypto.utils";
+import { wait } from "$lib/shared/utils/wait";
 
 interface IDynamoBaseAttributes {
   PK: string;
@@ -48,6 +52,7 @@ interface IDynamoBaseAttributes {
  * - PK: user#{userId}, SK: profile (main user record)
  * - PK: user#{userId}, SK: userPlan (user plan details)
  * - PK: user#{userId}, SK: subscription#{productId} (user subscriptions)
+ * - PK: email#{emailHash}, SK: claim (the one user id an email signed up with)
  */
 
 interface DynamoDBConfig {
@@ -104,7 +109,10 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   }
 
   /**
-   * Creates a new user in the database
+   * Creates a new user in the database under a server-generated id. The
+   * client-supplied `guestId` never names the user, and an existing profile is
+   * never overwritten: the email is claimed in the same transaction, so a
+   * repeated first sign-in returns the profile that holds the claim.
    * @param userData - The user data for creating a new user
    * @returns Promise resolving to the created user data or existing user info
    */
@@ -128,11 +136,12 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       }
     }
     const emailHash = this.resolveEmailHash(userData.email);
+    const userId = generateRandomIdv2();
 
     const userItem: IUserProfileInfo & IDynamoBaseAttributes = {
-      PK: `user#${userData.guestId}`,
+      PK: `user#${userId}`,
       SK: `profile`,
-      id: `user:${userData.guestId}`,
+      id: `user:${userId}`,
       emailhash: emailHash,
       emailParts: userData.emailParts,
       nickName: userData.nickName,
@@ -141,7 +150,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       context: userData.context,
       createdAt: new Date().toISOString(),
       GSI1PK: `email#${emailHash}`,
-      GSI1SK: userData.guestId
+      GSI1SK: userId
     };
 
     if (userData.isOAuth) {
@@ -153,12 +162,27 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       userItem.passhash = hashedPassword;
     }
 
-    await this.client.send(
-      new PutCommand({
-        TableName: this.config.tableArn,
-        Item: userItem
-      })
-    );
+    try {
+      await this.writeTransaction(
+        [{ ...this.emailClaimKey(emailHash), userId }, userItem].map(
+          (Item) => ({
+            Put: {
+              TableName: this.config.tableArn,
+              Item,
+              ConditionExpression: "attribute_not_exists(PK)"
+            }
+          })
+        )
+      );
+    } catch (error) {
+      if (error?.name !== "TransactionCanceledException") throw error;
+      const claimant = await this.getEmailClaimant(emailHash);
+      if (!claimant) throw error;
+      return {
+        user: claimant,
+        existingUserCount: 1
+      };
+    }
 
     return {
       user: userItem,
@@ -177,6 +201,62 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     params: { scope: CONTEXT; host: string; region?: string }
   ): Promise<any> {
     return true;
+  }
+
+  /**
+   * Writes all items or none. Retries only when another transaction on the same
+   * items was still in flight, which the SDK does not retry itself.
+   */
+  private async writeTransaction(
+    TransactItems: TransactWriteCommandInput["TransactItems"]
+  ) {
+    const maxAttempts = 5;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.client.send(
+          new TransactWriteCommand({ TransactItems })
+        );
+      } catch (error) {
+        const isConflict = error?.CancellationReasons?.some(
+          (reason) => reason.Code === "TransactionConflict"
+        );
+        if (!isConflict || attempt === maxAttempts) throw error;
+        await wait(25 * 2 ** attempt);
+      }
+    }
+  }
+
+  private emailClaimKey(emailHash: string) {
+    return { PK: `email#${emailHash}`, SK: "claim" };
+  }
+
+  private async readLatest(Key: { PK: string; SK: string }) {
+    const result = await this.client.send(
+      new GetCommand({
+        TableName: this.config.tableArn,
+        Key,
+        ConsistentRead: true
+      })
+    );
+    return result.Item;
+  }
+
+  /**
+   * Reads the profile that claimed an email, bypassing the email index because
+   * it can lag behind a sign-up that just finished.
+   */
+  private async getEmailClaimant(
+    emailHash: string
+  ): Promise<IUserProfileInfo | null> {
+    const claim = await this.readLatest(this.emailClaimKey(emailHash));
+    if (!claim) return null;
+    const profile = await this.readLatest({
+      PK: `user#${claim.userId}`,
+      SK: "profile"
+    });
+    return profile?.emailhash === emailHash
+      ? (profile as IUserProfileInfo)
+      : null;
   }
 
   resolveEmailHash(email: string) {
@@ -277,19 +357,41 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   }
 
   /**
-   * Deletes a user from the database
+   * Deletes a user from the database, together with the email claim they hold.
+   * When an overlapping deletion already released the claim, only the profile
+   * is deleted, so a repeated request succeeds.
    * @param agent - The agent object containing the user ID to delete
    * @returns Promise resolving to the deletion result
    */
   async deleteUser(agent: Agent): Promise<any> {
+    const TableName = this.config.tableArn;
+    const Key = { PK: `user#${agent.id}`, SK: "profile" };
+    const profile = await this.readLatest(Key);
+    const claim =
+      profile?.emailhash &&
+      (await this.readLatest(this.emailClaimKey(profile.emailhash)));
+    if (claim?.userId === agent.id) {
+      try {
+        return await this.writeTransaction([
+          {
+            Delete: {
+              TableName,
+              Key: { PK: claim.PK, SK: claim.SK },
+              ConditionExpression: "userId = :userId",
+              ExpressionAttributeValues: { ":userId": agent.id }
+            }
+          },
+          { Delete: { TableName, Key } }
+        ]);
+      } catch (error) {
+        const isClaimReleased = error?.CancellationReasons?.some(
+          (reason) => reason.Code === "ConditionalCheckFailed"
+        );
+        if (!isClaimReleased) throw error;
+      }
+    }
     const result = await this.client.send(
-      new DeleteCommand({
-        TableName: this.config.tableArn,
-        Key: {
-          PK: `user#${agent.id}`,
-          SK: "profile"
-        }
-      })
+      new DeleteCommand({ TableName, Key })
     );
     //TODO - delete all user related data from the database
 

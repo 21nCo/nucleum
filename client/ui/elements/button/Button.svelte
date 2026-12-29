@@ -25,13 +25,14 @@
     class: className = "",
     variant = ButtonVariant.SECONDARY,
     type: buttonType = undefined,
-    size = Size.md,
+    size: requestedSize = Size.md,
     isExpandToFullWidth = false,
     style = ButtonStyle.DEFAULT,
     icon = undefined,
     isDisabled = false,
     tooltip = undefined,
     isPreventMinWidth = false,
+    isFixedHeight = false,
     tooltipOptions = {
       placement: Placement.BottomCenter,
       offsetInPx: 4,
@@ -44,6 +45,7 @@
     ariaLabel = undefined,
     ariaExpanded = undefined,
     ariaHaspopup = undefined,
+    ariaPressed = undefined,
     isHiddenFromAssistiveTech = false,
     testId = undefined,
     isHovering = $bindable(false),
@@ -51,6 +53,8 @@
     badge = undefined,
     isBoxed = false,
     isSquare = false,
+    isRound = false,
+    isInset = false,
     onclick = undefined,
     onmousedown = undefined,
     children = undefined
@@ -67,6 +71,8 @@
     isDisabled?: boolean;
     tooltip?: string | undefined;
     isPreventMinWidth?: boolean;
+    /** Gives a plain text button the row height and padding for its size. */
+    isFixedHeight?: boolean;
     tooltipOptions?: IPopoverRenderBaseParams;
     isLoading?: boolean;
     isUnderlined?: boolean;
@@ -80,6 +86,8 @@
      * hides a section keeps its resting look.
      */
     ariaHaspopup?: "menu" | "listbox" | "dialog" | "tree" | "grid" | true | undefined;
+    /** Whether the state this button turns on and off is on. */
+    ariaPressed?: boolean | undefined;
     /**
      * Leaves the button out of the accessibility tree and the tab order, for
      * a pointer shortcut whose action the keyboard reaches another way.
@@ -96,6 +104,14 @@
     isBoxed?: boolean;
     /** As wide as tall, such as for an avatar or a single icon with content. */
     isSquare?: boolean;
+    /** A circle or pill in every app style, such as a floating control. */
+    isRound?: boolean;
+    /**
+     * Sits inside another control, such as the close button of a search field.
+     * The boxed style draws a circle that fills on hover; framed styles draw
+     * the control shape on its own fill, an extra small button one size larger.
+     */
+    isInset?: boolean;
     onclick?: MouseEventHandler<HTMLButtonElement> | undefined;
     onmousedown?: MouseEventHandler<HTMLButtonElement> | undefined;
     children?: Snippet | undefined;
@@ -103,6 +119,16 @@
 
   let buttonRef: any;
   const isCell = $derived(isBoxedCell(isBoxed, $shape));
+  const size = $derived(
+    isInset && $shape.isFramed && requestedSize === Size.xs
+      ? Size.sm
+      : requestedSize
+  );
+  const radiusClass = $derived(
+    isRound || (isInset && !$shape.isFramed)
+      ? "rounded-full"
+      : !isCell && $shape.radiusClass
+  );
   const hasDefaultContent = $derived(!!children);
   const type = $derived(
     (buttonType ?? variant) as
@@ -171,6 +197,7 @@
   aria-label={ariaLabel}
   aria-expanded={ariaExpanded}
   aria-haspopup={ariaHaspopup}
+  aria-pressed={ariaPressed}
   aria-hidden={isHiddenFromAssistiveTech ? "true" : undefined}
   tabindex={isHiddenFromAssistiveTech ? -1 : undefined}
   data-testid={testId}
@@ -202,7 +229,7 @@
       "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
       "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
       "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
-      [$shape.radiusClass]: !isCell,
+      "hover:bg-bgs3 app-framed:bg-bgs1 app-framed:hover:bg-bgs2": isInset,
       [bg(parentBgIndex)]:
         isHovering &&
         isIconOnlyButton &&
@@ -211,6 +238,7 @@
       "underline-dotted hover:underline-dotted-primary":
         style === ButtonStyle.PLAIN && isUnderlined
     },
+    radiusClass,
     style === ButtonStyle.GHOST && {
       "text-fgs1": type !== ButtonVariant.PRIMARY,
       [ghostHoverClass(parentBgIndex + 1)]: type !== ButtonVariant.PRIMARY,
@@ -226,6 +254,15 @@
       "text-aps1 hover:brightness-110": type === ButtonVariant.PRIMARY,
       "text-ars1 hover:brightness-110": type === ButtonVariant.DANGER
     },
+    style === ButtonStyle.PLAIN &&
+      isFixedHeight &&
+      !isCell &&
+      !isSquare &&
+      !isIconOnlyButton && {
+        "h-6 px-1.5": size === Size.xs,
+        "h-8 px-2": size === Size.sm,
+        "h-10 px-3": size === Size.md || size === Size.lg
+      },
     style !== ButtonStyle.PLAIN &&
       style !== ButtonStyle.GHOST &&
       !isPreventMinWidth &&

@@ -20,6 +20,9 @@
     onclick?: ((event: MouseEvent) => void) | undefined;
     children?: import("svelte").Snippet;
   } = $props();
+  const resolvedRole = $derived(
+    role ?? (type === "button" ? undefined : "button")
+  );
   const customColorShades = $derived(
     color != undefined ? generateCustomColorShades($appearance, color) : []
   );
@@ -30,8 +33,8 @@
 <svelte:element
   this={type}
   {id}
-  role={role ?? (type === "button" ? undefined : "button")}
-  tabindex={type === "button" ? undefined : 0}
+  role={resolvedRole}
+  tabindex={resolvedRole === "button" ? 0 : undefined}
   class={classList}
   onclick={(event) => {
     onclick?.(event);

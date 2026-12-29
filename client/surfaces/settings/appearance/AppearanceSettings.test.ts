@@ -162,4 +162,25 @@ describe("AppearanceSettings follows saved dark mode settings", () => {
     expect(perModeSwitch().checked).toBe(false);
     expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
   });
+
+  it("cancels a pending dark pick when turning off separate dark settings", async () => {
+    render(AppearanceSettings);
+    await flush();
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    const light = { family: "Sora" };
+    appearance.setPendingTypeface("typeface", light);
+    appearance.setPendingTypeface("darkTypeface", { family: "Lexend" });
+
+    try {
+      await fireEvent.click(perModeSwitch());
+      await flush();
+      expect(perModeSwitch().checked).toBe(false);
+      expect(userPreferences.get().appearance.darkTypeface).toBeNull();
+      expect(get(appearance).pendingTypefaces?.darkTypeface).toBeUndefined();
+      expect(get(appearance).pendingTypefaces?.typeface).toBe(light);
+    } finally {
+      appearance.update((state) => ({ ...state, pendingTypefaces: undefined }));
+    }
+  });
 });

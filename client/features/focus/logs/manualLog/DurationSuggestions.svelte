@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
@@ -56,7 +57,7 @@
     </div>
     <div class="w-full grid cw:grid-cols-2 grid-cols-3 dp:grid-cols-4 gap-2">
       {#each $pointronPreferences.manualEntryQuickDurations as item, index (`${item}-${index}`)}
-        <button
+        <UnstyledButton
           class={cn(
             "px-4 cw:py-1.5 py-2 rounded-md min-w-fit grow text-b2 border",
             abg(item === selectedItem, 1),
@@ -76,7 +77,7 @@
           last {formatSeconds(item * 60, TimeFormat.VERBOSE, {
             verboseTextSize: Size.md
           })}
-        </button>
+        </UnstyledButton>
       {/each}
     </div>
   </div>

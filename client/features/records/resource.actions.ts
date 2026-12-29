@@ -31,11 +31,18 @@ import {
 } from "@21n/ui/elements/contextMenu/context-menu.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { copyWithToast } from "@nucleum/shared-state/notifications/copy-feedback";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  isTitleReadOnly,
+  startTitleRename
+} from "@nucleum/features/records/title-rename";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
 
 type IActionableResource = IResource &
   Partial<
@@ -52,6 +59,9 @@ type ResourceLifecycleHooks = {
   onTrash?: (ids: IRecordId[]) => Promise<unknown> | unknown;
   onRestore?: (ids: IRecordId[]) => Promise<unknown> | unknown;
 };
+
+/** Tracks the pending archive date across menus for the same record. */
+const pendingArchiveDates = new Map<string, Date>();
 
 /** Bulk selection context of a resource shown at an access point. */
 export function resolveResourceSelectionContext(
@@ -177,14 +187,72 @@ export class ResourceActions<T extends IActionableResource> {
       context: this.accessPoint
     });
   }
+
+  /**
+   * Archives, trashes or reverses either, then gives the open record the same
+   * change, as an open page keeps its own copy that does not follow the
+   * database. A failed write throws and leaves the open record as it was.
+   */
+  private async changeLifecycle(
+    operation: "archive" | "unarchive" | "trash" | "restore",
+    changes: Partial<IResource & IResourceArchivable>
+  ) {
+    const id = this.resource.id.toString();
+    const result = await this.mutate({
+      operation,
+      id,
+      context: this.accessPoint
+    });
+    if (result !== undefined) assertDatafnMutationSucceeded(result);
+    if (operation !== "archive" || this.resourceType() === Resource.space) {
+      pendingArchiveDates.delete(id);
+      updateActiveResource(id, changes);
+      return;
+    }
+
+    const archiveDate = new Date();
+    pendingArchiveDates.set(id, archiveDate);
+    updateActiveResource(id, { ...changes, updatedAt: archiveDate });
+
+    const updatedAt = await this.readUpdatedAt(id);
+    if (pendingArchiveDates.get(id) !== archiveDate) return;
+    pendingArchiveDates.delete(id);
+    if (updatedAt != null) updateActiveResource(id, { updatedAt });
+  }
+
+  /**
+   * The stored update time of the record, which the archived banner shows as
+   * the archive date. Includes records under inactive ancestors as well as
+   * records that are themselves archived or trashed.
+   */
+  private async readUpdatedAt(id: string) {
+    try {
+      const record = await datafn.table(this.resourceType()).select(id, {
+        select: ["id", "updatedAt"],
+        metadata: {
+          includeTrashed: true,
+          includeArchived: true,
+          includeAncestorInactive: true
+        }
+      });
+      return record?.updatedAt;
+    } catch {
+      return undefined;
+    }
+  }
   copyLink(): IContextMenuItem {
     return {
       label: "Copy link",
       value: ResourceActionType.COPY_LINK,
       icon: resolveResourceActionIcon(ResourceActionType.COPY_LINK),
       callback: async () => {
-        requireResourceActionHost().copyLink(this.resource.id);
-        toasts.success("Link copied to clipboard");
+        await copyWithToast(
+          () => requireResourceActionHost().copyLink(this.resource.id),
+          {
+            success: "Link copied to clipboard",
+            error: "Couldn't copy the link"
+          }
+        );
       }
     };
   }
@@ -251,18 +319,10 @@ export class ResourceActions<T extends IActionableResource> {
       ),
       callback: async () => {
         if (this.resource.isArchived) {
-          await this.mutate({
-            operation: "unarchive",
-            id: this.resource.id.toString(),
-            context: this.accessPoint
-          });
+          await this.changeLifecycle("unarchive", { isArchived: false });
           await this.lifecycle?.onUnarchive?.([this.resource.id]);
         } else {
-          await this.mutate({
-            operation: "archive",
-            id: this.resource.id.toString(),
-            context: this.accessPoint
-          });
+          await this.changeLifecycle("archive", { isArchived: true });
           await this.lifecycle?.onArchive?.([this.resource.id]);
         }
       }
@@ -277,17 +337,15 @@ export class ResourceActions<T extends IActionableResource> {
       ),
       callback: async () => {
         if (isTrashed) {
-          await this.mutate({
-            operation: "restore",
-            id: this.resource.id.toString(),
-            context: this.accessPoint
+          await this.changeLifecycle("restore", {
+            trashedAt: null,
+            trashedBy: null
           });
           await this.lifecycle?.onRestore?.([this.resource.id]);
         } else {
-          await this.mutate({
-            operation: "trash",
-            id: this.resource.id.toString(),
-            context: this.accessPoint
+          await this.changeLifecycle("trash", {
+            trashedAt: new Date(),
+            trashedBy: await resolveCurrentUserId().catch(() => null)
           });
           await this.lifecycle?.onTrash?.([this.resource.id]);
         }
@@ -374,6 +432,24 @@ export class ResourceActions<T extends IActionableResource> {
         focus();
       }
     };
+  }
+  /**
+   * Rename item of an open resource, or none while its title is read-only:
+   * puts the cursor in the title the user can see. `paneId` is the pane it is
+   * open in, for a resource that also shows its title in the body.
+   */
+  rename(paneId?: string): IContextMenuItem[] {
+    if (isTitleReadOnly(this.resource)) return [];
+    return [
+      {
+        label: "Rename",
+        value: "rename",
+        icon: "edit",
+        callback: async () => {
+          startTitleRename(this.resource.id, paneId);
+        }
+      }
+    ];
   }
   toggleReadMode(): IContextMenuItem {
     return {

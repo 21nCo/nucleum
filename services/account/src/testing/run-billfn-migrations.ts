@@ -7,6 +7,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import * as authfnTables from "../db/generated/authfn-schema";
 import * as billfnTables from "../db/generated/billfn/billfn-schema";
 import { run, startDisposablePostgres } from "./disposable-postgres";
+import { assertDiscountTierMigration } from "./discount-tier-migration";
 import { assertGeneratedSchemaCurrent } from "./generated-schema";
 
 /**
@@ -109,6 +110,7 @@ try {
         `${expected.columns.size} columns, ${expected.unique.size} unique keys and ${expected.indexes.size} indexes match getSchema()`
     );
   }
+  await assertDiscountTierMigration(pg, serviceDir);
 } finally {
   pg.stop();
 }

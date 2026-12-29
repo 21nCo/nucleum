@@ -8,10 +8,17 @@ import {
   relationFkFieldForOneMany,
   relationTargetEndpoint,
   resolveEndpointResource,
+  type DatafnPlugin,
   type DatafnRelationEndpoint,
   type DatafnSchema
 } from '@datafn/core';
-import type { DataFnAction } from '@datafn/server';
+import {
+  collectStructuralResourceSelectors,
+  parseDatafnRequest,
+  type DatafnAuthorizationResult,
+  type DataFnAction
+} from '@datafn/server';
+import { Resource } from '@nucleum/schema/resource.enum';
 import { defineAuthFnScopes, hasScopes, type AuthFnSession } from 'authfn';
 import {
   SCOPED_APPS,
@@ -40,12 +47,15 @@ export interface AppScopeAccess {
   write: AppGrant;
 }
 
-/** One equality or membership condition for an `AppScopeStore` read. */
-export interface AppScopeWhere {
-  field: string;
-  operator: 'eq' | 'in';
-  value: unknown;
-}
+/**
+ * One condition for an `AppScopeStore` read. `names_any` matches the rows whose
+ * field holds a list with at least one of the strings in `value`, stored as a
+ * JSON array or as the JSON text of one. A store may also return a row whose
+ * text only quotes one of them, so callers check what each row names.
+ */
+export type AppScopeWhere =
+  | { field: string; operator: 'eq' | 'in'; value: unknown }
+  | { field: string; operator: 'names_any'; value: readonly string[] };
 
 /**
  * Reads stored rows of a resource or join table in the caller's namespace.
@@ -64,6 +74,8 @@ export interface AuthorizeAppScopesInput {
   schema: DatafnSchema;
   store: AppScopeStore;
   ownership?: ResourceOwnership;
+  /** API-key KV requests are authorized at the key level by DataFn. */
+  delegateKv?: boolean;
 }
 
 /** Resolves a session's scopes into the apps it may read and write. */
@@ -79,6 +91,89 @@ export function resolveAppScopeAccess(
 /** True when both grants cover every resource, as for cookie sessions. */
 export function hasFullAppAccess(access: AppScopeAccess): boolean {
   return access.read === 'all' && access.write === 'all';
+}
+
+/** The ordered snapshot and focus-item keys available to focus app tokens. */
+export const FOCUS_SESSION_KV_KEYS = [Resource.pointSessionSnapshotv2, Resource.sessionFocusItems] as const;
+
+/** Supplies DataFn's closed KV policy for an API-key request that passed app authorization. */
+export function appKvAuthorization(
+  access: AppScopeAccess,
+  action: DataFnAction,
+  payload: unknown,
+  schema: DatafnSchema
+): DatafnAuthorizationResult {
+  if (action === 'search' || action === 'query' || action === 'transact') {
+    const parsed = parseDatafnRequest(action, payload, { schema });
+    if (!parsed.ok) return false;
+    const { selectors } = collectStructuralResourceSelectors(parsed.result);
+    const named = action === 'search' ? [...selectors, ...searchOptionResources(payload)] : selectors;
+    const touchesKv = named.some((resource) => resource.toLowerCase() === Resource.kv);
+    if (action === 'search') return !touchesKv;
+    if (!touchesKv) return true;
+  }
+  return {
+    kvKeys: {
+      read: focusSessionKeys(access.read),
+      write: focusSessionKeys(access.write)
+    }
+  };
+}
+
+/** Resources named by a search's options, which the parser skips when `resources` is omitted. */
+function searchOptionResources(payload: unknown): string[] {
+  if (!isRecord(payload)) return [];
+  return [payload.filters, payload.temporalByResource]
+    .flatMap((option) => isRecord(option) ? Object.keys(option) : []);
+}
+
+/**
+ * Keeps KV rows out of an API-key search that names no resources. DataFn would
+ * otherwise search every resource, and its KV key policy does not cover search.
+ * `indexed` lists the resources the search provider indexes; without a provider
+ * DataFn searches the database, so every other resource is named instead.
+ */
+export function kvFreeSearchPlugin(indexed?: readonly string[]): DatafnPlugin {
+  return {
+    name: 'account-kv-free-search',
+    runsOn: ['server'],
+    beforeSearch: ({ schema, context }, search) => {
+      const session = isRecord(context) ? context.session : undefined;
+      if (!isRecord(session) || session.type !== 'api-key') return search;
+      if (!isRecord(search) || search.resources !== undefined) return search;
+      const resources = indexed ?? schema.resources.map(({ name }) => name);
+      return {
+        ...keepWindowOnFilteredResources(search),
+        resources: resources.filter((name) => name !== Resource.kv)
+      };
+    }
+  };
+}
+
+/**
+ * Moves a top-level `temporal` window onto the filtered resources. DataFn limits
+ * it to them only while `resources` is omitted, so naming the resources would
+ * otherwise also drop records of the unfiltered ones.
+ */
+function keepWindowOnFilteredResources(search: Record<string, unknown>): Record<string, unknown> {
+  const { temporal, ...rest } = search;
+  const filtered = isRecord(search.filters) ? Object.keys(search.filters) : [];
+  if (!temporal || filtered.length === 0) return search;
+  return {
+    ...rest,
+    temporalByResource: {
+      ...Object.fromEntries(filtered.map((name) => [name, temporal])),
+      ...(isRecord(search.temporalByResource) ? search.temporalByResource : {})
+    }
+  };
+}
+
+function focusSessionKeys(grant: AppGrant): readonly string[] {
+  return grant === 'all' || grant.has('pointron') ? FOCUS_SESSION_KV_KEYS : [];
+}
+
+function isKvRequest(value: unknown): boolean {
+  return isRecord(value) && value.resource === Resource.kv;
 }
 
 function resolveGrant(
@@ -106,25 +201,31 @@ export async function authorizeAppScopes(
   const shared = createSharedVisibility(input.store);
   const read = createScopeView(input.access.read, ownership, input.schema, shared);
   const write = createScopeView(input.access.write, ownership, input.schema, shared);
+  const canQuery = (query: unknown) =>
+    (input.delegateKv && isKvRequest(query)) || read.canQuery(query);
+  const canMutate = async (mutation: unknown) =>
+    (input.delegateKv && isKvRequest(mutation)) || write.canMutate(mutation);
+  const canMutateAll = async (items: readonly unknown[], allowed: (item: unknown) => Promise<boolean>) =>
+    (await everyAsync(items, allowed)) && shared.tagWritesAllowed();
   const { payload } = input;
   switch (input.action) {
     case 'status':
       return true;
     case 'query':
-      return asList(payload).every((query) => read.canQuery(query));
+      return asList(payload).every(canQuery);
     case 'search':
       return read.canSearch(payload);
     case 'mutation':
-      return everyAsync(asList(payload), (m) => write.canMutate(m));
+      return canMutateAll(asList(payload), canMutate);
     case 'push':
       return isRecord(payload) && Array.isArray(payload.mutations) &&
-        everyAsync(payload.mutations, (m) => write.canMutate(m));
+        canMutateAll(payload.mutations, canMutate);
     case 'transact':
       return isRecord(payload) && Array.isArray(payload.steps) &&
-        everyAsync(payload.steps, async (step) => {
+        canMutateAll(payload.steps, async (step) => {
           if (!isRecord(step)) return false;
-          if ('query' in step && !('mutation' in step)) return read.canQuery(step.query);
-          if ('mutation' in step && !('query' in step)) return write.canMutate(step.mutation);
+          if ('query' in step && !('mutation' in step)) return canQuery(step.query);
+          if ('mutation' in step && !('query' in step)) return canMutate(step.mutation);
           return false;
         });
     case 'clone':
@@ -177,6 +278,14 @@ function fieldPolicyValues(
   return new Set([...tables].filter((name) => !ownership.shared.has(name)));
 }
 
+type LinkTagPolicy = Extract<DerivedPolicy, { kind: 'linkTags' }>;
+
+/** Endpoint resource pair of one link that names a tag. */
+type TagUse = readonly [unknown, unknown];
+
+/** Whether a write may touch a tag with these uses. */
+type TagRule = (uses: readonly TagUse[]) => boolean;
+
 /** Per-request reads behind shared-resource checks, cached for one request. */
 interface SharedVisibility {
   readRecord(resource: string, id: string): Promise<Record<string, unknown> | null>;
@@ -187,14 +296,20 @@ interface SharedVisibility {
     policy: Extract<DerivedPolicy, { kind: 'collections' }>,
     ids: readonly string[]
   ): Promise<Map<string, unknown[]>>;
-  /** Endpoint resource pairs of the links whose tags name each tag id. */
-  tagUses(
-    policy: Extract<DerivedPolicy, { kind: 'linkTags' }>
-  ): Promise<Map<string, Array<readonly [unknown, unknown]>>>;
+  /** Uses of each tag in `tags`, reading only the links that name one of them. */
+  tagUses(policy: LinkTagPolicy, tags: readonly string[]): Promise<Map<string, readonly TagUse[]>>;
+  /** Holds a write's tags back for `tagWritesAllowed`, with the rule the uses of each must meet. */
+  requireTags(policy: LinkTagPolicy, tags: readonly string[], rule: TagRule): void;
+  /**
+   * Decides every tag held back so far from one lookup. Links that change while
+   * a batch is checked could otherwise hide the owner of each of its tags in turn.
+   */
+  tagWritesAllowed(): Promise<boolean>;
 }
 
 function createSharedVisibility(store: AppScopeStore): SharedVisibility {
-  let tagUses: Promise<Map<string, Array<readonly [unknown, unknown]>>> | undefined;
+  const usesByTag = new Map<string, Promise<readonly TagUse[]>>();
+  const required: { policy: LinkTagPolicy; tags: readonly string[]; rule: TagRule }[] = [];
   return {
     async readRecord(resource, id) {
       const rows = await store.findMany(resource, [{ field: 'id', operator: 'eq', value: id }]);
@@ -224,21 +339,48 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
       }
       return result;
     },
-    tagUses(policy) {
-      tagUses ??= store.findMany(policy.joinTable, []).then((links) => {
-        const uses = new Map<string, Array<readonly [unknown, unknown]>>();
-        for (const link of links) {
-          for (const tag of parseTags(link[policy.tagsField])) {
-            const list = uses.get(tag) ?? [];
-            list.push([link[policy.fromResourceColumn], link[policy.toResourceColumn]] as const);
-            uses.set(tag, list);
-          }
-        }
-        return uses;
-      });
-      return tagUses;
+    async tagUses(policy, tags) {
+      const wanted = [...new Set(tags)];
+      const missing = wanted.filter((tag) => !usesByTag.has(tag));
+      if (missing.length > 0) {
+        const lookup = readTagUses(store, policy, missing);
+        for (const tag of missing) usesByTag.set(tag, lookup.then((uses) => uses.get(tag) ?? []));
+      }
+      return new Map(await Promise.all(wanted.map(async (tag) =>
+        [tag, await usesByTag.get(tag) ?? []] as const)));
+    },
+    requireTags(policy, tags, rule) {
+      if (tags.length > 0) required.push({ policy, tags, rule });
+    },
+    async tagWritesAllowed() {
+      if (required.length === 0) return true;
+      const [{ policy }] = required;
+      const uses = await readTagUses(store, policy, [...new Set(required.flatMap(({ tags }) => tags))]);
+      return required.every(({ tags, rule }) => tags.every((tag) => rule(uses.get(tag) ?? [])));
     }
   };
+}
+
+/**
+ * Groups the endpoint resources of the links that name any of `tags` by tag.
+ * One read finds both stored forms of a tag list, so a link that changes from
+ * one form to the other meanwhile is never missed.
+ */
+async function readTagUses(
+  store: AppScopeStore,
+  policy: LinkTagPolicy,
+  tags: readonly string[]
+): Promise<Map<string, TagUse[]>> {
+  const uses = new Map<string, TagUse[]>(tags.map((tag) => [tag, []]));
+  const links = await store.findMany(policy.joinTable, [
+    { field: policy.tagsField, operator: 'names_any', value: tags }
+  ]);
+  for (const link of links) {
+    for (const tag of parseTags(link[policy.tagsField])) {
+      uses.get(tag)?.push([link[policy.fromResourceColumn], link[policy.toResourceColumn]]);
+    }
+  }
+  return uses;
 }
 
 /**
@@ -246,7 +388,8 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
  * write (`write`) for a resource filtered through linked collections or
  * tagged links. Reading needs one linked collection or tagged link inside the
  * grant; writing needs every one of them inside it, so a record no other
- * app uses yet is writable but not readable.
+ * app uses yet is writable but not readable. Tags to write all count as
+ * allowed here and are decided at the end by `tagWritesAllowed`.
  */
 async function derivedAccess(
   policy: DerivedPolicy,
@@ -266,10 +409,14 @@ async function derivedAccess(
     }
     return allowed;
   }
-  const uses = await shared.tagUses(policy);
+  const rule: TagRule = (uses) => decide(uses.map(([from, to]) => inGrant(from) && inGrant(to)));
+  if (mode === 'write') {
+    shared.requireTags(policy, ids, rule);
+    return new Set(ids);
+  }
+  const uses = await shared.tagUses(policy, ids);
   for (const id of ids) {
-    const owners = (uses.get(id) ?? []).map(([from, to]) => inGrant(from) && inGrant(to));
-    if (decide(owners)) allowed.add(id);
+    if (rule(uses.get(id) ?? [])) allowed.add(id);
   }
   return allowed;
 }
@@ -430,14 +577,15 @@ function isDerivedPolicy(policy: SharedResourcePolicy | undefined): policy is De
   return policy?.kind === 'collections' || policy?.kind === 'linkTags';
 }
 
-function linkTagPolicy(ownership: ResourceOwnership): Extract<DerivedPolicy, { kind: 'linkTags' }> | undefined {
+function linkTagPolicy(ownership: ResourceOwnership): LinkTagPolicy | undefined {
   for (const policy of ownership.shared.values()) {
     if (policy.kind === 'linkTags') return policy;
   }
   return undefined;
 }
 
-function parseTags(value: unknown): string[] {
+/** The tags a stored list names, whether it is an array or the JSON text of one. */
+export function parseTags(value: unknown): string[] {
   let parsed = value;
   if (typeof value === 'string') {
     try {
@@ -674,18 +822,21 @@ function createScopeView(
     return false;
   };
 
-  /** A link may carry a tag that is unused or already visible to the grant. */
-  const tagsUsable = async (tags: unknown): Promise<boolean> => {
-    if (tags === undefined || tags === null) return true;
-    if (!tagPolicy || !Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string')) {
-      return false;
+  /**
+   * Links may carry tags that are unused or already visible to the grant.
+   * `tagLists` holds each link's `tags` metadata. False when one is no list of
+   * strings; the tags themselves are decided by `tagWritesAllowed`.
+   */
+  const requireUsableTags = (policy: LinkTagPolicy, tagLists: readonly unknown[]): boolean => {
+    const tags: string[] = [];
+    for (const list of tagLists) {
+      if (list === undefined || list === null) continue;
+      if (!Array.isArray(list) || !list.every((tag) => typeof tag === 'string')) return false;
+      for (const tag of list) tags.push(tag);
     }
-    const uses = await shared.tagUses(tagPolicy);
-    return tags.every((tag) => {
-      const owners = uses.get(tag) ?? [];
-      return owners.length === 0 ||
-        owners.some(([from, to]) => allowedValue(from) && allowedValue(to));
-    });
+    shared.requireTags(policy, tags, (uses) => uses.length === 0 ||
+      uses.some(([from, to]) => allowedValue(from) && allowedValue(to)));
+    return true;
   };
 
   /**
@@ -763,7 +914,10 @@ function createScopeView(
         for (const key of idFields) {
           if (!(await recordIdAllowed(item.metadata[key]))) return false;
         }
-        if (carriesTags && !(await tagsUsable(item.metadata[tagPolicy.tagsField]))) return false;
+      }
+      if (carriesTags &&
+        !requireUsableTags(tagPolicy, items.map((item) => item.metadata[tagPolicy.tagsField]))) {
+        return false;
       }
     }
     return true;

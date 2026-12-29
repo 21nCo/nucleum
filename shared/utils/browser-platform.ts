@@ -53,7 +53,7 @@ export function detectSystemOS() {
 }
 
 export function detectTouchDevice() {
-  if (typeof window !== "undefined")
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function")
     return window.matchMedia("(hover: none)").matches;
   return false;
 }

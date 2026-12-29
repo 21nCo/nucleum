@@ -3,6 +3,8 @@ name: SDK package delivery
 on:
   pull_request:
     branches: [dev, main]
+  merge_group:
+    types: [checks_requested]
   push:
     tags:
       - sdk-memotron-v*
@@ -10,12 +12,23 @@ on:
       - sdk-nucleum-v*
       - pointron-v*
 
+concurrency:
+  group: publish-tag-${{ github.event.merge_group.head_sha || github.run_id }}
+
 permissions:
   contents: read
 
 jobs:
   dry-run:
-    name: SDK release dry-run
+    name: >-
+      ${{ vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+        && 'SDK release dry-run (not for merging)' || 'SDK release dry-run' }}
+    if: >-
+      ${{ !(vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

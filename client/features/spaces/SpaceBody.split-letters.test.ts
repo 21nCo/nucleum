@@ -87,6 +87,7 @@ vi.mock("@datafn/svelte", async () => {
 vi.mock("@nucleum/datafn/datafn.store", () => ({
   datafn: {
     space: { signal: () => undefined },
+    table: () => ({ signal: () => ({ subscribe: () => () => undefined, dispose: () => {} }) }),
     kv: {
       signal: () => ({ subscribe: () => () => undefined, dispose: () => {} })
     }

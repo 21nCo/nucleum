@@ -6,9 +6,9 @@
 # review needs an earlier completed review; a PR without one needs
 # `@cubic-dev-ai review this PR` instead. 21n/pr-finish requests that once for a
 # hand-made PR cubic skipped as a draft or over the line cap; the loop never does. It skips test
-# snapshots, fixture data and test data, generated output, lockfiles and changelogs,
-# and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
-# READMEs stay reviewed.
+# files and test folders, snapshots, fixture data and test data, generated output,
+# lockfiles and changelogs, and release and sync PRs. Product code, docs and READMEs
+# outside test folders stay reviewed.
 version: 1
 
 reviews:
@@ -37,6 +37,15 @@ reviews:
       - 'sync'
       - 'skip-cubic'
     files:
+      # Test files
+      - '**/*.test.*'
+      # Code only: Markdown specifications (*.spec.md) stay reviewed
+      - '**/*.spec.ts'
+      - '**/*.spec.tsx'
+      - '**/*.spec.js'
+      - '**/*.spec.mjs'
+      # Folders that hold only tests and their helpers
+      - '**/tests/**'
       # Test snapshots
       - '**/*.snap'
       # Generated output (the generators and their inputs stay reviewed)
@@ -75,7 +84,7 @@ reviews:
       - '.github/**/composer.lock'
       # Test fixture data (*.fixture.json, *.symbols.json, recorded streams, mail, text). Code,
       # other JSON (package.json, *.config.json), YAML, READMEs and hidden files inside
-      # fixture folders stay reviewed, as do *.test.* and *.spec.* files.
+      # fixture folders stay reviewed, unless a test pattern above matches.
       - '**/fixtures/**/*.fixture.json'
       - '**/fixtures/**/*.symbols.json'
       - '**/fixtures/**/*.jsonl'

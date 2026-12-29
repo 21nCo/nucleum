@@ -1,7 +1,9 @@
 import { createRouter, type Route, type RouteContext, type Router } from '@superfunctions/http';
 import { DatafnExecutorError, type DatafnExecutor, type SearchProvider } from '@datafn/server';
-import { stripNullsForNonNullableFields, type DatafnResourceSchema } from '@datafn/core';
+import { kvId, stripNullsForNonNullableFields, type DatafnResourceSchema } from '@datafn/core';
 import { AuthFnError, type AuthFnSession } from 'authfn';
+import type { OAuthAccessTokenInfo } from '@authfn/oauth-provider';
+import { readBearerToken } from '@mcpfn/auth';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import { createRequestIdempotency, type IdempotencyRecord, type IdempotencyStore } from '@apifn/core';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
@@ -28,6 +30,8 @@ import {
   type AppScopeWhere
 } from '../datafn/app-scopes.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
+import { appOAuthResource } from '../oauth/provider.js';
+import { MAX_BODY_BYTES } from './limits.js';
 import { ApiProblem, parameterProblem, problemSchema, validationProblem } from './problem.js';
 import {
   parseFilterValue,
@@ -51,9 +55,16 @@ export interface StoredTransaction {
   find(model: string, where: readonly AppScopeWhere[], namespace: string): Promise<Row[]>;
 }
 
+/** What a write may do in its database transaction before its mutations run. */
+export interface StartingTransaction extends StoredTransaction {
+  /** Holds one row of a namespace against other writers until the transaction ends. */
+  lock(resource: string, id: string, namespace: string): Promise<void>;
+}
+
 /** What a router needs to serve requests. Without it the router only describes the API. */
 export interface InterfaceApiServices {
   authenticate(request: Request): Promise<AuthFnSession | null> | AuthFnSession | null;
+  verifyOAuthAccess?(token: string, resource: string): Promise<OAuthAccessTokenInfo | null>;
   getSyncServer(): Promise<SyncServer>;
   regionId?: string;
   /**
@@ -87,9 +98,14 @@ export interface InterfaceApiServices {
    * Runs `write`, one DataFn transact call, with `check` run inside its
    * database transaction after the mutation and before the commit. `check`
    * reads stored rows through that transaction, scoped as `readStored` is
-   * outside it; a check that throws rolls the write back.
+   * outside it; a check that throws rolls the write back. `begin` runs the
+   * same way before the mutations.
    */
-  inWriteTransaction<T>(check: (transaction: StoredTransaction) => Promise<void>, write: () => Promise<T>): Promise<T>;
+  inWriteTransaction<T>(
+    check: (transaction: StoredTransaction) => Promise<void>,
+    write: () => Promise<T>,
+    begin?: (transaction: StartingTransaction) => Promise<void>
+  ): Promise<T>;
   /**
    * Records failures the API answers with a 500. It receives only a
    * failure's class, code and status, never its message, which can quote
@@ -141,8 +157,6 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
-/** The most bytes a v1 request body may hold, which MCP requests share. */
-export const MAX_BODY_BYTES = 65_536;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 /** How long a key stays bound to its body after a request claims it. */
 const IDEMPOTENCY_RETENTION_MS = 86_400_000;
@@ -507,55 +521,108 @@ function serve(
   };
 }
 
+type ScopedSession = Extract<AuthFnSession, { type: 'api-key' }>;
+
+const oauthWrites = new WeakMap<Request, {
+  reauthorize(): Promise<ScopedSession>;
+  failure?: { cause: unknown };
+}>();
+
+/** Reauthorizes an OAuth write for this exact in-process request object, if registered. */
+export function authorizedAppOAuthWrite(request: Request): Promise<ScopedSession> | undefined {
+  const write = oauthWrites.get(request);
+  return write?.reauthorize().catch((error: unknown) => {
+    write.failure = { cause: error };
+    throw error;
+  });
+}
+
 function grantCovers(grant: AppGrant, app: InterfaceApp): boolean {
   return grant === 'all' || (app !== 'nucleum' && grant.has(app));
 }
 
-/** A personal access token that holds an app's scope, as `authenticateAppToken` accepts it. */
+/** A bearer identity with the scoped API-key session shape DataFn expects in-process. */
 export interface AppToken {
-  session: AuthFnSession;
-  /** The request authfn saw: the caller's headers without cookies. */
+  kind: 'api-key' | 'oauth';
+  clientId: string;
+  session: ScopedSession;
   tokenRequest: Request;
-  /** The app's scopes the token holds: its read scope, and its write scope when granted. */
-  scopes: string[];
 }
 
-/**
- * Authenticates the bearer token alone (cookies are dropped, so a browser
- * session never authorizes a call), accepts only a personal access token and
- * checks it holds this app's scope for the access. Throws the API's 401 or
- * 403 problem otherwise; any other failure is left to `toProblem`.
- */
-export async function authenticateAppToken(
+/** Reads the bearer credential used by the public interfaces. */
+export function requireAppBearer(app: InterfaceApp, request: Request): string {
+  const bearer = readBearerToken(request);
+  if (!bearer) throw unauthenticatedAppToken(app, 'Send a personal access token as a Bearer token.');
+  return bearer;
+}
+
+/** Resolves a user-owned PAT or a live OAuth access token for this app. */
+export async function resolveAppToken(
   app: InterfaceApp,
-  access: Access,
+  bearer: string,
   request: Request,
-  services: Pick<InterfaceApiServices, 'authenticate'>
+  services: Pick<InterfaceApiServices, 'authenticate' | 'verifyOAuthAccess'>
 ): Promise<AppToken> {
-  const challenge = { 'www-authenticate': `Bearer realm="${app}"` };
-  if (!/^bearer\s+\S+$/i.test(request.headers.get('authorization')?.trim() ?? '')) {
-    throw new ApiProblem(401, 'unauthenticated', 'Send a personal access token as a Bearer token.', {}, challenge);
-  }
   const headers = new Headers(request.headers);
   headers.delete('cookie');
-  const tokenRequest = new Request(request.url, { method: request.method, headers });
+  const tokenRequest = new Request(request.url, { method: request.method, headers, signal: request.signal });
   let session: AuthFnSession | null;
   try {
     session = await services.authenticate(tokenRequest);
   } catch (error) {
-    if (error instanceof AuthFnError && error.status === 401) {
-      throw new ApiProblem(401, 'unauthenticated', error.message, {}, challenge);
-    }
+    if (error instanceof AuthFnError && error.status === 401) throw unauthenticatedAppToken(app, error.message);
     throw error;
   }
-  if (!session || session.actorType !== 'user') {
-    throw new ApiProblem(401, 'unauthenticated', 'The token is not valid.', {}, challenge);
+  if (session?.actorType === 'user') {
+    if (session.type === 'api-key') return { kind: 'api-key', clientId: session.id, session, tokenRequest };
+    throw unauthenticatedAppToken(app, 'Send a personal access token, not a session token.');
   }
-  // Only a personal access token (a user's API key) may call; an interactive
-  // session token carries every scope and is meant for the apps themselves.
-  if (session.type !== 'api-key') {
-    throw new ApiProblem(401, 'unauthenticated', 'Send a personal access token, not a session token.', {}, challenge);
-  }
+  return resolveAppOAuthToken(app, bearer, tokenRequest, services);
+}
+
+async function resolveAppOAuthToken(
+  app: InterfaceApp,
+  bearer: string,
+  tokenRequest: Request,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<AppToken> {
+  const oauth = await services.verifyOAuthAccess?.(bearer, appOAuthResource(app));
+  if (!oauth || !(oauth.expiresAt.getTime() > Date.now())) throw unauthenticatedAppToken(app);
+  const subject = { actorType: 'user', actorId: oauth.userId } as const;
+  return {
+    kind: 'oauth',
+    clientId: oauth.clientId,
+    tokenRequest,
+    session: {
+      ...subject,
+      subject,
+      id: oauth.tokenId,
+      type: 'api-key',
+      credential: { type: 'api-key', id: oauth.tokenId },
+      methods: [],
+      resourceIds: [],
+      scopes: oauth.scopes,
+      expiresAt: oauth.expiresAt
+    }
+  };
+}
+
+/** Resolves fresh app scopes for a previously authenticated OAuth caller. */
+export async function reauthorizeAppOAuthToken(
+  app: InterfaceApp,
+  access: Access,
+  token: AppToken,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<ScopedSession> {
+  const { tokenRequest } = token;
+  const fresh = await resolveAppOAuthToken(app, requireAppBearer(app, tokenRequest), tokenRequest, services);
+  if (fresh.session.id !== token.session.id || fresh.session.actorId !== token.session.actorId ||
+      fresh.clientId !== token.clientId) throw unauthenticatedAppToken(app);
+  return { ...fresh.session, scopes: requireAppScopes(app, access, fresh.session) };
+}
+
+/** Applies the same app scopes and 403 challenge to both public interface transports. */
+export function requireAppScopes(app: InterfaceApp, access: Access, session: Pick<AuthFnSession, 'scopes'>): string[] {
   const grants = resolveAppScopeAccess(session);
   const scopes = interfaceContract[app].scopes;
   const needed = access === 'read' ? [scopes.read] : [scopes.read, scopes.write];
@@ -564,11 +631,29 @@ export async function authenticateAppToken(
       'www-authenticate': `Bearer realm="${app}", error="insufficient_scope", scope="${needed.join(' ')}"`
     });
   }
-  return {
-    session,
-    tokenRequest,
-    scopes: grantCovers(grants.write, app) ? [scopes.read, scopes.write] : [scopes.read]
-  };
+  return grantCovers(grants.write, app) ? [scopes.read, scopes.write] : [scopes.read];
+}
+
+/** Authenticates a bearer token for this app and requires the requested REST access. */
+export async function authenticateAppToken(
+  app: InterfaceApp,
+  access: Access,
+  request: Request,
+  services: Pick<InterfaceApiServices, 'authenticate' | 'verifyOAuthAccess'>
+) {
+  const token = await resolveAppToken(app, requireAppBearer(app, request), request, services);
+  const scopes = requireAppScopes(app, access, token.session);
+  if (token.kind === 'oauth' && access === 'write') {
+    oauthWrites.set(token.tokenRequest, {
+      reauthorize: () => reauthorizeAppOAuthToken(app, access, token, services)
+    });
+  }
+  return { ...token, scopes };
+}
+
+/** Preserves the interface's 401 response and bearer challenge. */
+export function unauthenticatedAppToken(app: InterfaceApp, detail = 'The token is not valid.'): ApiProblem {
+  return new ApiProblem(401, 'unauthenticated', detail, {}, { 'www-authenticate': `Bearer realm="${app}"` });
 }
 
 /** Authenticates the caller as `authenticateAppToken` does and narrows its session to this app's scopes for DataFn. */
@@ -1329,6 +1414,129 @@ export async function createRecordSet(
   }
 }
 
+/** How often a KV update is planned again when the values it read change before it writes. */
+const MAX_KV_UPDATE_ATTEMPTS = 3;
+
+/**
+ * New values for DataFn KV keys, planned by server code (such as a focus
+ * tool) from the stored ones, for a write whose record lives only there.
+ */
+export interface KvUpdate {
+  /** Names the operation an `Idempotency-Key` is scoped to, such as `start_focus_session`. */
+  operation: string;
+  /** The resource of the record the values describe, which its id starts with. */
+  resource: string;
+  /** The caller's input: an `Idempotency-Key` is bound to it, as to a v1 body. */
+  body: Row;
+  idempotencyKey?: string;
+  keys: readonly string[];
+  /** The whole new value of each key, or a thrown problem that refuses the write. */
+  plan(stored: readonly unknown[], id: string): readonly Row[];
+  /** The answer read from the values, or null when they no longer hold the record `id`. */
+  answer(values: readonly unknown[], id: string): Row | null;
+}
+
+/**
+ * Replaces KV values in one DataFn transact call as the bearer token of
+ * `request`, which needs the app's write scope and DataFn's leave to write
+ * the keys. The new values commit only while the stored ones are still those
+ * they were planned from: the transaction first locks the rows and compares
+ * them, and a change in between plans again, so racing writers never replace
+ * each other's value unseen. No lock holds a key that is missing, and DataFn
+ * can report another writer's insert of it as an internal error, so a failed
+ * write also plans again when the values changed. An `Idempotency-Key` derives the record's id and
+ * keeps the first answer, which a repeat returns without writing; a repeat
+ * after the claim lapsed that only DataFn's receipt remembers answers from the
+ * values, or `idempotency_conflict` when they hold another record. A key whose
+ * claim ended gets that answer too once the record it derives is saved under
+ * its resource, whatever the input, so no new values take a saved record's id.
+ * Answers 201, or the problem a v1 route would give.
+ */
+export async function updateKv(
+  app: InterfaceApp,
+  services: InterfaceApiServices,
+  request: Request,
+  update: KvUpdate
+): Promise<Response> {
+  try {
+    const caller = await resolveCaller(app, 'write', request, services);
+    const namespace = resolveAccountUserNamespace(caller.actorId);
+    const keyed = await idempotency(app, update.idempotencyKey ?? null, caller, update.body,
+      [update.operation, update.resource], 201);
+    const id = keyed.enabled
+      ? keyedId(update.resource, keyed.key)
+      : `${resourceIdPrefix(update.resource)}:${crypto.randomUUID()}`;
+    const respond = (answer: string, replayed: boolean) => new Response(answer, {
+      status: 201,
+      headers: { 'content-type': 'application/json', ...(replayed ? { 'idempotent-replayed': 'true' } : {}) }
+    });
+    const readRows = async (read: StoredReader): Promise<(Row | null)[]> => {
+      const rows: (Row | null)[] = [];
+      for (const key of update.keys) rows.push(await read('kv', kvId(key), namespace));
+      return rows;
+    };
+    const differs = (now: readonly (Row | null)[], before: readonly (Row | null)[]) =>
+      now.some((row, index) => canonicalJson(row) !== canonicalJson(before[index]));
+    const answerFrom = (rows: readonly (Row | null)[]): string | null => {
+      const answer = update.answer(rows.map((row) => row?.value), id);
+      return answer === null ? null : JSON.stringify(answer);
+    };
+    if (keyed.state === 'in_progress') throw idempotencyInProgress();
+    if (keyed.state === 'done') {
+      if (keyed.answer === undefined) throw idempotencyConflict();
+      return respond(keyed.answer, true);
+    }
+    return await keyed.write(async (committed) => {
+      await refuseEncrypted(caller);
+      for (let attempt = 0; attempt < MAX_KV_UPDATE_ATTEMPTS; attempt += 1) {
+        const before = await readRows(caller.services.readStored);
+        if (keyed.enabled && await caller.services.readStored(update.resource, id, namespace) !== null) {
+          throw new ApiProblem(409, 'idempotency_conflict',
+            'The record this Idempotency-Key created is already saved; use a new key to create another.');
+        }
+        const replayed = keyed.enabled ? answerFrom(before) : null;
+        if (replayed !== null) {
+          await committed(replayed);
+          return respond(replayed, true);
+        }
+        const values = update.plan(before.map((row) => row?.value), id);
+        const payloads = await Promise.all(update.keys.map(async (key, index) => ({
+          resource: 'kv',
+          version: 1,
+          operation: before[index] === null ? 'insert' : 'replace',
+          id: kvId(key),
+          record: { value: values[index] },
+          ...(keyed.enabled ? { ...keyed.mutation, mutationId: await sha256Hex(`${String(keyed.mutation.mutationId)}\n${index}`) } : {})
+        })));
+        let changed = false;
+        const unchanged = async (transaction: StartingTransaction) => {
+          for (const key of update.keys) await transaction.lock('kv', kvId(key), namespace);
+          changed = differs(await readRows(transaction.read), before);
+          if (changed) throw new WriteRolledBack();
+        };
+        let written: WrittenSet;
+        try {
+          written = await mutateAll(app, caller, payloads, undefined, unchanged);
+        } catch (error) {
+          if (changed) continue;
+          throw error;
+        }
+        if (!written.result.ok) {
+          if (differs(await readRows(caller.services.readStored), before)) continue;
+          throw mutationProblem(written.result, caller);
+        }
+        const answer = answerFrom(written.rows);
+        if (answer === null) throw idempotencyConflict();
+        await committed(answer);
+        return respond(answer, written.result.deduped === true);
+      }
+      throw new ApiProblem(409, 'conflict', 'The stored values changed while this write ran; retry it.');
+    }, async (progress) => progress !== undefined && (answerFrom(await readRows(caller.services.readStored)) ?? false));
+  } catch (error) {
+    return toProblem(error, services).toResponse();
+  }
+}
+
 /**
  * The ids of a record set, random without a key. With one, the first id
  * derives from the key alone, so the key with another body meets it, and
@@ -1617,7 +1825,8 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  * the transact call would load every row of the resource (DataFn pushes no
  * filter down there). A failed mutation comes back as the failed step's
  * result; other failures, a failed readback included (it rolls the write
- * back), come back as problems.
+ * back), come back as problems. DataFn sees a denied authorization when a
+ * token is refused. The original OAuth problem carries the bearer challenge.
  *
  * With `holds`, the mutations are a set that commits only whole: the check
  * also rolls the write back, and it throws `RecordSetRejected`, unless every
@@ -1628,12 +1837,16 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  * transaction fails as unsupported, and the check then runs after one step
  * alone: the rest of the set is either missing or left by an earlier write,
  * so no step of a set commits on its own.
+ *
+ * `begin` runs in the same database transaction before the mutations; when it
+ * throws, nothing is written.
  */
 async function mutateAll(
   app: InterfaceApp,
   caller: Caller,
   payloads: readonly Row[],
-  holds?: (stored: Row, index: number) => boolean
+  holds?: (stored: Row, index: number) => boolean,
+  begin?: (transaction: StartingTransaction) => Promise<void>
 ): Promise<WrittenSet> {
   const namespace = resolveAccountUserNamespace(caller.actorId);
   const inTransaction: {
@@ -1700,9 +1913,10 @@ async function mutateAll(
           };
           return { ok: false, results: [failed] } satisfies TransactResult;
         }
-        throw error;
+        const failure = oauthWrites.get(caller.context.request)?.failure;
+        throw failure ? failure.cause : error;
       }
-    }), 'write', caller.services);
+    }, begin), 'write', caller.services);
   } catch (error) {
     settle();
     // No transaction reached its COMMIT without passing the check first.
@@ -1776,9 +1990,11 @@ async function withScopedItems(
 
 /**
  * A row as a DataFn read in this app shows it: null when it is missing,
- * trashed or holds a type outside this app's view.
+ * trashed or holds a type outside this app's view. A KV row stays as it is:
+ * no app exposes one, and DataFn's key allowlist decides who may write it.
  */
 function visibleRow(app: InterfaceApp, resource: string, row: Row | null): Row | null {
+  if (resource === 'kv') return row;
   if (!row || (hasCapability(resource, 'trash') && row.trashedAt != null)) return null;
   const shared = resolveInterfaceSharedFilter(app, resource as InterfaceExposedResource);
   const visible = resolveInterfaceVisibleTypes(app);
@@ -2194,6 +2410,8 @@ interface KeyedWrite {
    * `in_progress` while one is still writing; `new` otherwise.
    */
   state: KeyState;
+  /** The answer a `done` key was settled with, for a write that kept one. */
+  answer?: string;
   /**
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
@@ -2203,11 +2421,13 @@ interface KeyedWrite {
    * own write got) finds this body's write under the key (this request's, or
    * an overlapping one's), and keeps it bound to lapse while its own write
    * may have committed (see `writeProgress`), whatever answer the request
-   * then gives. A settled key is never freed.
+   * then gives. A settled key is never freed. A write whose first answer
+   * storage cannot give again later passes it, as JSON, to `committed` (or
+   * returns it from `stored`), and a repeat finds it in `answer`.
    */
   write(
-    perform: (committed: () => Promise<void>) => Promise<Response>,
-    stored?: (progress: WriteProgress | undefined) => Promise<boolean>
+    perform: (committed: (answer?: string) => Promise<void>) => Promise<Response>,
+    stored?: (progress: WriteProgress | undefined) => Promise<boolean | string>
   ): Promise<Response>;
 }
 
@@ -2251,8 +2471,7 @@ async function idempotency(
   target: string[],
   status: number
 ): Promise<KeyedWrite> {
-  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: (progress: WriteProgress | undefined) => Promise<boolean>) =>
-    perform(async () => undefined);
+  const noClaim: KeyedWrite['write'] = (perform) => perform(async () => undefined);
   if (value === null) {
     return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
   }
@@ -2280,7 +2499,7 @@ async function idempotency(
   switch (claimed.outcome) {
     case 'invalid_key': throw invalidIdempotencyKey();
     case 'conflict': throw idempotencyKeyReused();
-    case 'replay': return keyed('done');
+    case 'replay': return { ...keyed('done'), answer: claimed.response.body };
     case 'in_progress': return keyed('in_progress');
     case 'indeterminate': throw lapsedKeyInProgress(claimed.retryAfterMs);
     case 'acquired': break;
@@ -2289,12 +2508,12 @@ async function idempotency(
   const logFailure = (error: unknown) => caller.services.logError?.('v1 idempotency key update failed', failureSummary(error));
   return keyed('new', async (perform, written) => {
     let stored = false;
-    const committed = async () => {
+    const committed = async (answer?: string) => {
       if (stored) return;
       stored = true;
       // A replay reads the record the keyed write stored, so the claim
       // records only that the write committed, never the record itself.
-      const settled = await requests.settle(token, { status }).catch(logFailure);
+      const settled = await requests.settle(token, { status, ...(answer === undefined ? {} : { body: answer }) }).catch(logFailure);
       if (settled?.outcome === 'stale') caller.services.logError?.('v1 idempotency key settled after its claim was replaced', {});
     };
     writeProgress.delete(caller);
@@ -2315,7 +2534,8 @@ async function idempotency(
         const found = written && !answered
           ? await written(progress).catch((probe: unknown) => { logFailure(probe); return null; })
           : false;
-        if (found === true) await committed();
+        if (typeof found === 'string') await committed(found);
+        else if (found === true) await committed();
         else if (progress !== 'in_doubt' || !written) await requests.release(token).catch(logFailure);
         // Otherwise the write may still commit: the claim stays bound to
         // this body and lapses, and a retry replays only what its keyed ids

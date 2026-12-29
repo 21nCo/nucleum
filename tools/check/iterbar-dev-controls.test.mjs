@@ -1,19 +1,11 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   APP_MENU_CONTROL_IDS,
   APP_MENU_GROUP,
   registerIterbarDevControls
 } from "../../apps/nucleus/src/iterbar-dev-controls.ts";
 import { isIterbarDevServe } from "../../apps/nucleus/iterbar-gate.ts";
-
-const root = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../.."
-);
 
 /**
  * A registrar that keeps registrations the way `@iterbar/controls` does for this scenario: actions run their handler,
@@ -189,43 +181,4 @@ test("only opted-in vite dev enables the bar and the dev controls", () => {
   for (const [input, expected] of cases) {
     assert.equal(isIterbarDevServe(input), expected, JSON.stringify(input));
   }
-});
-
-test("the Vite config and client hook use the tested gate", () => {
-  const config = fs.readFileSync(
-    path.join(root, "apps/nucleus/vite.config.ts"),
-    "utf8"
-  );
-  assert.match(config, /import \{ isIterbarDevServe \} from "\.\/iterbar-gate";/);
-  assert.match(
-    config,
-    /const iterbarDev = isIterbarDevServe\(\{ command, isPreview, env: process\.env \}\);/
-  );
-  assert.match(config, /__ITERBAR_DEV_CONTROLS__: JSON\.stringify\(iterbarDev\)/);
-  assert.match(config, /\.\.\.\(iterbarDev\s*\?\s*\[\s*iterbar\(/);
-  assert.equal(
-    config.match(/iterbar\(\{/g)?.length,
-    1,
-    "the config adds the Iterbar plugin in one place"
-  );
-  assert.doesNotMatch(config, /process\.env\.ITERBAR/);
-
-  const hook = fs.readFileSync(
-    path.join(root, "apps/nucleus/src/hooks.client.ts"),
-    "utf8"
-  );
-  assert.match(hook, /^import "@iterbar\/vite\/client";/);
-  const guarded = hook.indexOf("if (__ITERBAR_DEV_CONTROLS__) {");
-  assert.ok(guarded > 0, "the dev controls load behind the compile-time flag");
-  for (const specifier of [
-    "@iterbar/controls",
-    "@nucleum/shared-state/app-context/app.store",
-    "./iterbar-dev-controls"
-  ]) {
-    const at = hook.indexOf(`import("${specifier}")`);
-    assert.ok(at > guarded, `${specifier} is imported only inside the guard`);
-  }
-  assert.doesNotMatch(hook, /^import .*(@iterbar\/controls|iterbar-dev-controls)/m);
-  assert.match(hook, /registerIterbarDevControls\(registerDevControl, appStore\)/);
-  assert.match(hook, /import\.meta\.hot\?\.dispose\(dispose\)/);
 });

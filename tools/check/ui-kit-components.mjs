@@ -317,7 +317,27 @@ function matchAll(patterns, text, at) {
   return found;
 }
 
-/** Finds DOM calls that create raw controls, title tooltips or portals in comment-free text. */
+/**
+ * Finds elements inserted into this page's body, with `.` or `?.`. The body of
+ * another document, such as `pipWindow.document.body`, is not reported.
+ */
+function bodyInsertions(text, at) {
+  const insertion =
+    /document\s*\??\.\s*body\s*\??\.\s*(?:append|appendChild|prepend|insertBefore)\s*(?:\?\.\s*)?\(/g;
+  const ownPage = /(?<![\w$])(?<!\.\s*)(?:window\s*\??\.\s*)?$/;
+  const found = [];
+  for (const { 0: call, index } of text.matchAll(insertion)) {
+    const owner = ownPage.exec(text.slice(0, index));
+    if (owner)
+      found.push(at("hand-rolled-overlay", owner.index, owner[0] + call));
+  }
+  return found;
+}
+
+/**
+ * Finds DOM calls that create raw controls, title tooltips or portals in
+ * comment-free text, in source order.
+ */
 function domViolations(text, at) {
   const patterns = [
     [
@@ -327,10 +347,13 @@ function domViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g
-    ]
+      /target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])/g
+    ],
+    ["hand-rolled-overlay", /\buse:portal\b/g]
   ];
-  return matchAll(patterns, text, at);
+  return [...matchAll(patterns, text, at), ...bodyInsertions(text, at)].sort(
+    (a, b) => a.offset - b.offset
+  );
 }
 
 /** Flags script lines that build a `fixed inset-0` class outside markup. */
@@ -455,7 +478,11 @@ function gitIn(cwd) {
     });
 }
 
-/** Resolves the comparison commit: an explicit ref, else the merge base with the default branch. */
+/**
+ * Resolves the comparison commit: the merge base of `HEAD` with an explicit
+ * ref, else with the default branch. Throws when the two share no history, and
+ * asks for more history when the checkout is shallow and may be hiding it.
+ */
 function resolveBase(git, base) {
   if (!base) {
     const refs = git(
@@ -464,14 +491,28 @@ function resolveBase(git, base) {
       config.baseRef
     ).split("\n");
     if (!refs.includes(config.baseRef)) return undefined;
-    base = git("merge-base", config.baseRef, "HEAD").trim();
+    base = config.baseRef;
   }
-  return git(
+  const commit = git(
     "rev-parse",
     "--verify",
     "--end-of-options",
     `${base}^{commit}`
   ).trim();
+  try {
+    return git("merge-base", commit, "HEAD").trim();
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    const shallow =
+      git("rev-parse", "--is-shallow-repository").trim() === "true";
+    const hint = shallow
+      ? " This checkout has shallow history, which may hide the common ancestor: fetch more history (git fetch --unshallow) and run the check again."
+      : "";
+    throw new Error(
+      `Base commit ${commit} has no common ancestor with HEAD; cannot tell which violations this change adds.${hint}`,
+      { cause: error }
+    );
+  }
 }
 
 /** Returns the current-file line ranges a diff adds, as [start, length] pairs. */

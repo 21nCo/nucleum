@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -11,6 +12,7 @@
   import { isValidEmail } from "@21n/shared-utils/text.utils";
 
   import view from "@21n/ui/environment/view.store";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import { authClient } from "@nucleum/client/runtime/account/auth";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { page } from "$app/stores";
@@ -66,7 +68,7 @@
     actionInProgress = true;
     try {
       const response = await (
-        await authClient()
+        await authClient({ region: await resolveSignInRegion() })
       ).startPasswordReset({
         email: resolveTrimmedEmail()
       });
@@ -134,7 +136,7 @@
     actionInProgress = true;
     try {
       const response = await (
-        await authClient()
+        await authClient({ region: await resolveSignInRegion() })
       ).completePasswordReset({
         email: resolveTrimmedEmail(),
         code: otp,
@@ -278,8 +280,11 @@
           placeholder="********"
           onInput={clearFeedback}
         >
-          <button
+          <UnstyledButton
             type="button"
+            aria-label={showNewPassword
+              ? "Hide new password"
+              : "Show new password"}
             onclick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -296,7 +301,7 @@
               size={Size.sm}
               class="stroke-fgs3 hover:stroke-fgs2"
             />
-          </button>
+          </UnstyledButton>
         </TextInput>
         <TextInput
           bind:value={confirmPassword}
@@ -309,8 +314,11 @@
           onInput={clearFeedback}
           onEnter={handleResetPassword}
         >
-          <button
+          <UnstyledButton
             type="button"
+            aria-label={showConfirmPassword
+              ? "Hide confirm password"
+              : "Show confirm password"}
             onclick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -327,7 +335,7 @@
               size={Size.sm}
               class="stroke-fgs3 hover:stroke-fgs2"
             />
-          </button>
+          </UnstyledButton>
         </TextInput>
       {/if}
 

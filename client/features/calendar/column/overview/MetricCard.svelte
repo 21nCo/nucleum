@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import view from "@21n/ui/environment/view.store";
 
@@ -15,7 +16,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "flex flex-col items-start justify-between border border-brs3 rounded-md min-w-fit grow",
     {
@@ -39,4 +40,4 @@
       {value}
     </div>
   </div>
-</button>
+</UnstyledButton>

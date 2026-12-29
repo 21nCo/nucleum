@@ -1,6 +1,6 @@
 # Build and verify the app SDKs
 
-Run from the repository root with Node.js 22.14+ and npm 11.5.1+.
+Run from the repository root with Node.js 22.19+ and npm 11.5.1+.
 The Node installation must include its bundled npm CLI at
 `../lib/node_modules/npm/bin/npm-cli.js` relative to the Node executable.
 

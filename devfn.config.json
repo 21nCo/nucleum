@@ -438,17 +438,14 @@
       }
     },
     "debug-sink": {
-      "adapter": "wrangler",
+      "adapter": "command",
       "cwd": "services/debug-sink",
       "command": [
-        "dev",
-        "--ip",
-        "127.0.0.1",
-        "--port",
-        "{{env.DEBUG_SINK_PORT}}",
-        "--var",
-        "ALLOWED_ORIGINS:https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
+        "node",
+        "../../tools/devfn-debug-sink.mjs",
+        "{{env.DEBUG_SINK_PORT}}"
       ],
+      "envAllowlist": ["DEBUG_SINK_LOCAL_HTTPS_PORT"],
       "ports": ["debug-sink"],
       "health": {
         "type": "http",

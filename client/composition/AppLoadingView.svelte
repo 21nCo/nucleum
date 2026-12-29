@@ -24,7 +24,7 @@
 </script>
 
 <div
-  class="w-screen h-screen bg-bgs1 flex items-center justify-center fixed z-[200]"
+  class="w-screen h-screen bg-bgs1 flex items-center justify-center fixed z-app-loading"
 >
   <div class="flex items-center justify-center">
     {#if $context.isSheet}

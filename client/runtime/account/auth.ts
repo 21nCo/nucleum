@@ -11,6 +11,11 @@ import type { HttpTransportAuthProvider } from "@superfunctions/http";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import {
+  resolveAccountRegion,
+  resolveStoredUserInformation
+} from "@nucleum/client/runtime/account/account-storage";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
   resolveAccountBaseUrl,
   resolveAccountCookiePrefix
 } from "@nucleum/client/runtime/account/network";
@@ -31,9 +36,10 @@ const authClientsMap: Map<string, NucleumAuthClient> = new Map();
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
- * Returns the regional AuthFn client for `region`. The shared instance is
- * re-pointed on every call; `isIsolated` returns a new client pinned to
- * `region` that other callers can't re-point, without replacing the shared one.
+ * Returns the regional AuthFn client for `region`, which defaults to the
+ * account's (see `resolveAccountRegion`). Each region has one shared
+ * instance, pointed back at it on every call; `isIsolated` returns a new client
+ * that no other caller shares, without replacing the shared one.
  * With `signal`, the new client returned stores no region it resolves once the
  * signal aborts; a shared instance it replaces is not bound to the signal.
  */
@@ -43,11 +49,8 @@ export const authClient = async (params?: {
   isIsolated?: boolean;
   signal?: AbortSignal;
 }): Promise<NucleumAuthClient> => {
-  const region =
-    params?.region ??
-    (await clientStorage.get(ClientStorageKey.REGION)) ??
-    "insouth";
-  const cacheKey = "regional";
+  const region = params?.region ?? (await resolveAccountRegion());
+  const cacheKey = region;
   if (
     authClientsMap.has(cacheKey) &&
     !params?.isPreventCachedInstance &&
@@ -89,11 +92,56 @@ function createRegionalAuthClient(
     },
     onRegionChanged: async (event) => {
       if (signal?.aborted) return;
-      await clientStorage.set(ClientStorageKey.REGION, event.toRegionId);
+      await Promise.all([
+        clientStorage.set(ClientStorageKey.REGION, event.toRegionId),
+        moveConfirmedRegion(event, signal)
+      ]);
     }
   });
   client.setCurrentRegionId(region);
   return client;
+}
+
+/**
+ * Moves the signed-in account to the region the service reports for its email,
+ * also in the account kept for the next load unless another tab has since signed
+ * out or switched. Lookups of other emails, such as in a sign-in form, leave it
+ * as it is, and so does a sign-out or an ended `signal` while the stored account
+ * is read. The loaded account moves only once the stored one has. A sign-out in
+ * another tab between that read and the write is not noticed.
+ */
+async function moveConfirmedRegion(
+  event: { identifier: string; toRegionId: string },
+  signal?: AbortSignal
+) {
+  const current = account.get()?.userInfo;
+  if (
+    !current?.email ||
+    current.region === event.toRegionId ||
+    normalizeIdentifier(current.email) !== event.identifier
+  ) {
+    return;
+  }
+  const isStillLoaded = () => account.get()?.userInfo?.id === current.id;
+  try {
+    const stored = resolveStoredUserInformation(
+      await clientStorage.get(ClientStorageKey.USER_INFO)
+    );
+    if (signal?.aborted || !isStillLoaded()) return;
+    if (stored?.id === current.id) {
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...stored,
+        region: event.toRegionId
+      });
+    }
+    if (!isStillLoaded()) return;
+    account.update((value) => ({
+      ...value,
+      userInfo: { ...(value.userInfo ?? current), region: event.toRegionId }
+    }));
+  } catch (error) {
+    logger.error({ at: "authClient.moveConfirmedRegion", error });
+  }
 }
 
 export function resolveAuthFnBaseUrl(region: string) {
@@ -115,6 +163,28 @@ export async function createNucleumAuthFnTransportAuth(
   input: AuthFnTransportAuthOptions = {}
 ): Promise<HttpTransportAuthProvider> {
   return (await authClient()).createTransportAuth(input);
+}
+
+/** Applies the regional account session to requests outside AuthFn's own routes. */
+export async function createAccountSessionRequestPolicy(region: string) {
+  const isBearerSession = shouldUseAuthFnBearerSession();
+  const credentials: RequestCredentials = isBearerSession ? "omit" : "include";
+  const transport = await createNucleumAuthFnTransportAuth({
+    cookiePrefix: resolveAccountCookiePrefix(region)
+  });
+  return {
+    credentials,
+    async getRequestHeaders(init?: RequestInit) {
+      const headers = new Headers(init?.headers);
+      new Headers((await transport.getRequestHeaders?.()) ?? undefined).forEach(
+        (value, name) => headers.set(name, value)
+      );
+      if (isBearerSession || init?.method === "GET") {
+        headers.delete("x-authfn-csrf");
+      }
+      return headers;
+    }
+  };
 }
 
 /**
@@ -395,11 +465,14 @@ async function resolveUnfencedAuthSession(options?: {
     if (!session.data.session) {
       return resolveMissingAuthSession(storedState);
     }
-    const activeSession = session.data.session;
+    let activeSession = session.data.session;
     if (activeSession.primaryEmail) {
-      await client.resolveRegion({
-        identifier: activeSession.primaryEmail
-      });
+      const identifier = activeSession.primaryEmail;
+      let home = await client.resolveRegion({ identifier });
+      if (home && home.regionId !== activeSession.regionId) {
+        home = await client.resolveRegion({ identifier, forceRefresh: true });
+      }
+      if (home) activeSession = { ...activeSession, regionId: home.regionId };
       if (options?.signal?.aborted) {
         return { status: "signed-out", storedState };
       }

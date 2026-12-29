@@ -36,6 +36,14 @@ interface TooltipParams {
    * for user-provided text such as record names.
    */
   isPlainText?: boolean;
+  /**
+   * Shows the tooltip to a mouse or pen in every browser, also one that
+   * supports touch, and never to a finger. Without it, a browser that supports
+   * touch gets no tooltip at all. Read once, when the action starts.
+   */
+  isPerPointer?: boolean;
+  /** Clears a pending or visible tooltip when its trigger is activated. */
+  isDismissOnClick?: boolean;
 }
 
 interface TooltipReturn {
@@ -68,8 +76,8 @@ export function tooltip(
   node: HTMLElement,
   params: TooltipParams
 ): TooltipReturn {
-  const isTouchDevice = detectTouchDevice();
-  if (isTouchDevice || "ontouchstart" in window) {
+  const isPerPointer = params.isPerPointer ?? false;
+  if (!isPerPointer && (detectTouchDevice() || "ontouchstart" in window)) {
     return {
       update: () => {},
       destroy: () => {}
@@ -77,12 +85,16 @@ export function tooltip(
   }
 
   let tooltipElement: HTMLDivElement | null = null;
+  let showTimeout: ReturnType<typeof setTimeout> | null = null;
+  let hoverToken = 0;
+  let isTouchPointer = false;
   let {
     text,
     classList = "",
     offsetInPx = 10,
     delay = 300,
     disabled = false,
+    isDismissOnClick = false,
     isEnableOnlyOnTruncate = false,
     isLarger = false,
     isAllowTextWrap = false,
@@ -101,9 +113,20 @@ export function tooltip(
   } else {
     baseClassList += " py-1 text-b3 max-w-md";
   }
-  let tooltipsContainer = document.getElementById("tooltips");
+  function removeTooltip(): void {
+    hoverToken += 1;
+    if (showTimeout !== null) {
+      clearTimeout(showTimeout);
+      showTimeout = null;
+    }
+    if (tooltipElement?.parentNode) {
+      tooltipElement.parentNode.removeChild(tooltipElement);
+    }
+    tooltipElement = null;
+  }
 
   function createTooltip(): void {
+    removeTooltip();
     if (!text || disabled) return;
     if (isEnableOnlyOnTruncate && node.scrollWidth <= node.clientWidth) return;
     tooltipElement = document.createElement("div");
@@ -113,6 +136,7 @@ export function tooltip(
       tooltipElement.innerHTML = renderMdAsHtml(text);
     }
     tooltipElement.className = `${baseClassList} ${classList}`;
+    const tooltipsContainer = resolveRootElementById(node, "tooltips");
     if (tooltipsContainer) {
       tooltipsContainer.appendChild(tooltipElement);
     } else {
@@ -235,34 +259,42 @@ export function tooltip(
     if (tooltipElement) tooltipElement.style.opacity = "0";
   }
 
+  /**
+   * A tap also sends mouse events once the finger is lifted, so the last
+   * pointer to enter tells a finger from a mouse.
+   */
+  function onPointerEnter(event: PointerEvent): void {
+    isTouchPointer = event.pointerType === "touch";
+  }
+
   function onMouseEnter(): void {
+    if (isTouchPointer) return;
     createTooltip();
+    if (!tooltipElement) return;
+    const token = hoverToken;
     tick().then(() => {
+      if (token !== hoverToken || !tooltipElement) return;
       positionTooltip();
-      setTimeout(() => {
+      showTimeout = setTimeout(() => {
+        showTimeout = null;
+        if (token !== hoverToken) return;
         showTooltip();
       }, delay);
     });
   }
 
   function onMouseLeave(): void {
-    if (tooltipElement && tooltipElement.parentNode) {
-      tooltipElement.parentNode.removeChild(tooltipElement);
-      tooltipElement = null;
-    }
-    removeAllTraces();
+    removeTooltip();
   }
 
-  function removeAllTraces(): void {
-    node.querySelectorAll(".tooltip").forEach((el) => {
-      el?.parentNode?.removeChild(el);
-    });
-    if (!tooltipsContainer) return;
-    tooltipsContainer.innerHTML = "";
+  function onClick(): void {
+    if (isDismissOnClick) removeTooltip();
   }
 
+  if (isPerPointer) node.addEventListener("pointerenter", onPointerEnter);
   node.addEventListener("mouseenter", onMouseEnter);
   node.addEventListener("mouseleave", onMouseLeave);
+  node.addEventListener("click", onClick, true);
 
   return {
     update(newParams: TooltipParams): void {
@@ -273,6 +305,7 @@ export function tooltip(
         offsetInPx: nextOffsetInPx = 10,
         delay: nextDelay = 300,
         disabled: nextDisabled = false,
+        isDismissOnClick: nextIsDismissOnClick = false,
         isLarger: nextIsLarger = false,
         isPlainText: nextIsPlainText = false
       } = newParams;
@@ -282,10 +315,11 @@ export function tooltip(
       offsetInPx = nextOffsetInPx;
       delay = nextDelay;
       disabled = nextDisabled;
+      isDismissOnClick = nextIsDismissOnClick;
       isLarger = nextIsLarger;
       isPlainText = nextIsPlainText;
       if (disabled) {
-        removeAllTraces();
+        removeTooltip();
         return;
       }
       if (tooltipElement) {
@@ -295,12 +329,11 @@ export function tooltip(
       }
     },
     destroy(): void {
+      node.removeEventListener("pointerenter", onPointerEnter);
       node.removeEventListener("mouseenter", onMouseEnter);
       node.removeEventListener("mouseleave", onMouseLeave);
-      if (tooltipElement && tooltipElement.parentNode) {
-        tooltipElement?.parentNode?.removeChild(tooltipElement);
-        removeAllTraces();
-      }
+      node.removeEventListener("click", onClick, true);
+      removeTooltip();
     }
   };
 }

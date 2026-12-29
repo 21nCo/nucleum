@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { Itemtype } from "@nucleum/features/calendar/birdView/Birdview.type";
   import { getFirstAlphabetPosition } from "@nucleum/features/calendar/birdView/Birdview.utils";
@@ -81,7 +82,7 @@
   });
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "item relative block w-full text-b2 disabled:opacity-50",
     { "text-aps1": isSelected },
@@ -137,4 +138,4 @@
       {/if}
     </span>
   </span>
-</button>
+</UnstyledButton>

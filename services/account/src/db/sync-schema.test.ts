@@ -1,5 +1,5 @@
-import { is } from "drizzle-orm";
-import { getTableConfig, PgTable, type PgColumn } from "drizzle-orm/pg-core";
+import { is, type SQL } from "drizzle-orm";
+import { getTableConfig, PgDialect, PgTable, type PgColumn } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { schema as generatedSchema } from "./generated/datafn/datafn-schema.drizzle.js";
 import * as syncSchema from "./sync-schema.js";
@@ -31,5 +31,23 @@ describe("DataFn change-log mapping", () => {
     const { table: deployedTable, ...definition } = actual!.config;
     expect(getTableConfig(deployedTable).name).toBe(getTableConfig(table).name);
     expect(definition).toEqual(expected);
+  });
+});
+
+describe("Link table mapping", () => {
+  it("adds the tag index and its filter field to the generated table itself", () => {
+    const links = getTableConfig(syncSchema.schema.record_links);
+    expect(syncSchema.schema.record_links).toBe(generatedSchema.record_links);
+    expect(links.primaryKeys).toHaveLength(1);
+    expect(links.indexes.map(({ config }) => config.name)).toEqual([
+      "idx_record_links___ns", "record_links_in_out_idx", "record_links_in_idx", "record_links_out_idx",
+      "record_links_tags_idx"
+    ]);
+    const { method, unique, columns } = links.indexes.at(-1)!.config;
+    expect({ method, unique }).toEqual({ method: "gin", unique: false });
+    const dialect = new PgDialect();
+    const filter = Reflect.get(syncSchema.schema.record_links, syncSchema.LINK_TAG_NAMES) as SQL;
+    expect(columns.map((column) => dialect.sqlToQuery(column as SQL))).toEqual([dialect.sqlToQuery(filter)]);
+    expect(links.columns.map(({ name }) => name)).not.toContain(syncSchema.LINK_TAG_NAMES);
   });
 });

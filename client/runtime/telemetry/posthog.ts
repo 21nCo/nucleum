@@ -356,6 +356,7 @@ function initializePosthog(projectKey: string) {
     },
     session_recording: {
       compress_events: false,
+      recordBody: false,
       maskTextSelector: "*",
       maskTextFn: redactReplayText,
       maskAttributeFn: (name, value, element) =>

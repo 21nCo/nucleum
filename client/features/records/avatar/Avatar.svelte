@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import AvatarPicker from "@nucleum/features/records/avatar/AvatarPicker.svelte";
   import {
     AvatarPickerContext,
@@ -6,6 +7,7 @@
     type IAvatar
   } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { Size } from "@21n/ui/elements/size.enum";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { objIsEmpty } from "@21n/shared-utils/obj.utils";
   import { popover } from "@21n/ui/actions/popover.action";
@@ -67,12 +69,12 @@
 {#if avatar && !isInEditMode}
   <AvatarRenderer {avatar} {size} />
 {:else if isInEditMode}
-  <button
+  <UnstyledButton
     class={"flex justify-center items-center w-full h-full text-b1 text-fgs3 rounded-md border border-brs3 border-dashed hover:bg-bgs2 hover:text-fgs2"}
-    use:popover={{
+    {@attach fromAction(popover, () => ({
       content: AvatarPicker,
       isRenderAsModalForCW: true,
-      cwModalPosition: Placement.Top,
+      cwModalPosition: Placement.Top as const,
       id: "avatar-picker-popover",
       componentProps: {
         avatarClickCallback: handleAvatarEmitted,
@@ -80,13 +82,13 @@
         closeCallback: closePopover,
         context
       }
-    }}
-    bind:this={ref}
+    }))}
+    bind:ref
   >
     {#if avatarPreview}
       <AvatarRenderer avatar={avatarPreview} {size} />
     {:else}
       +
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}

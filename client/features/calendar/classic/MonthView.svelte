@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { onDestroy } from "svelte";
@@ -182,7 +184,7 @@
         {@const isSelected =
           selectedScale === TimeScaleUnit.WEEK &&
           referenceDay.toDateString() === selectedDate.toDateString()}
-        <button
+        <UnstyledButton
           class={cn("flex items-center justify-center", {
             "border-b border-r border-brs2": isGrid,
             [tileRadius]: isTiles,
@@ -191,14 +193,14 @@
             "hover:bg-bgs2 bg-bgs1": !isSelected && !isTiles,
             "notouch:hover:bg-bgs3": !isSelected && isTiles
           })}
-          use:tooltip={{
+          {@attach fromAction(tooltip, () => ({
             text: `${referenceDay.getFullYear()}: Week ${weekNumber}`,
             direction: Placement.Right
-          }}
+          }))}
           onclick={() => handleWeekSelect(referenceDay)}
         >
           {weekNumber}
-        </button>
+        </UnstyledButton>
       {/if}
       {@const isToday = day.toDateString() === today.toDateString()}
       {@const isSelected =
@@ -209,9 +211,10 @@
         selectedScale === TimeScaleUnit.WEEK &&
         day.getFullYear() === selectedDate.getFullYear() &&
         getWeekNumber(day) === getWeekNumber(selectedDate)}
-      <button
+      {@const dateKey = formatCalendarDateKey(day)}
+      <UnstyledButton
         data-testid="calendar-month-day-tile"
-        data-date-key={formatCalendarDateKey(day)}
+        data-date-key={dateKey}
         class={cn(
           "p-1.5 relative group flex flex-col items-start",
           isGrid && {
@@ -277,7 +280,7 @@
             />
           </div>
         {/if}
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
 </div>

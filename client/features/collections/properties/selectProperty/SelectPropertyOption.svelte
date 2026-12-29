@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
   import type { IPropertyConfigOption } from "@nucleum/features/collections/properties/property.type";
@@ -19,7 +20,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class={cn("text-left text-b2 flex justify-between", {
     "bg-bgs3": isSelected && !isSelectedContext,
     "py-1.5 hover:bg-bgs3 px-3 w-full": !isSelectedContext
@@ -39,4 +40,4 @@
   {#if isSelected}
     <Icon icon="check" class="text-fgs3" />
   {/if}
-</button>
+</UnstyledButton>

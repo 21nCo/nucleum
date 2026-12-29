@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
@@ -25,16 +27,16 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class={cn("flex relative z-20 items-center gap-2 p-1.5 px-3 rounded-md", {
     "bg-ccs4 text-ccs1": isActive || isAccent,
     "bg-bgs3 notouch:hover:bg-bgs4 active:bg-bgs4": !isActive && !isAccent
   })}
-  use:tooltip={{
+  onclick={onClick}
+  {@attach fromAction(tooltip, () => ({
     disabled: isActive,
     text: `Change to **${enumToString(status)}**`
-  }}
-  onclick={onClick}
+  }))}
 >
   <Icon
     icon={status === ObjectiveStatus.COMPLETED
@@ -55,4 +57,4 @@
       }}>{enumToString(status)}</span
     >
   {/if}
-</button>
+</UnstyledButton>

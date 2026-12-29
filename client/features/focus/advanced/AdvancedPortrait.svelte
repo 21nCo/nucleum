@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import TimeComposition from "@nucleum/features/focus/advanced/composition/TimeComposition.svelte";
@@ -21,7 +22,7 @@
     <IntervalBar composition={$advancedCompositionDraft} />
     <TimeComposition {parentBgIndex} />
   </div>
-  <button
+  <UnstyledButton
     class="flex flex-col items-center gap-1 cw:pb-40 pb-16"
     onclick={() =>
       requireCommandHost().runAction(PointronAction.SHOW_FOCUSITEMS_MODAL)}
@@ -34,5 +35,5 @@
     {#if focusItemsCount > 0}
       <span class="text-b4 text-fgs3"> tap to edit </span>
     {/if}
-  </button>
+  </UnstyledButton>
 </div>

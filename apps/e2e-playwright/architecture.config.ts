@@ -17,6 +17,7 @@ export default defineConfig({
       command: "npm --workspace @nucleum/app run dev -- --host 127.0.0.1 --strictPort",
       cwd: "../..",
       url: origin,
+      env: { ITERBAR: "0" },
       timeout: 120_000
     }
   }),

@@ -5,7 +5,8 @@ import {
   type AuthFnDeliveryProvider,
   type AuthFnEvent,
   type AuthFnRateLimitConfig,
-  type AuthFnServer
+  type AuthFnServer,
+  type AuthFnServerConfig
 } from "authfn";
 import {
   authFnMultiRegionEnvironment,
@@ -20,12 +21,28 @@ import {
 import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
-import { ACCOUNT_AUTH_NAMESPACE } from "./auth/constants.js";
+import { resolveAccountAuthNamespace } from "./auth/constants.js";
+import { readCsv } from "./auth/csv.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
+import { mayEnrollAuthenticator } from "./auth/totp-enrollment.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
+import {
+  createAccountCredentialPlacementIndex,
+  createAccountPlacementDirectory,
+  identityKeyForUserId,
+  resolveAccountCredentialPlacementIndexId
+} from "./lookup/placements.js";
+import {
+  trackSignupRequests,
+  withSignupMarks,
+  type NucleusLifecycleRuntimeConfig,
+  type SignupMarksInput
+} from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
+import { accountOAuthProviderRuntime } from "./oauth/provider.js";
+import type { OAuthProviderPluginRuntimeConfig } from "@authfn/oauth-provider";
 
 /**
  * Social providers whose sign-in may attach to an existing account that has
@@ -70,6 +87,8 @@ export function withOAuthEmailLinkingPolicy(
 
 export interface CreateAccountAuthInput {
   database: Adapter;
+  /** Region of this service, recorded in the identity placements it writes. */
+  regionId: string;
   stores: RuntimeStores;
   delivery: AuthFnDeliveryProvider;
   deliveryMessage?: AuthFnDeliveryMessageResolver;
@@ -77,10 +96,18 @@ export interface CreateAccountAuthInput {
   regionLookupStore?: ConditionalKVStoreAdapter;
   oauthProviders?: AccountOAuthProviders;
   oauthPlugin?: Omit<SocialOAuthPluginRuntimeConfig, "providers">;
+  /** Supplies provider clients and page handlers in in-process test harnesses. */
+  oauthProvider?: OAuthProviderPluginRuntimeConfig;
   /** Resolves the key used to encrypt and decrypt TOTP enrollment secrets. */
   twoFactorKeyResolver?: TwoFactorPluginRuntimeConfig["encryptionKeyResolver"];
   rateLimit?: AuthFnRateLimitConfig;
   observability?: SuperfunctionObservability<AuthFnEvent>;
+  /** Runtime lifecycle hooks; a throwing `before` hook refuses the operation. */
+  hooks?: AuthFnServerConfig["hooks"];
+  /** Gives a new user the signup trial and discount; without it, neither is given. */
+  grantSignupBenefits?: NucleusLifecycleRuntimeConfig["grantSignupBenefits"];
+  /** Whether billing is switched on, so that a new user waits for the signup benefits. */
+  isBillingEnabled?: SignupMarksInput["isBillingEnabled"];
 }
 
 /**
@@ -91,7 +118,7 @@ export function accountAuthfn(
 ) {
   const defaultRegion = regions[0];
   const config = {
-    namespace: process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE,
+    namespace: resolveAccountAuthNamespace(),
     basePath: "/auth",
     cookie: {
       prefix: process.env.AUTHFN_COOKIE_PREFIX ?? "nucleus",
@@ -130,14 +157,25 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
   const oauthProviders = withOAuthEmailLinkingPolicy(
     input.oauthProviders ?? resolveOAuthProviders()
   );
+  const placementDirectory = input.regionLookupStore
+    ? createAccountPlacementDirectory(input.regionLookupStore)
+    : undefined;
+  const credentialPlacement = input.regionLookupStore
+    ? {
+        index: createAccountCredentialPlacementIndex(input.regionLookupStore),
+        identityKeyForUserId,
+        indexId: resolveAccountCredentialPlacementIndexId(resolveAccountAuthNamespace())
+      }
+    : undefined;
   const multiRegion = {
     regions,
     defaultRegionId: defaultRegion.regionId,
     lookupStore: input.regionLookupStore,
+    credentialPlacement,
     observability: input.observability
   };
-  return accountAuthfn(regions).createServer({
-    database: input.database,
+  const server = accountAuthfn(regions).createServer({
+    database: withSignupMarks(input.database, input),
     stores: input.stores,
     rateLimit:
       input.rateLimit ??
@@ -147,6 +185,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       },
     environment: authFnMultiRegionEnvironment(multiRegion),
     observability: input.observability,
+    hooks: input.hooks,
     pluginRuntime: {
       password: {
         otp: {
@@ -164,13 +203,21 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
           input.oauthPlugin?.diagnostics ?? createAccountOAuthDiagnostics(),
         providers: oauthProviders
       },
+      oauthProvider: input.oauthProvider ?? accountOAuthProviderRuntime(),
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
-        encryptionKeyResolver: input.twoFactorKeyResolver
-      }
+        encryptionKeyResolver: input.twoFactorKeyResolver,
+        authorizeEnrollment: mayEnrollAuthenticator
+      },
+      nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
+      ...(placementDirectory
+        ? { nucleusPlacements: { directory: placementDirectory, regionId: input.regionId } }
+        : {})
     }
   });
+  trackSignupRequests(server.router);
+  return server;
 }
 
 function resolveCookieSecure(authority: string): boolean {
@@ -278,13 +325,6 @@ function nativeOAuthReturnTargets(): string[] {
   return ["nucleum", "memotron", "pointron"].map(
     (scheme) => `${scheme}://oauthsignin`
   );
-}
-
-function readCsv(value: string | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 function createAccountOAuthDiagnostics(): NonNullable<

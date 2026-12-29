@@ -1,73 +1,57 @@
-// import colorSchemes from "./colorschemes.json" with { type: "json" };
-// import colorSchemesBranding from "./colorschemes-branding.json" with { type: "json" };
-import colorSchemesBranding from "@21n/theme/colorschemes-branding.json";
-import colorSchemes from "@21n/theme/colorschemes.json";
-import { createRequire } from "module";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import postcss from "postcss";
 
+import { RIGHT_DRAWER_CLASSES } from "./right-drawer.js";
 import {
-  deriveFramePalette,
-  resolveDarkFrameSource,
-  splitFramePalette
-} from "./frame-palette.js";
+  schemeTailwindColors,
+  schemeTailwindFonts
+} from "./scheme-variables.js";
 
-const themes = [
-  {
-    name: "clean",
-    extend: {
-      fontFamily: {
-        sans: ["Avenir", "sans-serif"],
-        serif: ["Merriweather", "serif"]
-      }
-    }
+/**
+ * Reads the generated scheme stylesheet as Tailwind base styles, keyed by
+ * selector.
+ *
+ * @returns {Record<string, Record<string, string>>}
+ */
+function readSchemeStyles() {
+  const file = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "generated/schemes.css"
+  );
+  /** @type {Record<string, Record<string, string>>} */
+  const styles = {};
+  postcss
+    .parse(readFileSync(file, "utf8"), { from: file })
+    .walkRules((rule) => {
+      /** @type {Record<string, string>} */
+      const declarations = {};
+      rule.walkDecls(({ prop, value }) => {
+        declarations[prop] = value;
+      });
+      styles[rule.selectors.join(", ")] = declarations;
+    });
+  return styles;
+}
+
+const schemePlugin = {
+  /** @param {{ addBase: (styles: ReturnType<typeof readSchemeStyles>) => void }} api */
+  handler({ addBase }) {
+    addBase(readSchemeStyles());
   },
-  {
-    name: "Colorful",
-    extend: {
-      fontFamily: {
-        sans: ["Roboto", "sans-serif"],
-        serif: ["Merriweather", "serif"]
+  config: {
+    theme: {
+      extend: {
+        fontFamily: schemeTailwindFonts,
+        colors: schemeTailwindColors,
+        rotate: {
+          270: "270deg"
+        }
       }
     }
   }
-];
-
-const require = createRequire(import.meta.url);
-const {
-  toCustomPropValue
-} = require("tailwindcss-themer/lib/utils/customPropUtils");
-
-const mappedColorSchemes = colorSchemes.map((cs) => {
-  return {
-    name: cs.tailwindSelector,
-    extend: {
-      colors: splitFramePalette(cs.colors).colors
-    }
-  };
-});
-
-const framePaletteVariables = Object.fromEntries(
-  colorSchemes.flatMap((cs) => {
-    const authored = splitFramePalette(cs.colors).framePalette;
-    const darkSource = resolveDarkFrameSource(cs, colorSchemes);
-    const tokens = cs.hasFramePalette
-      ? authored
-      : darkSource
-        ? deriveFramePalette(cs.colors, darkSource.colors)
-        : undefined;
-    if (!tokens) return [];
-    return [
-      [
-        `.${cs.tailwindSelector}`,
-        Object.fromEntries(
-          Object.entries(tokens).map(([name, value]) => [
-            `--colors-${name}`,
-            toCustomPropValue(value)
-          ])
-        )
-      ]
-    ];
-  })
-);
+};
 
 export default {
   content: [
@@ -134,9 +118,21 @@ export default {
       vm: { raw: "(min-height: 1500px)" }
     },
     extend: {
+      colors: {
+        code: {
+          surface: "#1e1e1e",
+          foreground: "#d4d4d4",
+          placeholder: "#6a6a6a"
+        }
+      },
       backgroundImage: {
         dividerHorizontal:
           "linear-gradient(90deg, rgba(209, 208, 208, 0.18) 0%, #D1D0D0 50.5%, rgba(209, 208, 208, 0.16) 100%)"
+      },
+      zIndex: {
+        "app-loading": "200",
+        "raised-overlay": "100",
+        "raised-toast": "55"
       },
       fontSize: {
         title: "5rem",
@@ -266,52 +262,6 @@ export default {
     ],
     options: {
       safelist: [
-        "cs_dracula",
-        "cs_dim",
-        "cs_tidigit_light",
-        "cs_tidigit_light_blue",
-        "cs_tidigit_light_iris",
-        "cs_tidigit_light_red",
-        "cs_tidigit_light_apple",
-        "cs_tidigit_light_oxide",
-        "cs_tidigit_light_violet",
-        "cs_tidigit_light_pink",
-        "cs_tidigit_light_orange",
-        "cs_tidigit_dark",
-        "cs_tidigit_dark_blue",
-        "cs_tidigit_dark_red",
-        "cs_tidigit_dark_bw",
-        "cs_tidigit_dark_iris",
-        "cs_tidigit_dark_green",
-        "cs_tidigit_dark_apple",
-        "cs_tidigit_dark_oxide",
-        "cs_tidigit_dark_violet",
-        "cs_tidigit_dark_pink",
-        "cs_tidigit_dark_orange",
-        "cs_solarized_light",
-        "cs_solarized_dark",
-        "cs_graphite_light",
-        "cs_graphite_dark",
-        "cs_ember_light",
-        "cs_ember_dark",
-        "cs_glacier_light",
-        "cs_glacier_dark",
-        "cs_lilac_light",
-        "cs_lilac_dark",
-        "cs_moss_light",
-        "cs_moss_dark",
-        "cs_catppuccin_light",
-        "cs_catppuccin_dark",
-        "cs_tokyonight_light",
-        "cs_tokyonight_dark",
-        "cs_gruvbox_light",
-        "cs_gruvbox_dark",
-        "cs_one_light",
-        "cs_one_dark",
-        "cs_kanagawa_light",
-        "cs_kanagawa_dark",
-        "cs_rosepine_light",
-        "cs_rosepine_dark",
         "border-brs1",
         "border-brs2",
         "border-brs3",
@@ -328,6 +278,9 @@ export default {
         "cursor-col-resize",
         "cursor-row-resize",
         "text-abg",
+        ...Object.values(RIGHT_DRAWER_CLASSES).flatMap((classes) =>
+          classes.split(" ")
+        ),
         {
           pattern: /(from|via|to)-(.+)/
         }
@@ -342,30 +295,8 @@ export default {
     }
   },
   plugins: [
-    require("tailwindcss-themer")({
-      defaultTheme: {
-        extend: {
-          fontFamily: {
-            sans: ["Roboto", "sans-serif"],
-            serif: ["Merriweather", "serif"]
-          },
-          colors: mappedColorSchemes[0].extend.colors,
-          rotate: {
-            270: "270deg"
-          }
-        }
-      },
-      themes: [
-        ...themes,
-        ...mappedColorSchemes,
-        // ...lightThemes,
-        // ...darkThemes,
-        ...colorSchemesBranding
-      ]
-    }),
-    function ({ addBase }) {
-      addBase(framePaletteVariables);
-    },
+    schemePlugin,
+    /** @param {{ addVariant: (name: string, definition: string) => void }} api */
     function ({ addVariant }) {
       addVariant("os-macos", ".os-macos &");
       addVariant("os-windows", ".os-windows &");

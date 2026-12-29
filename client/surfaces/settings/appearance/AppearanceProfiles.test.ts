@@ -28,7 +28,10 @@ vi.mock("@nucleum/shared-state/appearance/appearance-profiles", () => ({
 vi.mock("@nucleum/shared-state/notifications/notification.store", () => ({
   toasts: { error: mocks.toastError }
 }));
-vi.mock("@21n/ui/actions/popover.action", () => ({
+vi.mock("@21n/ui/actions/popover.action", async (importOriginal) => ({
+  tooltip:
+    (await importOriginal<typeof import("@21n/ui/actions/popover.action")>())
+      .tooltip,
   popover: (_node: HTMLElement, params: { id: string }) => {
     mocks.menus.set(params.id, params);
     return {
@@ -294,5 +297,19 @@ describe("AppearanceProfiles name editor", () => {
       document.removeEventListener("keydown", outsideKeydown);
       document.removeEventListener("keyup", outsideKeyup);
     }
+  });
+
+  it("renders the modified profile banner with quoted name and no trailing full stop", () => {
+    mocks.appearanceProfiles.set({
+      profiles: [night],
+      applied: night,
+      isModified: true
+    });
+    render(AppearanceProfiles);
+
+    const banner = screen.getByTestId("appearance-profile-modified");
+    expect(banner.textContent).toContain("You changed 'Night'");
+    expect(banner.textContent).not.toContain("You changed Night.");
+    expect(banner.textContent).not.toContain("You changed 'Night'.");
   });
 });

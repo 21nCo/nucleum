@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { type IAudioBody, type IClip, type IWebPage, webNodeTypeList, type INode } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import WebNodeContent from "@nucleum/features/memory/node/content/WebNodeContent.svelte";
@@ -121,7 +122,7 @@
   </div>
 {:then}
   {#if _file && (node.contentType === NodeType.FILE || isHidePreview)}
-    <button class="flex w-full items-center justify-between h-12">
+    <UnstyledButton class="flex w-full items-center justify-between h-12">
       <span class="flex items-center gap-2">
         <Icon icon={resolveFileIcon(_file)} size={Size.lg} />
         <span class="text-sm">{_file.label}</span>
@@ -129,7 +130,7 @@
           {_file.size ? formatBytes(_file.size) : "Unknown size"}
         </span>
       </span>
-    </button>
+    </UnstyledButton>
   {:else if node.contentType === NodeType.AUDIO && _url}
     <!-- <audio controls src={$node.body?.url} /> -->
     <!-- TODO - relay refresh event to top instead of refreshing here -->

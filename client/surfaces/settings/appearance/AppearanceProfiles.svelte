@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -75,7 +76,7 @@
           />
         </div>
       {:else}
-        <button
+        <UnstyledButton
           type="button"
           class="flex items-center justify-center gap-2 w-full h-12 rounded-md border border-dashed border-brs3 text-b2 text-fgs2 transition-colors hover:bg-bgs2 hover:border-brs2 hover:text-fgs1"
           data-testid="appearance-profile-save-new"
@@ -83,7 +84,7 @@
         >
           <Icon icon="plus" size={Size.sm} />
           New profile
-        </button>
+        </UnstyledButton>
       {/if}
     </div>
 
@@ -94,7 +95,7 @@
         role="status"
       >
         <span class="text-b2 text-fgs2"
-          >You changed <b class="text-fgs1">{applied.name}</b>.</span
+          >You changed '<b class="text-fgs1">{applied.name}</b>'</span
         >
         <div class="flex flex-wrap gap-2">
           {#if !applied.isBuiltIn}

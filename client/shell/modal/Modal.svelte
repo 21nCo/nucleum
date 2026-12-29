@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
-  import { fade } from "svelte/transition";
+  import ModalBackdrop from "@21n/ui/elements/modal/ModalBackdrop.svelte";
   import {
     focusableElements,
     focusTrap as trapFocus
@@ -28,6 +28,7 @@
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
   import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
   import { RAISED_TOASTS_ID } from "@nucleum/shell/overlays/raised-toasts";
+  import { RIGHT_DRAWER_CLASSES } from "@21n/theme/right-drawer.js";
   let {
     index = 0,
     show = $bindable(true),
@@ -197,11 +198,13 @@
    * inert, so they take no focus or pointer input; the popover containers stay
    * live for the popovers the drawer opens. Focus enters the drawer and, on
    * close, returns to the opener or, when the opener is gone, to the modal
-   * left on front or else the first control of the app. The toasts raised above
-   * the modal layer share the drawer's scope. Keys from the drawer and its popovers reach their own
-   * handlers first; then Tab cycles through them unless a control handled it,
-   * and keys other than `Escape` stop before document and window listeners.
-   * Keys from outside them are blocked, and Tab is pulled back in.
+   * left on front, else to the control marked `data-drawer-focus-fallback` (the
+   * Account & settings button), else to the first control of the app that takes
+   * focus. The toasts raised above the modal layer share the drawer's scope.
+   * Keys from the drawer and its popovers reach their own handlers first; then
+   * Tab cycles through them unless a control handled it, and keys other than
+   * `Escape` stop before document and window listeners. Keys from outside them
+   * are blocked, and Tab is pulled back in.
    */
   function isolateDrawer(node: HTMLElement) {
     const trap = trapFocus(node);
@@ -269,11 +272,20 @@
           const hasOpener = opener?.isConnected && opener !== document.body;
           if (hasOpener || isFocusKept) return;
           const front = resolveModalOnFront();
-          const scopes =
-            front instanceof HTMLElement
-              ? [front]
-              : inertApp.filter((element) => element.isConnected);
-          (scopes.flatMap(focusableElements)[0] ?? front)?.focus();
+          const frontModal = front instanceof HTMLElement ? front : undefined;
+          const scopes = frontModal
+            ? [frontModal]
+            : inertApp.filter((element) => element.isConnected);
+          const controls = scopes.flatMap(focusableElements);
+          const settingsButton = frontModal
+            ? undefined
+            : controls.find((control) =>
+                control.hasAttribute("data-drawer-focus-fallback")
+              );
+          for (const target of [settingsButton, ...controls, frontModal]) {
+            target?.focus();
+            if (target && document.activeElement === target) break;
+          }
         });
       }
     };
@@ -311,12 +323,10 @@
 
 {#if show}
   {#if alignment === Placement.Right && !$view.isConstrainedWidth}
-    <div
-      class="pop-overlay fixed inset-0 z-50"
+    <ModalBackdrop
       {id}
       data-blank-modal={index}
       data-modal-size={size}
-      transition:fade={{ duration: 100 }}
       onclick={overlayClicked}
       role="presentation"
     >
@@ -328,18 +338,22 @@
         aria-label={title || undefined}
         tabindex="-1"
         use:isolateDrawer
-        class="absolute top-0 right-0 flex flex-col h-full w-[28rem] 2k:w-[32rem] max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-none app-framed:top-[var(--app-shell-gap)] app-framed:right-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden"
+        class={cn(
+          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-none app-framed:top-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden",
+          RIGHT_DRAWER_CLASSES.panel
+        )}
       >
         <ColorLayer>
           {@render children?.()}
         </ColorLayer>
       </div>
-    </div>
+    </ModalBackdrop>
   {:else}
     {@const isBlurredBg = $userPreferences.appearance?.isBlurredBgForPopups}
-    <div
+    <ModalBackdrop
+      fillsViewport={false}
       class={cn(
-        "pop-overlay fixed w-screen h-screen z-50",
+        "w-screen h-screen",
         {
           "inset-0 m-auto flex justify-center items-center":
             alignment === Placement.Center ||
@@ -363,11 +377,10 @@
       {id}
       data-blank-modal={index}
       data-modal-size={size}
-      transition:fade={{ duration: 100 }}
       onclick={overlayClicked}
       role="button"
       onkeydown={() => {}}
-      tabindex="0"
+      tabindex={0}
     >
       {#if isUseDialog}
         <dialog
@@ -427,7 +440,7 @@
           </ColorLayer>
         </div>
       {/if}
-    </div>
+    </ModalBackdrop>
   {/if}
 {/if}
 

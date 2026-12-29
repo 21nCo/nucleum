@@ -1,5 +1,6 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { resolveNavigationLinkTarget } from "@nucleum/shell/navigation/link-target";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import type { Snippet } from "svelte";
@@ -17,20 +18,35 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import NavigationHeader from "@nucleum/shell/navigation/components/NavigationHeader.svelte";
   import SettingsFooter from "@nucleum/surfaces/settings/SettingsFooter.svelte";
+  import { requireProductConfig } from "@nucleum/shared-state/product/product-config-host";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import OfflineStatusIndicator from "@nucleum/surfaces/settings/sync/OfflineStatusIndicator.svelte";
   let {
     isShowBackButton = false,
     backClearance,
+    onBack = undefined,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
     /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
+    /** Leaves Settings from its index; a subpage goes back to the index. */
+    onBack?: () => void;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
+  /**
+   * Ends the index above the floating Back control, so no row slides under it.
+   * In short windows the left gutter keeps rows beside Back and end padding
+   * lets the last rows scroll above the dock.
+   */
+  const listInset = $derived(
+    backClearance && `clamp(0px, 100vh - 12rem, ${backClearance})`
+  );
+  const listBackGutter = $derived(
+    listInset && `clamp(0px, (${backClearance} - ${listInset}) * 4, 4rem)`
+  );
   const selectedSetting = $derived(
     $page.url.searchParams.get(AppSearchParam.SETTING)
   );
@@ -44,6 +60,22 @@
   let color = retrieveCurrentColors($appearance)?.aps1;
   const cpConfiguration = requireSurfaceProductConfig().settings;
   void color;
+
+  /** Only forward an in-app return destination to the Settings page callback. */
+  function backFromIndex() {
+    const path = $page.url.searchParams.get(AppSearchParam.RETURN_TO);
+    if (
+      path &&
+      /^\/(?![/\\\t\r\n])/.test(path) &&
+      resolveNavigationLinkTarget(path, $page.url.origin)?.kind === "internal"
+    ) {
+      onBack?.();
+      return;
+    }
+    const product = requireProductConfig();
+    const home = $view.isPortrait ? product.homePathPt : product.homePath;
+    navigation.gotoPath(`/${home}`);
+  }
 </script>
 
 {#if $view.isPortrait && !isCpHome}
@@ -54,8 +86,13 @@
         navigation.toggleSearchParam([AppSearchParam.SETTING]);
       }}
     />
-    <div class="flex flex-col flex-grow">
-      {@render children?.()}
+    <div
+      data-testid="settings-subpage-scroll"
+      class="flex flex-col flex-grow basis-96"
+    >
+      <div class="grow shrink-0" style:padding-bottom={backClearance}>
+        {@render children?.()}
+      </div>
     </div>
   </div>
 {:else if isCpHome || !$view.isPortrait}
@@ -64,36 +101,42 @@
       title="Settings"
       {isShowBackButton}
       parentBgIndex={2}
-      onBack={() => {
-        navigation.toggleSearchParam([AppSearchParam.SETTING]);
-      }}
+      onBack={backFromIndex}
     >
       {#snippet nonPadded()}
         <div
-          class="flex flex-col gap-8 grow overflow-auto pb-20"
-          style:padding-bottom={backClearance}
+          data-testid="settings-index-scroll"
+          class="grow overflow-auto"
+          style:margin-bottom={listInset}
+          style:padding-left={listBackGutter}
         >
-          <div class="pt-4">
-            <ProfileCpSection
-              onclick={() =>
-                navigation.toggleSearchParam({
-                  [AppSearchParam.SETTING]: "account"
-                })}
-              parentBackgroundIndex={0}
-            />
-          </div>
-          {#if cpConfiguration}
-            {#each cpConfiguration as item}
-              <SettingsList
-                sectionName={item.isHideTitle ? "" : item.section}
-                items={item.children}
-                orientation={item.orientation
-                  ? item.orientation
-                  : Orientation.Horizontal}
+          <div
+            class="flex flex-col gap-8 {listInset ? '' : 'pb-20'}"
+            style:padding-bottom={listInset &&
+              `calc(${backClearance} - ${listInset})`}
+          >
+            <div class="pt-4">
+              <ProfileCpSection
+                onclick={() =>
+                  navigation.toggleSearchParam({
+                    [AppSearchParam.SETTING]: "account"
+                  })}
+                parentBackgroundIndex={0}
               />
-            {/each}
-          {/if}
-          <SettingsFooter />
+            </div>
+            {#if cpConfiguration}
+              {#each cpConfiguration as item}
+                <SettingsList
+                  sectionName={item.isHideTitle ? "" : item.section}
+                  items={item.children}
+                  orientation={item.orientation
+                    ? item.orientation
+                    : Orientation.Horizontal}
+                />
+              {/each}
+            {/if}
+            <SettingsFooter />
+          </div>
         </div>
       {/snippet}
       {#snippet topRightActions()}

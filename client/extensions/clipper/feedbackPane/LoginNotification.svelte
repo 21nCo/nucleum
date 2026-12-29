@@ -20,7 +20,7 @@
   void isSelfPage;
 </script>
 
-<FeedbackPaneBase {isWithoutToolbarContext}>
+<FeedbackPaneBase {isWithoutToolbarContext} isTabStop={code === 1}>
   <div class="flex flex-col gap-3 h-60 justify-between">
     <div class="flex flex-col items-center">
       <SubAtomLogo subatom="memotron" />

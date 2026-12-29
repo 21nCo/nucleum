@@ -24,6 +24,7 @@
   import ToastNotification from "@nucleum/shell/notifications/ToastNotification.svelte";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import ModalLayout from "@nucleum/shell/modal/ModalLayout.svelte";
+  import { RIGHT_DRAWER_CLASSES } from "@21n/theme/right-drawer.js";
   import PageLoadingAnimation from "@21n/ui/elements/feedback/animations/PageLoadingAnimation.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
@@ -128,7 +129,7 @@
 </script>
 
 {#if $fullPageLoadingScreen.isShow}
-  <div class="fixed left-0 top-0 w-full h-full flex flex-col z-[100]">
+  <div class="fixed left-0 top-0 w-full h-full flex flex-col z-raised-overlay">
     <div
       class="h-full w-full flex flex-col gap-4 justify-center items-center bg-bgs1"
       transition:fly={{ y: 200, duration: 100 }}
@@ -146,7 +147,7 @@
     class={cn(
       "fixed bottom-0 right-0 mb-6 mr-6 flex flex-col items-end gap-4",
       {
-        "z-[100]": !$fullScreen.path && !isRightDrawerOpen,
+        "z-raised-overlay": !$fullScreen.path && !isRightDrawerOpen,
         "z-40": $fullScreen.path || isRightDrawerOpen
       }
     )}
@@ -177,7 +178,7 @@
 {#if isValidArrayWithData($toasts) && $view.isPortrait}
   <div
     class={cn(
-      "fixed bottom-0 left-0 mx-6 flex flex-col justify-center w-full gap-4 z-[100]",
+      "fixed bottom-0 left-0 mx-6 flex flex-col justify-center w-full gap-4 z-raised-overlay",
       {
         "mb-24": !$isPortraitMiniPlayerDocked && !$isPlayerShownInPage,
         "mb-[6.5rem]": $isPlayerShownInPage,
@@ -246,10 +247,8 @@
   <div
     id={RAISED_TOASTS_ID}
     class={cn(
-      "fixed top-0 left-0 z-[55] flex justify-center mt-1 px-2 pointer-events-none",
-      isRightDrawerOpen
-        ? "right-[28rem] 2k:right-[32rem] app-framed:right-[calc(28rem+var(--app-shell-gap))] 2k:app-framed:right-[calc(32rem+var(--app-shell-gap))]"
-        : "right-0"
+      "fixed top-0 left-0 z-raised-toast flex justify-center mt-1 px-2 pointer-events-none",
+      isRightDrawerOpen ? RIGHT_DRAWER_CLASSES.beside : "right-0"
     )}
     data-testid="modal-raised-toasts"
   >

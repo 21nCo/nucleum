@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { deepCopy, isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
@@ -289,7 +290,7 @@
     </div>
   {/if}
   {#if property.type !== PropertyType.UNIVERSAL}
-    <button
+    <UnstyledButton
       class="flex justify-center items-center h-12 min-h-12 bg--bgs2 w-full"
       onclick={(e) => {
         e.stopPropagation();
@@ -330,6 +331,6 @@
           }}
         />
       {/if}
-    </button>
+    </UnstyledButton>
   {/if}
 </div>

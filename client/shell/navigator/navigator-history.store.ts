@@ -1,4 +1,5 @@
 import { get, writable } from "svelte/store";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -20,6 +21,7 @@ type HistorySignal = ReturnType<typeof datafn.kv.signal<NavigatorHistory>>;
 
 const historyLocal = writable<NavigatorHistory>(createNavigatorHistory());
 let historySignal: HistorySignal | undefined;
+let stopFollowing: (() => void) | undefined;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let firstQueuedAt: number | undefined;
 let failedFlushes = 0;
@@ -28,34 +30,57 @@ function currentNamespace() {
   return get(datafnRuntime)?.namespace ?? null;
 }
 
+/** Whether data goes straight to the server, without offline storage. */
+function isDirect() {
+  return get(datafnRuntime)?.mode === "sync-direct";
+}
+
 const writer = createNavigatorHistoryWriter({
   namespace: currentNamespace,
   read: () => datafn.kv.get(Resource.navigatorHistory),
   write: async (history) => {
+    const runtime = get(datafnRuntime);
     const result = await datafn.kv.set(Resource.navigatorHistory, history);
     if (!result.ok) {
-      logger.error({ at: "navigatorHistory.flush", error: result.error });
+      if (!isAccountMismatch(result.error))
+        logger.error({ at: "navigatorHistory.flush", error: result.error });
+    } else if (isDirect() && get(datafnRuntime) === runtime) {
+      stopFollowing?.();
+      stopFollowing = undefined;
     }
     return result.ok;
   },
   now: () => Date.now()
 });
 
+function showStored(value: unknown) {
+  historyLocal.set(writer.applyPending(normalizeNavigatorHistory(value)));
+}
+
+/**
+ * Follows the stored history. Without offline storage only this window's saves
+ * change it, each at the cost of a read, so it is followed until the first save.
+ */
 function ensureSignal() {
   if (historySignal) return historySignal;
-  historySignal = datafn.kv.signal<NavigatorHistory>(
-    Resource.navigatorHistory,
-    { defaultValue: createNavigatorHistory() }
-  );
-  historySignal.subscribe((value) => {
-    historyLocal.set(writer.applyPending(normalizeNavigatorHistory(value)));
+  const signal = datafn.kv.signal<NavigatorHistory>(Resource.navigatorHistory, {
+    defaultValue: createNavigatorHistory(),
+    cache: { keepAlive: true }
   });
+  historySignal = signal;
+  stopFollowing = signal.subscribe(showStored);
   let namespace = currentNamespace();
+  let shownNamespace = namespace;
   datafnRuntime.subscribe((runtime) => {
     const nextNamespace = runtime?.namespace ?? null;
     if (nextNamespace === namespace) return;
     namespace = nextNamespace;
     writer.retainCurrentNamespace();
+    if (namespace === null) return;
+    stopFollowing ??= signal.subscribe(showStored);
+    if (namespace !== shownNamespace)
+      showStored(signal.loading ? undefined : signal.get());
+    shownNamespace = namespace;
     if (writer.pendingCount() > 0) scheduleFlush();
   });
   if (typeof window !== "undefined") {

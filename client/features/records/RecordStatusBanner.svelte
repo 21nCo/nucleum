@@ -4,6 +4,7 @@
   import { InfoTextType } from "@21n/ui/elements/text/info.type";
   import { formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import type { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
   import { renderMdAsHtml } from "@21n/ui/elements/markdown/markdown.utils";
@@ -66,11 +67,11 @@
             )}
           </span>
         </span>
-        <button
+        <UnstyledButton
           class="text-b3 font-medium underline"
           onclick={() => {
             resource.toggleLock(false);
-          }}>Unlock</button
+          }}>Unlock</UnstyledButton
         >
       </div>
     {:else if $resource.isInReadOnlyMode}
@@ -81,11 +82,11 @@
           <Icon icon="book-open" size={Size.sm} />
           <span>Read mode is turned on</span>
         </span>
-        <button
+        <UnstyledButton
           class="text-b3 font-medium underline"
           onclick={() => {
             resource.toggleReadMode(false);
-          }}>turn off</button
+          }}>turn off</UnstyledButton
         >
       </div>
     {/if}

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
   import { activeSession } from "@nucleum/features/focus/session.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import Presets from "@nucleum/features/focus/advanced/presets/Presets.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -62,15 +64,17 @@
       onPresetSelect={onPresetSelection}
     />
     {#if isInEditMode}
-      <Button
-        parentBgIndex={parentBackgroundIndex}
-        onclick={onAddNewClicked}
-        type={ButtonVariant.PRIMARY}
-        style={ButtonStyle.OUTLINED}
-        size={Size.sm}
-        label="Add new preset"
-        icon="plus"
-      />
+      <div role="presentation" class="flex" onkeydown={keepSpaceKey}>
+        <Button
+          parentBgIndex={parentBackgroundIndex}
+          onclick={onAddNewClicked}
+          type={ButtonVariant.PRIMARY}
+          style={ButtonStyle.OUTLINED}
+          size={Size.sm}
+          label="Add new preset"
+          icon="plus"
+        />
+      </div>
     {/if}
     <div
       class={cn("flex flex-col gap-2 py-3", {
@@ -88,11 +92,11 @@
           >{isInEditMode ? "Close editor" : "Edit"}
         </Button>
       {:else}
-        <button
+        <UnstyledButton
           class="text-fgs3 text-b2 underline notouch:hover:text-aps1"
           onclick={() => {
             isInEditMode = !isInEditMode;
-          }}>{isInEditMode ? "close editor" : "edit"}</button
+          }}>{isInEditMode ? "close editor" : "edit"}</UnstyledButton
         >
       {/if}
       {#if isInEditMode}
