@@ -153,6 +153,14 @@ function renderLookupEnvironment(config, lookupEnv) {
 
 function renderRegionalEnvironment(config, environment, regionId, options) {
   const envConfig = readEnvironment(config, environment);
+  if (!regionId) {
+    const regionalSecret = enabledSecretNameTemplates(config, envConfig).find(
+      ([, template]) => usesRegionalSecretName(template)
+    );
+    if (regionalSecret) {
+      throw new Error(`${environment}: ${regionalSecret[0]} requires a region`);
+    }
+  }
   const regionConfig = envConfig.regions[regionId];
   const wranglerEnv = regionConfig.wranglerEnv;
   const region = config.regions[regionId];
@@ -264,7 +272,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   lines.push(kv('name', 'ACCOUNT_RUNTIME_STORES'));
   lines.push(kv('class_name', 'AccountRuntimeStoresDurableObject'));
   lines.push(kv('script_name', envConfig.lookupWorkerName));
-  const secretsStoreBindings = secretStoreBindingsForEnvironment(config, environment);
+  const secretsStoreBindings = secretStoreBindingsForEnvironment(config, environment, regionId);
   for (const binding of secretsStoreBindings) {
     lines.push('');
     lines.push(arrayHeader(`env.${wranglerEnv}.secrets_store_secrets`));
@@ -466,20 +474,27 @@ export function missingSecretsStoreId(config, environment) {
  * Secrets Store bindings for an environment. Bindings listed in the
  * environment's `omitSecretsStoreBindings` are left out (for optional secrets
  * that do not exist in that environment's store yet, e.g. OpenSearch in dev).
+ * Without a region, bindings whose templates contain `{REGION}` are also left
+ * out, so the environment-wide sync script only handles shared names.
  */
-export function secretStoreBindingsForEnvironment(config, environment) {
+export function secretStoreBindingsForEnvironment(config, environment, regionId = '') {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  const names = secretNameTemplates(config, envConfig);
+  const names = enabledSecretNameTemplates(config, envConfig);
   if (!storeId) return [];
-  const omitted = new Set(envConfig.omitSecretsStoreBindings ?? []);
-  return Object.entries(names)
-    .filter(([binding]) => !omitted.has(binding))
+  return names
+    .filter(([, template]) => regionId || !usesRegionalSecretName(template))
     .map(([binding, template]) => ({
       binding,
       storeId,
-      secretName: renderSecretName(template, environment)
+      secretName: renderSecretName(template, environment, regionId)
     }));
+}
+
+function enabledSecretNameTemplates(config, envConfig) {
+  const omitted = new Set(envConfig.omitSecretsStoreBindings ?? []);
+  return Object.entries(secretNameTemplates(config, envConfig))
+    .filter(([binding]) => !omitted.has(binding));
 }
 
 /** Secret name templates by binding: the configured ones, and the routing keyring in gateway mode. */
@@ -521,8 +536,15 @@ function fileFnR2Bucket(envConfig, regionId) {
   return String(envConfig.filefnR2Bucket).replaceAll('{region}', regionId);
 }
 
-function renderSecretName(template, environment) {
-  return String(template).replaceAll('{ENV}', environment.toUpperCase());
+const SECRET_REGION_TOKEN = '{REGION}';
+
+function usesRegionalSecretName(template) {
+  return String(template).includes(SECRET_REGION_TOKEN);
+}
+
+function renderSecretName(template, environment, regionId = '') {
+  const name = String(template).replaceAll('{ENV}', environment.toUpperCase());
+  return regionId ? name.replaceAll(SECRET_REGION_TOKEN, regionId.toUpperCase()) : name;
 }
 
 function lookupEnvironments(config, selectedEnvironment) {
