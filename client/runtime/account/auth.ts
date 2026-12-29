@@ -213,10 +213,11 @@ export function resolveAuthFnSessionMode(): "cookie" | "hybrid" {
   return shouldUseAuthFnBearerSession() ? "hybrid" : "cookie";
 }
 
+/** Builds transport auth without waiting for shared session identity bookkeeping. */
 export async function createNucleumAuthFnTransportAuth(
   input: AuthFnTransportAuthOptions = {}
 ): Promise<HttpTransportAuthProvider> {
-  return (await authClient()).createTransportAuth({
+  return (await authClient({ isIsolated: true })).createTransportAuth({
     ...input,
     onUnauthorized(event) {
       if (event.status === 401) invalidateAuthSession();

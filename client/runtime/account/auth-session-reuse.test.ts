@@ -357,6 +357,34 @@ describe("a region change while an account is signed in", () => {
     account.set(originalAccount);
   });
 
+  it("opens the FileFn uploader while an extra stored account read would be held", async () => {
+    const { captureFileQueueUploader } = await vi.importActual<
+      typeof import("@nucleum/shared-state/files/filefn-client")
+    >("@nucleum/shared-state/files/filefn-client");
+    const extraRead = waitForResponse();
+    const releaseRead = waitForResponse();
+    const { get } = clientStorage;
+    let accountReads = 0;
+    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+      if (key === ClientStorageKey.USER_INFO && ++accountReads > 1) {
+        extraRead.respond(new Response());
+        await releaseRead.pending;
+      }
+      return get.call(clientStorage, key);
+    });
+
+    const opening = captureFileQueueUploader();
+    try {
+      await expect(Promise.race([opening, extraRead.pending])).resolves.toMatchObject({
+        userId: "first",
+        baseUrl: "https://account-insouth.example.test/files"
+      });
+    } finally {
+      releaseRead.respond(new Response());
+      await opening;
+    }
+  });
+
   it.each([
     {
       name: "a sign-in form asks for another region",
