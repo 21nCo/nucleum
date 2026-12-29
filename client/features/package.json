@@ -170,7 +170,7 @@
   },
   "dependencies": {
     "@antv/g6": "^5.0.26",
-    "@datafn/client": "0.2.2",
+    "@datafn/client": "0.2.3",
     "@datafn/svelte": "0.1.2",
     "@nucleum/datafn": "*",
     "@nucleum/schema": "*",

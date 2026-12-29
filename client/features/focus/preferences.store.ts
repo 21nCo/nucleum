@@ -19,55 +19,62 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 import type { DatafnSignal } from "@datafn/core";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 
-/** Holds actions until this Focus store has loaded the account they belong to. */
-export function focusAccountWrites<T>(
-  signal: DatafnSignal<T>,
-  failureMessage?: string
-) {
-  let namespace = datafn.currentNamespace();
-  let accountChange = 0;
-  let firstRead: { ready: Promise<boolean>; settle: (ok: boolean) => void } | undefined;
+const focusReads = [
+  Resource.pointSessionSnapshotv2,
+  Resource.sessionFocusItems,
+  Resource.pointronPreferences
+] as const;
+type FocusRead = (typeof focusReads)[number];
+let focusNamespace = datafn.currentNamespace();
+let focusAccount = 0;
+const pendingFocusReads = new Set<FocusRead>();
 
-  function scopeRead() {
-    const current = datafn.currentNamespace();
-    if (current === namespace) return;
-    firstRead?.settle(false);
-    accountChange++;
-    if (namespace !== undefined) {
-      let settle!: (ok: boolean) => void;
-      const ready = new Promise<boolean>((resolve) => { settle = resolve; });
-      firstRead = { ready, settle };
-    } else {
-      firstRead = undefined;
-    }
-    namespace = current;
+function scopeFocusReads() {
+  const namespace = datafn.currentNamespace();
+  if (namespace === focusNamespace) return;
+  pendingFocusReads.clear();
+  if (focusNamespace !== undefined) {
+    for (const resource of focusReads) pendingFocusReads.add(resource);
   }
+  focusNamespace = namespace;
+  focusAccount++;
+}
 
-  return {
-    subscribe(load: (value: T | undefined) => void) {
-      return signal.subscribe((value) => {
-        scopeRead();
-        const read = firstRead;
-        const failed = !signal.loading && !!signal.error;
-        load(read && failed ? undefined : value);
-        if (!read || read !== firstRead || signal.loading) return;
-        if (failed) read.settle(false);
-        else if (value !== undefined) {
-          firstRead = undefined;
-          read.settle(true);
-        }
-      });
-    },
-    run<TResult>(write: (waitedForAccount: boolean) => TResult) {
-      scopeRead();
-      if (!firstRead) return Promise.resolve(write(false));
-      const requestedAccount = accountChange;
-      return firstRead.ready.then((ready) => {
-        scopeRead();
-        if (ready && requestedAccount === accountChange) return write(true);
-        toasts.error(failureMessage);
-      });
-    }
+/** Tracks each Focus store's first successful read for the current account. */
+export function watchFocusRead<T>(
+  resource: FocusRead,
+  signal: DatafnSignal<T>,
+  load: (value: T | undefined) => void
+) {
+  return signal.subscribe((value) => {
+    scopeFocusReads();
+    const account = focusAccount;
+    const failed = !signal.loading && !!signal.error;
+    load(pendingFocusReads.has(resource) && failed ? undefined : value);
+    if (account === focusAccount && !signal.loading && !failed && value !== undefined)
+      pendingFocusReads.delete(resource);
+  });
+}
+
+/** Indicates whether background updates may write without prompting the user. */
+export function isFocusWriteReady() {
+  scopeFocusReads();
+  return pendingFocusReads.size === 0;
+}
+
+/** Identifies an admitted action across awaits and calls into other Focus stores. */
+export type FocusWrite = () => boolean;
+
+/** Refuses a save during account reads or admits it for the current account. */
+export function beginFocusWrite(message?: string | false): FocusWrite | undefined {
+  if (!isFocusWriteReady()) {
+    if (message !== false) toasts.error(message);
+    return;
+  }
+  const account = focusAccount;
+  return () => {
+    scopeFocusReads();
+    return account === focusAccount;
   };
 }
 
@@ -230,10 +237,16 @@ function normalizePointronPreferences(data?: Partial<IPointronPreferences>) {
   return value;
 }
 
-const accountWrites = focusAccountWrites(pointronPreferencesSignal);
-accountWrites.subscribe((value) => {
+watchFocusRead(Resource.pointronPreferences, pointronPreferencesSignal, (value) => {
   pointronPreferencesLocal.set(normalizePointronPreferences(value));
 });
+
+function mergePreferences(patch: Partial<IPointronPreferences>, isPersist = true) {
+  pointronPreferencesLocal.update((current) =>
+    normalizePointronPreferences({ ...current, ...patch })
+  );
+  if (isPersist) return datafn.kv.merge(Resource.pointronPreferences, patch);
+}
 
 /** Shared focus preferences persisted under the existing Pointron resource key. */
 export const pointronPreferences = {
@@ -242,43 +255,42 @@ export const pointronPreferences = {
     return get(pointronPreferencesLocal);
   },
   loader(data: IPointronPreferences) {
-    return accountWrites.run(() => {
-      const value = normalizePointronPreferences(data);
-      pointronPreferencesLocal.set(value);
-      return datafn.kv.set(Resource.pointronPreferences, value);
-    });
+    if (!beginFocusWrite()) return;
+    const value = normalizePointronPreferences(data);
+    pointronPreferencesLocal.set(value);
+    return datafn.kv.set(Resource.pointronPreferences, value);
   },
   async set(newValue: IPointronPreferences) {
-    return accountWrites.run(() => {
-      const value = normalizePointronPreferences(newValue);
-      if (value.horizonsWithTarget) {
-        value.horizonTargets = value.horizonTargets?.filter((x) =>
-          value.horizonsWithTarget?.some((y) => y === x.scale)
-        );
-      }
-      pointronPreferencesLocal.set(value);
-      return datafn.kv.set(Resource.pointronPreferences, value);
-    });
+    if (!beginFocusWrite()) return;
+    const value = normalizePointronPreferences(newValue);
+    if (value.horizonsWithTarget) {
+      value.horizonTargets = value.horizonTargets?.filter((x) =>
+        value.horizonsWithTarget?.some((y) => y === x.scale)
+      );
+    }
+    pointronPreferencesLocal.set(value);
+    return datafn.kv.set(Resource.pointronPreferences, value);
   },
   resetHorizonChartConfiguration() {
     this.modify({ horizonCharts: defaultHorizonChartConfiguration });
   },
   async updatePreset(preset: SessionComposition) {
-    return accountWrites.run(() => {
-      const { presets } = this.get();
-      if (!presets.some(({ id }) => id === preset.id)) return;
-      return this.modify({
-        presets: presets.map((current) => current.id === preset.id ? preset : current)
-      });
+    if (!beginFocusWrite()) return;
+    const { presets } = this.get();
+    if (!presets.some(({ id }) => id === preset.id)) return;
+    return mergePreferences({
+      presets: presets.map((current) => current.id === preset.id ? preset : current)
     });
   },
   async removePreset(presetId: string) {
-    return accountWrites.run(() => this.modify({
+    if (!beginFocusWrite()) return;
+    return mergePreferences({
       presets: this.get().presets.filter(({ id }) => id !== presetId)
-    }));
+    });
   },
-  async addPreset(preset: SessionComposition) {
-    return accountWrites.run(() => this.modify({ presets: [...this.get().presets, preset] }));
+  async addPreset(preset: SessionComposition, write = beginFocusWrite()) {
+    if (!write) return;
+    return mergePreferences({ presets: [...this.get().presets, preset] });
   },
 
   async setSeedManualEntryQuickDurations() {
@@ -292,19 +304,11 @@ export const pointronPreferences = {
   },
 
   modify(
-    patch: Partial<IPointronPreferences>,
+    patch: Partial<IPointronPreferences> | ((current: IPointronPreferences) => Partial<IPointronPreferences>),
     params: { isPersist?: boolean } = { isPersist: true }
   ) {
-    const modify = () => {
-      pointronPreferencesLocal.update((current) =>
-        normalizePointronPreferences({ ...current, ...patch })
-      );
-      if (params.isPersist !== false) {
-        return datafn.kv.merge(Resource.pointronPreferences, patch);
-      }
-    };
-    if (params.isPersist === false) return modify();
-    return accountWrites.run(modify);
+    if (params.isPersist !== false && !beginFocusWrite()) return;
+    return mergePreferences(typeof patch === "function" ? patch(this.get()) : patch, params.isPersist !== false);
   },
 
   destroy() {
