@@ -27,6 +27,17 @@ test("duplicates a note with independent blocks and a working shared attachment"
   });
   await seed.collections.addNodes(collection.id, [source.id]);
   const transport = new DatafnSeedTransport(page, testInfo);
+  const propertyId = transport.createId("property");
+  await transport.mutate("property", {
+    operation: "insert",
+    id: propertyId,
+    record: { label: "Copy notes mood", type: "text", isShowOnNodePage: true }
+  });
+  await transport.mutate("collection", {
+    operation: "relate",
+    id: collection.id,
+    relations: { properties: [{ $ref: propertyId }] }
+  });
   const imageId = transport.createId("node");
   await transport.mutate("node", {
     operation: "insert",
@@ -77,6 +88,8 @@ test("duplicates a note with independent blocks and a working shared attachment"
   const renamed = `${source.label} renamed`;
   const title = page.locator(`[id="title-${source.id}"]`);
   await title.fill(renamed);
+  const propertyInput = page.getByPlaceholder("Enter text", { exact: true });
+  await propertyInput.fill("Fresh property value");
   await getResourceRecordContextMenuTrigger(page).click();
   await duplicate.click();
   await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
@@ -89,6 +102,7 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await expect(getResourceThumbnailByLabel(page, label)).toBeVisible();
   await openResourceRecord(page, testInfo.project.name, "node", { label });
   await expect(editor.first()).toHaveText("Just typed before copying");
+  await expect(propertyInput).toHaveValue("Fresh property value");
   await expect(originalImage).toBeVisible();
   await editor.first().fill("Only in the copy");
   await expect(editor.first()).toHaveText("Only in the copy");
@@ -110,6 +124,7 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await expect(getResourceThumbnail(page, source.id)).toHaveCount(0);
   await openResourceRecord(page, testInfo.project.name, "node", { label });
   await expect(editor.first()).toHaveText("Only in the copy");
+  await expect(propertyInput).toHaveValue("Fresh property value");
   await expect(originalImage).toBeVisible();
   await expect(originalImage).toHaveJSProperty("complete", true);
   await expect(originalImage).not.toHaveJSProperty("naturalWidth", 0);

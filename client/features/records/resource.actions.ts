@@ -36,7 +36,18 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  datafn,
+  datafnRuntime,
+  type NucleumDatafnRuntime
+} from "@nucleum/datafn/datafn.store";
+import { createDatafnClient } from "@datafn/client";
+import { nucleumDatafnSchema } from "@nucleum/schema";
+import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
+import {
+  getCachedDatafnE2eeProvider,
+  getLocalDatafnE2eeSettings
+} from "@nucleum/datafn/datafnE2ee.store";
 import {
   isTitleReadOnly,
   startTitleRename
@@ -48,6 +59,7 @@ import { InlineType } from "@21n/ui/elements/markdown/inline.type";
 import { inlineLinkPatterns } from "@21n/ui/elements/markdown/markdown.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { debouncer } from "@21n/shared-utils/debounce";
+import { get } from "svelte/store";
 
 type IActionableResource = IResource &
   Partial<
@@ -278,37 +290,130 @@ export function createCopyEditDraft<T>(
   };
 }
 
-/** Stores a copy, undoing each possible write if any of its writes fail. */
-export async function writeResourceCopy(
-  ids: IRecordId[],
-  collections: IRecordId[],
-  propertyIds: IRecordId[],
-  write: () => Promise<void>
+const MAX_ATOMIC_COPY_WRITES = 100;
+const MAX_COPY_BATCH_WRITES = 500;
+
+type CopyPropertyValue = {
+  id: IRecordId;
+  collectionId?: IRecordId;
+  value: unknown;
+  $relation_metadata?: { collectionId?: IRecordId; value: unknown };
+};
+
+/** Sends long copies from a synced account without accepting them into its offline queue. */
+async function createDirectCopyClient(
+  { namespace, remoteUrl, e2eeKeyRef }: NucleumDatafnRuntime
 ) {
-  const [id] = ids;
+  if (!remoteUrl) throw new Error("The copy requires a connection to the active account");
+  const settings = e2eeKeyRef ? await getLocalDatafnE2eeSettings(namespace) : null;
+  const provider = settings?.keyRef === e2eeKeyRef
+    ? await getCachedDatafnE2eeProvider(settings)
+    : null;
+  if (e2eeKeyRef && !provider) throw new Error("The active account's encryption key is unavailable");
+  return createDatafnClient({
+    schema: nucleumDatafnSchema,
+    namespace,
+    e2ee: provider ? { enabled: true, provider } : undefined,
+    temporal: { timezone: "user" },
+    sync: {
+      mode: "sync",
+      remote: remoteUrl,
+      http: await createNucleumDatafnHttpOptions({ account: namespace }),
+      offlinability: false,
+      ws: false
+    }
+  });
+}
+
+/** Stores the copy atomically when supported, or compensates for failed batches. */
+export async function writeResourceCopy<T extends { id: IRecordId }>(
+  records: T[],
+  collections: IRecordId[],
+  propertyValues: CopyPropertyValue[],
+  insertBatch?: (records: T[]) => Promise<unknown>
+) {
+  const [{ id }] = records;
+  const runtime = get(datafnRuntime);
   const namespace = datafn.currentNamespace();
-  const table = datafn.table(determineResourceType(id));
-  type Mutation = Parameters<typeof table.mutate>[0];
+  const resource = determineResourceType(id);
+  const context = ResourceActionType.DUPLICATE;
+  const inserts = records.map((record) => ({
+    operation: "insert", id: record.id, record, context
+  }));
+  const relation = collections.length || propertyValues.length ? {
+    operation: "relate",
+    id,
+    relations: {
+      ...(collections.length && {
+        collections: collections.map(($ref) => ({ $ref, fromResource: resource }))
+      }),
+      ...(propertyValues.length && {
+        propertyValues: propertyValues.map((property) => {
+          const { collectionId, value } = property.$relation_metadata ?? property;
+          return { $ref: property.id, fromResource: resource, collectionId, value };
+        })
+      })
+    },
+    context
+  } : undefined;
+  const isCurrent = () =>
+    datafn.currentNamespace() === namespace && get(datafnRuntime) === runtime;
+
+  if (!runtime || runtime.namespace !== namespace) throw new Error("The active account changed");
+  const refresh = async () => {
+    if (runtime.mode === "sync" && isCurrent()) {
+      await datafn.sync.pullNow().catch((error) => {
+        logger.error({ at: "writeResourceCopy.refresh", error });
+      });
+    }
+  };
+  const writes = relation ? [...inserts, relation] : inserts;
+  if (runtime.mode !== "local-only" && writes.length <= MAX_ATOMIC_COPY_WRITES) {
+    assertDatafnMutationSucceeded(await datafn.transact({
+      atomic: true,
+      steps: writes.map((mutation) => ({ mutation: { resource, version: 1, ...mutation } }))
+    }));
+    await refresh();
+    return;
+  }
+
+  const direct = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
+  const table = (direct ?? datafn).table(resource);
+  let attempted = 0;
+  let attemptedRelation = false;
   try {
-    await write();
+    for (let start = 0; start < inserts.length; start += MAX_COPY_BATCH_WRITES) {
+      if (!isCurrent()) throw new Error("The active account changed");
+      attempted = Math.min(start + MAX_COPY_BATCH_WRITES, inserts.length);
+      if (insertBatch && !direct) await insertBatch(records.slice(start, attempted));
+      else assertDatafnMutationSucceeded(await table.mutate(inserts.slice(start, attempted)));
+    }
+    if (relation) {
+      if (!isCurrent()) throw new Error("The active account changed");
+      attemptedRelation = true;
+      assertDatafnMutationSucceeded(await table.mutate(relation));
+    }
   } catch (error) {
-    const undo: Mutation[] = [
-      ...collections.map((collection) => collectionUnlinkMutation(id, collection)),
-      ...propertyIds.map((propertyId) => ({
-        operation: "unrelate",
-        id,
-        relations: { propertyValues: [propertyId] }
-      })),
-      ...[...ids].reverse().map((id) => ({ operation: "delete", id }))
+    const undo = [
+      ...(attemptedRelation ? [
+        ...collections.map((collection) => collectionUnlinkMutation(id, collection)),
+        ...propertyValues.map(({ id: propertyId }) => ({
+          operation: "unrelate",
+          id,
+          relations: { propertyValues: [propertyId] }
+        }))
+      ] : []),
+      ...records.slice(0, attempted).reverse().map(({ id }) => ({ operation: "delete", id }))
     ];
     const failures: unknown[] = [error];
-    for (const mutation of undo) {
-      if (datafn.currentNamespace() !== namespace) {
+    const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
+    for (let start = 0; start < undo.length; start += undoBatchSize) {
+      if (!isCurrent()) {
         failures.push(new Error("The active account changed during copy cleanup"));
         break;
       }
       try {
-        assertDatafnMutationSucceeded(await table.mutate(mutation));
+        assertDatafnMutationSucceeded(await table.mutate(undo.slice(start, start + undoBatchSize)));
       } catch (cleanupError) {
         failures.push(cleanupError);
       }
@@ -317,6 +422,13 @@ export async function writeResourceCopy(
       throw new AggregateError(failures, "The copy could not be fully removed");
     }
     throw error;
+  } finally {
+    if (direct) {
+      await direct.destroy().catch((error) => {
+        logger.error({ at: "writeResourceCopy.close", error });
+      });
+      await refresh();
+    }
   }
 }
 

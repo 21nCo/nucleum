@@ -20,6 +20,7 @@ import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store
 import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import { createCopyEditDraft } from "./resource.actions";
 
 vi.hoisted(() => {
@@ -140,7 +141,7 @@ async function seedNote() {
     await datafn.collection.mutate({
       operation: "insert",
       id: collection,
-      record: { label: "Notes", resource: "node" }
+      record: { label: "Notes", type: "DEFAULT", resource: "node" }
     })
   );
   assertDatafnMutationSucceeded(
@@ -493,5 +494,112 @@ describe("Duplicate resource", () => {
         ).toEqual(originalRows);
       }
     );
+  });
+
+  describe("with direct cloud storage", () => {
+    const namespace = "test-remote-copy";
+    const requests: { route: string; body: any }[] = [];
+    let refuse: ((route: string, body: any) => boolean) | undefined;
+    let disconnect: () => Promise<void>;
+
+    beforeEach(async () => {
+      requests.length = 0;
+      refuse = undefined;
+      disconnect = await connectDatafnRemote(namespace, async (request) => {
+        const route = new URL(request.url).pathname;
+        const body = await request.json();
+        requests.push({ route, body });
+        if (refuse?.(route, body)) {
+          return Response.json({
+            ok: false,
+            error: { code: "INTERNAL", message: "Test copy write refused" }
+          }, { status: 500 });
+        }
+      });
+      datafnRuntime.set({
+        namespace,
+        product: Product.NUCLEUM,
+        mode: "sync-direct",
+        storageDbName: null,
+        remoteUrl: "https://datafn.test/datafn",
+        bootResources: [],
+        backgroundResources: [],
+        destroy: disconnect
+      });
+      vi.spyOn(toasts, "success");
+      vi.spyOn(toasts, "error");
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      datafnRuntime.set(null);
+      await disconnect();
+    });
+
+    async function seedFlatNote(blockCount: number) {
+      await seedNote();
+      const blocks = Array.from({ length: blockCount }, (_, index) => ({
+        operation: "insert",
+        id: `node:test-flat-${index}`,
+        record: {
+          contentType: NodeType.SIMPLE_TEXT,
+          body: `Paragraph ${index}`,
+          parent: note.id,
+          creationContext: note.id
+        }
+      }));
+      for (let offset = 0; offset < blocks.length; offset += 500) {
+        assertDatafnMutationSucceeded(await datafn.node.mutate(blocks.slice(offset, offset + 500)));
+      }
+      assertDatafnMutationSucceeded(await datafn.node.mutate({
+        operation: "merge", id: note.id, record: { mdChildOrder: blocks.map(({ id }) => id) }
+      }));
+      requests.length = 0;
+    }
+
+    it("copies 100 writes, including memberships and properties, in one atomic request", async () => {
+      await seedFlatNote(98);
+      await noteAction()?.callback?.();
+      const writes = requests.filter(({ route }) => route !== "/datafn/query");
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatchObject({ route: "/datafn/transact", body: { atomic: true } });
+      expect(writes[0].body.steps).toHaveLength(100);
+      expect(writes[0].body.steps.at(-1).mutation.operation).toBe("relate");
+      const { data: [copy] } = await datafn.node.query({
+        filters: { label: "Draft (copy)" }, select: copyFields
+      });
+      expect(copy?.mdChildOrder).toHaveLength(98);
+      expect(copy?.collections).toEqual([collection]);
+      expect(copy?.propertyValues).toEqual([expect.objectContaining({
+        id: property,
+        $relation_metadata: { collectionId: collection, value: "calm" }
+      })]);
+      expect(toasts.success).toHaveBeenCalledWith("Copy created");
+    });
+
+    it.each([false, true])("chunks a long note and handles a later batch refusal: %s", async (fails) => {
+      await seedFlatNote(500);
+      refuse = (route, body) => fails && route === "/datafn/mutation" &&
+        Array.isArray(body) && body.length === 1 && body[0].operation === "insert";
+      await noteAction()?.callback?.();
+      const batches = requests.filter(({ route, body }) =>
+        route === "/datafn/mutation" && Array.isArray(body) && body[0]?.operation === "insert"
+      );
+      expect(batches.map(({ body }) => body.length)).toEqual([500, 1]);
+      const [header, ...blocks] = batches.flatMap(({ body }) => body);
+      expect(header.record.label).toBe("Draft (copy)");
+      expect(header.record.mdChildOrder).toEqual(blocks.map(({ id }) => id));
+      const { data: [copy] } = await datafn.node.query({ filters: { label: "Draft (copy)" } });
+      if (fails) {
+        expect(copy).toBeUndefined();
+        expect((await datafn.node.query({ filters: { creationContext: header.id } })).data).toEqual([]);
+        expect((await datafn.node.select(note.id, { metadata: noteMetadata }))?.mdChildOrder).toHaveLength(500);
+        expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
+        expect(toasts.success).not.toHaveBeenCalled();
+      } else {
+        expect(copy?.mdChildOrder).toHaveLength(500);
+        expect(toasts.success).toHaveBeenCalledWith("Copy created");
+      }
+    }, 30_000);
   });
 });

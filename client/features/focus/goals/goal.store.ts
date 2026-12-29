@@ -375,41 +375,18 @@ async function duplicateObjective(sourceId: IRecordId) {
     label, description, type, status, startDate, endDate, spanScale, color,
     subObjectivesLayout, parentId, parentPath, collections = [], propertyValues = []
   } = source;
-  const table = datafn.objective;
-  const context = ResourceActionType.DUPLICATE;
   if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
-  await writeResourceCopy([id], collections, propertyValues.map(({ id }) => id), async () => {
-    assertDatafnMutationSucceeded(await table.mutate({
-      operation: "insert",
-      id,
-      record: pruneUndefined({
-        id, label: `${label} (copy)`,
-        description: Array.isArray(description?.blocks)
-          ? { ...description, blocks: description.blocks.map(copyBlockText) }
-          : description,
-        type, status, startDate, endDate,
-        spanScale, color, subObjectivesLayout, parentId, parentPath
-      }),
-      context
-    }));
-    if (!collections.length && !propertyValues.length) return;
-    if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
-    assertDatafnMutationSucceeded(await table.mutate({
-      operation: "relate",
-      id,
-      relations: {
-        ...(collections.length && {
-          collections: collections.map(($ref) => ({ $ref, fromResource: Resource.objective }))
-        }),
-        ...(propertyValues.length && {
-          propertyValues: propertyValues.map(({ id: $ref, collectionId, value }) => ({
-            $ref, fromResource: Resource.objective, collectionId, value
-          }))
-        })
-      },
-      context
-    }));
-  });
+  await writeResourceCopy([{
+    ...pruneUndefined({
+      label: `${label} (copy)`,
+      description: Array.isArray(description?.blocks)
+        ? { ...description, blocks: description.blocks.map(copyBlockText) }
+        : description,
+      type, status, startDate, endDate,
+      spanScale, color, subObjectivesLayout, parentId, parentPath
+    }),
+    id
+  }], collections, propertyValues);
 }
 
 export function resolveObjectiveContextMenu(

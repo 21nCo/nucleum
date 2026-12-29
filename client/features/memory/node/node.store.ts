@@ -63,10 +63,7 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
-import {
-  insertCapturedNodes,
-  persistCapturedNodeRelations
-} from "@nucleum/features/memory/capture/capture-persistence";
+import { insertCapturedNodes } from "@nucleum/features/memory/capture/capture-persistence";
 import {
   canCreateFirstBlock,
   hasEveryStoredBlock,
@@ -225,19 +222,21 @@ async function expandNodeMdChildOrder(
       return childId;
     });
   if (childIds.length === 0) return [];
-  const childRecords = await queryNodes({
-    select: ["*", "parent.*", "file.*"],
-    filters: {
-      id: {
-        $in: childIds.map((childId) => childId.toString())
+  const childRecords: INode[] = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < childIds.length; offset += pageSize) {
+    const ids = childIds.slice(offset, offset + pageSize);
+    childRecords.push(...await queryNodes({
+      select: ["*", "parent.*", "file.*"],
+      filters: { id: { $in: ids } },
+      limit: ids.length,
+      metadata: {
+        includeTrashed: true,
+        includeArchived: true,
+        includeAncestorInactive: true
       }
-    },
-    metadata: {
-      includeTrashed: true,
-      includeArchived: true,
-      includeAncestorInactive: true
-    }
-  });
+    }));
+  }
   const childById = new Map(
     childRecords.map((child) => [child.id.toString(), child])
   );
@@ -349,11 +348,17 @@ async function duplicateNote(sourceId: IRecordId) {
     });
 
   const copySearchText = (blocks: PlannedNoteBlock[]) =>
-    generateMarkdownText(blocks.map(({ block }) => ({ ...block })) as Parameters<typeof generateMarkdownText>[0]);
+    generateMarkdownText(blocks.map(({ block }) => ({
+      ...block,
+      body: block.contentType === NodeType.SIMPLE_TEXT && typeof block.body !== "string"
+        ? ""
+        : block.body ?? { text: "" }
+    })) as Parameters<typeof generateMarkdownText>[0]);
   const collections = source.collections ?? [];
   const propertyValues = source.propertyValues ?? [];
   const note = {
     id,
+    metaType: "",
     label: `${copyWithoutMentions(source.label) ?? ""} (copy)`,
     contentType: source.contentType,
     body: copyBlockText(source).body,
@@ -362,12 +367,11 @@ async function duplicateNote(sourceId: IRecordId) {
     avatar: source.avatar,
     notes: copyWithoutMentions(source.notes),
     config: source.config,
-    mdChildOrder: remapOrder(originalOrder),
-    collections,
-    propertyValues
+    mdChildOrder: remapOrder(originalOrder)
   };
   const blocks = planned.map(({ block, id: blockId, parents, children }) => ({
     id: blockId,
+    metaType: "",
     body: block.body,
     label: block.label,
     contentType: block.contentType,
@@ -384,16 +388,14 @@ async function duplicateNote(sourceId: IRecordId) {
     sortOrder: block.sortOrder,
     creationContext: id,
     mdParent: parents,
+    ...resolveMarkdownParentFields(parents),
     mdChildOrder: remapOrder(block.mdChildOrder)
   }));
   const context = ResourceActionType.DUPLICATE;
   if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
-  await writeResourceCopy([id, ...blocks.map((block) => block.id)], collections, propertyValues.map(({ id }) => id), async () => {
-    await insertCapturedNodes([note, ...blocks], { context, deferRelations: true });
-    if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
-    const result = await persistCapturedNodeRelations([note], context);
-    if (collections.length || propertyValues.length) assertDatafnMutationSucceeded(result);
-  });
+  await writeResourceCopy([note, ...blocks], collections, propertyValues, (batch) =>
+    insertCapturedNodes(batch, { context, deferRelations: true })
+  );
 }
 
 async function fetchNode(id: IRecordId) {
