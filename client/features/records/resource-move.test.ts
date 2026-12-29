@@ -13,6 +13,7 @@ import {
   destroyNucleumDatafn,
   initializeNucleumDatafn
 } from "@nucleum/datafn/datafn.store";
+import { createDatafnE2eeSetup } from "@nucleum/datafn/datafnE2ee.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { collectionItemsStore } from "@nucleum/features/collections/collection.store";
@@ -431,6 +432,19 @@ describe("moving in a synced account", () => {
         { mutation: { id: noteId, operation: "unrelate", relations: { collections: [from] } } }
       ]
     }]);
+    expect(await readCollections()).toEqual([kept, target]);
+  });
+
+  it("moves a note when the synced collection kind is encrypted", async () => {
+    await createDatafnE2eeSetup(
+      ["Test", "move", "passphrase", "1!"].join("-"),
+      `user:${cloud.userId}`
+    );
+    await connect(true);
+    await seedMoveRecords();
+
+    await moveOutOfCollection(request, target);
+
     expect(await readCollections()).toEqual([kept, target]);
   });
 

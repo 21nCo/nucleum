@@ -167,7 +167,7 @@ async function moveSyncedItem(
       version: 1,
       operation: "relate",
       id,
-      if: { resource: source.resource, trashedAt: { $is_null: true }, isArchived: { $ne: true } },
+      if: { trashedAt: { $is_null: true }, isArchived: { $ne: true } },
       relations: { items: [{ $ref: source.id, fromResource: source.resource }] },
       context: id
     }

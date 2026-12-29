@@ -52,10 +52,11 @@ test.describe("move an item out of a collection @context-menu", () => {
     }, testInfo) => {
       test.setTimeout(150_000);
       const product = requireE2EProduct(testInfo.project.name);
-      test.skip(
-        !resolveSurfaceContract(product, surface),
-        `This product has no ${resource} library`
-      );
+      const sectionPath = resolveSurfaceContract(product, surface)?.librarySectionPath;
+      if (!sectionPath) {
+        test.skip(true, `This product has no ${resource} library`);
+        return;
+      }
       await ensureInAppOnHome(page);
 
       const [first, second] = await seed.collections.collections(2, {
@@ -76,6 +77,12 @@ test.describe("move an item out of a collection @context-menu", () => {
       const thumbnail = getResourceThumbnail(page, item.id);
 
       await test.step("is not offered in the library", async () => {
+        await page.goto(`${sectionPath}/all`, {
+          waitUntil: "domcontentloaded"
+        });
+        await expect(page.getByTestId("base-page-layer")).toHaveAttribute(
+          "data-layout-ready", "true", { timeout: 30_000 }
+        );
         await openResourceBrowser(page, product, resource);
         await openItemMenu(page, item.id);
         await expect(getMenuItem(page, "moveTo")).toHaveCount(0);
