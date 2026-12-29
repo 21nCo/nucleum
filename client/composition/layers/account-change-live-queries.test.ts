@@ -745,6 +745,31 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.get().currentFocusItem).toBeUndefined();
   });
 
+  it("shows one error and keeps the preset dialog open while Focus reads", async () => {
+    const read = hold();
+    const saved = vi.fn();
+    cleanups.push(cleanup, toasts.reset);
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      query: ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) return read.promise;
+      },
+      mutation: saved
+    });
+    const { fireEvent, act } = await import("@testing-library/svelte");
+    const { default: PresetSaveConfirmationModal } = await import("@nucleum/features/focus/advanced/presets/PresetSaveConfirmationModal.svelte");
+    const savePreset = vi.spyOn(activeSession, "saveCurrentCompositionAsPreset");
+    const hide = vi.spyOn(modalEvent, "hide");
+    const dialog = render(PresetSaveConfirmationModal);
+    await fireEvent.click(dialog.getByRole("button", { name: /^Save\b/ }));
+    await act(async () => { await savePreset.mock.results[0].value; });
+    expect(get(toasts).map(({ id }) => id)).toEqual(["focus-save-refused"]);
+    expect(dialog.queryByText("[object Object]")).toBeNull();
+    expect(hide).not.toHaveBeenCalledWith(PointronAction.SAVE_PRESET_MODAL);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it("discards recents when the account changes during their read", async () => {
     const read = hold();
     const requested = vi.fn();

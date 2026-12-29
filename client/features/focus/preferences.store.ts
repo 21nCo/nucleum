@@ -97,11 +97,16 @@ export function canSaveFocus(isQuiet = false) {
   return false;
 }
 
+/** Identifies a local save refusal while the account's Focus reads are pending. */
+export const focusReadPendingError = Object.freeze({
+  code: "ACCOUNT_MISMATCH",
+  message: "Focus is not read yet"
+});
+
 /** Sends a Focus save, or answers like a refused one until the account's first reads. */
 export function saveFocus<T>(send: () => Promise<T>, isQuiet = false) {
   if (canSaveFocus(isQuiet)) return send();
-  const error = { code: "ACCOUNT_MISMATCH", message: "Focus is not read yet" };
-  return Promise.resolve({ ok: false, error } as T);
+  return Promise.resolve({ ok: false, error: focusReadPendingError } as T);
 }
 
 function generateSeedPresets(): SessionComposition[] {
