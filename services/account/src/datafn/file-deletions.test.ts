@@ -78,8 +78,8 @@ function failingWhenFlagged(
  * as on Node. While FileFn is held, the `defer` hook drops its work, as when
  * a Worker's `waitUntil` budget runs out.
  */
-function createFixture(options: { inline?: boolean } = {}): Fixture {
-  const fileDatabase = memoryAdapter({ debug: false });
+function createFixture(options: { inline?: boolean; fileDatabase?: Adapter } = {}): Fixture {
+  const fileDatabase = options.fileDatabase ?? memoryAdapter({ debug: false });
   const deletedKeys: string[] = [];
   const failFileFn = { next: false };
   const holdFileFn: FileFnHold = { held: false, waiting: [] };
@@ -920,7 +920,7 @@ async function seedInterruptedUpload(
         : null
     }
   });
-  return { read: () => files.findOne(query), versionId, storageKey };
+  return { read: () => files.findOne(query), uploadSessionId, versionId, storageKey };
 }
 
 async function uploadRows(fixture: Fixture, ownerId: string): Promise<number> {
@@ -1110,7 +1110,7 @@ describe('deleted account purge', () => {
       await expect(fileFn.services.files.canWriteFile(other.fileId, uploader)).resolves.toBe(true);
       if (grantMs > 1000) {
         const lookup = vi.spyOn(fixture.harness.database, 'findOne').mockRejectedValueOnce(new Error('account database unavailable'));
-        await expect.soft(fileFn.services.files.canWriteFile(other.fileId, uploader)).resolves.toBe(false);
+        await expect.soft(fileFn.services.files.canWriteFile(other.fileId, uploader)).rejects.toThrow('account database unavailable');
         lookup.mockRestore();
       }
       const session = await seedInterruptedUpload(
@@ -1155,6 +1155,86 @@ describe('deleted account purge', () => {
       }
     }
   );
+
+  it('retries a granted replacement after a temporary account lookup failure', async () => {
+    const fixture = createFixture();
+    const uploader = await createFileRecord(fixture, await signUp(fixture.harness));
+    const other = await createFileRecord(fixture, await signUp(fixture.harness));
+    const fileFn = await fixture.harness.services.getFileFn();
+    if (!fileFn) throw new Error('Missing test FileFn');
+    const owner = { principalId: other.ownerId };
+    const grantee = { principalId: uploader.ownerId };
+    const before = await fileFn.services.files.getFile(other.fileId, owner);
+    await fileFn.services.grants.createGrant({
+      fileId: other.fileId, userId: uploader.ownerId, canRead: true, canWrite: true
+    }, owner);
+    const session = await seedInterruptedUpload(fixture, other.fileId, uploader.ownerId, 'publishing');
+    const complete = () => fileFn.services.uploads.completeSession(session.uploadSessionId, grantee);
+    const lookup = vi.spyOn(fixture.harness.database, 'findOne')
+      .mockRejectedValueOnce(new Error('account database unavailable'));
+
+    try {
+      await expect(complete()).rejects.toThrow('account database unavailable');
+    } finally {
+      lookup.mockRestore();
+    }
+    expect(await session.read()).toMatchObject({ status: 'publishing' });
+    expect(await fileFn.services.files.getFile(other.fileId, owner)).toEqual(before);
+
+    await complete();
+    expect(await session.read()).toMatchObject({ status: 'completed' });
+    expect(await fileFn.services.files.getFile(other.fileId, owner)).toMatchObject({
+      ownerId: other.ownerId, currentVersionId: session.versionId
+    });
+    expect(fixture.deletedKeys).not.toContain(session.storageKey);
+  });
+
+  it('anonymizes a completed publication while the surviving owner deletes the file', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fileDatabase = memoryAdapter({ debug: false });
+    const update = fileDatabase.update.bind(fileDatabase);
+    const updateSpy = vi.spyOn(fileDatabase, 'update');
+    const fixture = createFixture({ fileDatabase });
+    const deleted = await createAccountWithData(fixture);
+    const other = await createFileRecord(fixture, await signUp(fixture.harness));
+    const { services } = fixture.harness;
+    const fileFn = await services.getFileFn();
+    if (!fileFn) throw new Error('Missing test FileFn');
+    const owner = { principalId: other.ownerId };
+    const before = await fileFn.services.files.getFile(other.fileId, owner);
+    const session = await seedInterruptedUpload(
+      fixture, other.fileId, deleted.principalId, 'publishing', before.currentVersionId
+    );
+    await fileFn.services.uploads.completeSession(session.uploadSessionId, { principalId: deleted.principalId });
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    passSettleDelay();
+
+    let purgedDuringDelete = false;
+    updateSpy.mockImplementation(async (params) => {
+      if (params.model === 'uploadSessions' && params.data.completionPublication && !purgedDuringDelete) {
+        purgedDuringDelete = true;
+        await services.runAccountPurges();
+      }
+      return update(params);
+    });
+    try {
+      await fileFn.services.files.deleteFile(other.fileId, owner);
+    } finally {
+      updateSpy.mockRestore();
+    }
+
+    expect(purgedDuringDelete).toBe(true);
+    expect(await pendingPurges(fixture)).toEqual([]);
+    expect(await fileExists(fixture, other.fileId)).toBe(false);
+    expect(await session.read()).toMatchObject({
+      status: 'completed',
+      completionClaim: 'file-deleted',
+      completionPublication: { versionId: session.versionId, fileDeleted: true, fileDeletedAt: expect.any(String) },
+      fileName: '',
+      metadata: null,
+      ownerId: ''
+    });
+  });
 
   it('warns once with an opaque purge id when a publication remains pending a day after expiry', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
