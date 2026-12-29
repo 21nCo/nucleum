@@ -231,7 +231,7 @@ export function createCopyEditDraft<T>(
   let release: (() => void) | undefined;
   const delayed = debouncer(() => {
     void flush().catch((error) => logger.error({ at: "createCopyEditDraft", error }));
-  }, delay);
+  }, delay ?? 0);
 
   async function flush() {
     if (!draft) return saving;

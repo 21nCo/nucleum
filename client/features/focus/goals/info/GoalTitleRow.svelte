@@ -100,7 +100,7 @@
   }
 
   async function handleLabelSave(e: CustomEvent<{ value?: string }>) {
-    const nextLabel = e.detail?.value ?? labelEditVal;
+    const nextLabel = e.detail?.value ?? labelEditVal ?? "";
     titleDraft.schedule(nextLabel);
     try {
       await titleDraft.flush();

@@ -281,8 +281,8 @@ describe("Duplicate resource", () => {
       ]));
       await noteAction()?.callback?.();
       const { data: [copy] } = await datafn.node.query({ filters: { label: "Draft (copy)" } });
-      const heading = await datafn.node.select(copy.mdChildOrder[0]);
-      const block = await datafn.node.select(heading!.mdChildOrder[0]);
+      const heading = await datafn.node.select(copy.mdChildOrder![0]);
+      const block = await datafn.node.select(heading!.mdChildOrder![0]);
       expect(block?.body).toBe("First<div><b>Second</b> Plan</div>");
       expect((await datafn.node.select(blockId, { metadata: noteMetadata }))?.body).toBe(body);
     });
