@@ -121,8 +121,8 @@ const MOVE_REFRESH_WAIT_MS = 2000;
 
 /**
  * Coalesces retries of committed moves while the runtime owns the open lists.
- * Resolves once a pull sent after this call has reached the lists, or when the
- * wait runs out, in which case the retries continue on their own.
+ * Resolves once a pull sent after this call has reached the lists. When the wait
+ * runs out first, it ends after the first attempt and the retries go on alone.
  */
 async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]) {
   const active = pendingRefreshes.get(runtime);
@@ -130,7 +130,10 @@ async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]
   ids.forEach((id) => pending.add(id));
   const refreshed = new Promise<void>((resolve) => {
     waiting.add(resolve);
-    setTimeout(resolve, MOVE_REFRESH_WAIT_MS);
+    setTimeout(() => {
+      waiting.delete(resolve);
+      resolve();
+    }, MOVE_REFRESH_WAIT_MS);
   });
   if (active) return refreshed;
   pendingRefreshes.set(runtime, { pending, waiting });
