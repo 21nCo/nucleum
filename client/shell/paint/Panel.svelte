@@ -133,7 +133,7 @@
             "w-[24rem] min-w-[24rem] 2k:w-md 2k:min-w-md":
               panelSize === Size.md,
             "w-md min-w-md": panelSize === Size.lg,
-            "w-1/2 min-w-1/2": panelSize === Size.xl
+            "w-1/2": panelSize === Size.xl
           }
       )}
       in:fly={{ x: -10 }}
