@@ -124,6 +124,10 @@ export function installApplicationHosts() {
         requireCommandHost().runAction(Action.BULK_LINK, {
           componentParams: options
         }),
+      requestMove: (request) =>
+        requireCommandHost().runAction(Action.MOVE_ITEM, {
+          componentParams: request
+        }),
       afterNodeMutation: async (action, ids) => {
         const lifecycle =
           await import("@nucleum/features/memory/node/node.store");
