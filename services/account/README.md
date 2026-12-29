@@ -164,9 +164,10 @@ rest of the service is unaffected. Every `/files` response carries
 `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox;
 default-src 'none'`, and file bytes from the proxy download routes are sent with
 `Content-Disposition: attachment`, so uploaded content never runs on the
-account origin. Every environment lists the three R2
-secrets in `omitSecretsStoreBindings` until its buckets and Secrets Store
-entries are provisioned; remove them there, then run `secrets:sync:<env>`.
+account origin. Dev Workers bind the shared R2 account ID and the two access
+key settings for their own region. Local, pre and live list all three settings
+in `omitSecretsStoreBindings`. See [Secrets Store](#secrets-store) for the
+regional names and how they are provisioned.
 
 ### File processing
 
@@ -608,8 +609,20 @@ Secret names are generated from `services/account/config/environments.json`:
 - `NUCLEUS_ACCOUNT_{ENV}_BILLFN_INTERNAL_TOKEN`
 - `NUCLEUS_ACCOUNT_{ENV}_BILLFN_OPS_TOKEN`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCOUNT_ID`
-- `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCESS_KEY_ID`
-- `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_SECRET_ACCESS_KEY`
+- `NUCLEUS_ACCOUNT_{ENV}_{REGION}_FILEFN_R2_ACCESS_KEY_ID`
+- `NUCLEUS_ACCOUNT_{ENV}_{REGION}_FILEFN_R2_SECRET_ACCESS_KEY`
+
+All three dev Workers share `NUCLEUS_ACCOUNT_DEV_FILEFN_R2_ACCOUNT_ID`.
+Each dev Worker binds the two names below for its own region.
+
+| Region | Access key ID name | Secret access key name |
+| --- | --- | --- |
+| insouth | `NUCLEUS_ACCOUNT_DEV_INSOUTH_FILEFN_R2_ACCESS_KEY_ID` | `NUCLEUS_ACCOUNT_DEV_INSOUTH_FILEFN_R2_SECRET_ACCESS_KEY` |
+| useast | `NUCLEUS_ACCOUNT_DEV_USEAST_FILEFN_R2_ACCESS_KEY_ID` | `NUCLEUS_ACCOUNT_DEV_USEAST_FILEFN_R2_SECRET_ACCESS_KEY` |
+| euwest | `NUCLEUS_ACCOUNT_DEV_EUWEST_FILEFN_R2_ACCESS_KEY_ID` | `NUCLEUS_ACCOUNT_DEV_EUWEST_FILEFN_R2_SECRET_ACCESS_KEY` |
+
+Provision the regional keys by hand in the Secrets Store. `secrets:sync`
+skips templates containing `{REGION}`, including when run with `--replace`.
 
 An environment can list binding names in `omitSecretsStoreBindings` to leave
 optional secrets out of its Worker config and `secrets:sync`. Local and dev
@@ -686,9 +699,11 @@ Use `-- --replace` to update existing Secrets Store values:
 npm --workspace @21n/account-service run secrets:sync:dev -- --replace
 ```
 
-The sync script reads `services/account/.env.local` first, then
-`services/account/.env.<env>`, with the environment-specific file taking
-precedence (shell environment variables win over both).
+For values copied into the store, including the shared dev
+`FILEFN_R2_ACCOUNT_ID`, the sync script reads `services/account/.env.local`
+first and then `services/account/.env.<env>`. The environment-specific file
+takes precedence. Shell variables can override the Cloudflare credentials
+and the Secrets Store ID used to connect.
 
 Local and dev (21n-dev account) read only `CLOUDFLARE_DEV_ACCOUNT_ID` and
 `CLOUDFLARE_DEV_API_TOKEN` (set per environment by `cloudflareCredentialsEnv`)
