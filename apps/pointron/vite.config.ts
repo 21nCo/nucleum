@@ -1,11 +1,7 @@
-import tailwindcss from "@tailwindcss/vite";
-import { sveltekit } from "@sveltejs/kit/vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import fetchJsonPlugin from "../fetch-json-data.js";
-import { productViteOptimization } from "../product-vite-optimization.mjs";
-import { staticPlugin } from "@nucleum/static/vite-plugin.js";
+import { productVitePlugins } from "../product-vite-plugins.mjs";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
@@ -21,6 +17,14 @@ const processShimPath = path.resolve(
 process.env.VITE_PRODUCT ||= "pointron";
 
 export default defineConfig({
+  plugins: productVitePlugins(
+    nodePolyfills({
+      include: ["process"],
+      globals: {
+        process: true
+      }
+    })
+  ),
   define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   server: {
     allowedHosts: [
@@ -79,17 +83,21 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 1000
   },
-  ...productViteOptimization,
-  plugins: [
-    tailwindcss(),
-    nodePolyfills({
-      include: ["process"],
-      globals: {
-        process: true
-      }
-    }),
-    sveltekit(),
-    fetchJsonPlugin("product.json"),
-    staticPlugin()
-  ]
+  optimizeDeps: {
+    exclude: ["@surrealdb/wasm", "surrealql.wasm"],
+    include: [
+      "@antv/g6",
+      "@carbon/charts-svelte",
+      "highlight.js/lib/core",
+      "maplibre-gl"
+    ],
+    esbuildOptions: {
+      target: "esnext"
+    }
+  },
+  esbuild: {
+    supported: {
+      "top-level-await": true
+    }
+  },
 });

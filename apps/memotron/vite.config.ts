@@ -1,9 +1,5 @@
-import tailwindcss from "@tailwindcss/vite";
-import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
-import fetchJsonPlugin from "../fetch-json-data.js";
-import { productViteOptimization } from "../product-vite-optimization.mjs";
-import { staticPlugin } from "@nucleum/static/vite-plugin.js";
+import { productVitePlugins } from "../product-vite-plugins.mjs";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
@@ -13,6 +9,7 @@ const aliasConfig = buildViteAliases(loadAliasMap());
 process.env.VITE_PRODUCT ||= "memotron";
 
 export default defineConfig({
+  plugins: productVitePlugins(),
   define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   resolve: {
     alias: aliasConfig
@@ -68,6 +65,21 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 1000
   },
-  ...productViteOptimization,
-  plugins: [tailwindcss(), sveltekit(), fetchJsonPlugin("product.json"), staticPlugin()]
+  optimizeDeps: {
+    exclude: ["@surrealdb/wasm", "surrealql.wasm"],
+    include: [
+      "@antv/g6",
+      "@carbon/charts-svelte",
+      "highlight.js/lib/core",
+      "maplibre-gl"
+    ],
+    esbuildOptions: {
+      target: "esnext"
+    }
+  },
+  esbuild: {
+    supported: {
+      "top-level-await": true
+    }
+  },
 });
