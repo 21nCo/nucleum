@@ -1207,13 +1207,14 @@ describe('deleted account purge', () => {
     );
     await fileFn.services.uploads.completeSession(session.uploadSessionId, { principalId: deleted.principalId });
     expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await services.runAccountPurges()).waiting).toBe(1);
     passSettleDelay();
 
     let purgedDuringDelete = false;
     updateSpy.mockImplementation(async (params) => {
       if (params.model === 'uploadSessions' && params.data.completionPublication && !purgedDuringDelete) {
         purgedDuringDelete = true;
-        await services.runAccountPurges();
+        expect((await services.runAccountPurges()).purged).toBe(1);
       }
       return update(params);
     });
