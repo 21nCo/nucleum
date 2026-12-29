@@ -100,7 +100,7 @@
           "from-bgs1 via-bgs1": parentBgIndex === 1,
           "from-bgs2 via-bgs2": parentBgIndex === 2,
           "from-bgs3 via-bgs3": parentBgIndex === 3,
-          "absolute top-0 right-0 bg-linear-to-l  to-transparent pr-2 pl-3":
+          "absolute top-0 right-0 bg-linear-to-l/srgb  to-transparent pr-2 pl-3":
             removeStyle === "overlay",
           "active:bg-bgs2 notouch:hover:bg-bgs2":
             removeStyle === "inline" || removeStyle === "always-show"

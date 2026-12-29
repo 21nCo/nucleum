@@ -1121,7 +1121,7 @@
     {/key}
     {#if progressState}
       <div
-        class="absolute inset-0 bg-linear-to-r from-transparent via-bgs2 to-transparent rounded-md flex gap-2 items-center justify-center"
+        class="absolute inset-0 bg-linear-to-r/srgb from-transparent via-bgs2 to-transparent rounded-md flex gap-2 items-center justify-center"
       >
         <Icon icon="svg-spinners:3-dots-fade" />
         <span class="text-fgs3 text-b2">{progressState}</span>

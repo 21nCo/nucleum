@@ -64,7 +64,7 @@
       <div
         class={cn(
           className,
-          "flex items-center justify-center bg-linear-to-br from-bgs2 to-bgs3"
+          "flex items-center justify-center bg-linear-to-br/srgb from-bgs2 to-bgs3"
         )}
       >
         <span class="text-h1 font-medium text-fgs3 lowercase">
@@ -127,7 +127,7 @@
   {:else}
   {@render visual("absolute inset-0 w-full h-full")}
   <div
-    class="absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-t from-fgs1 to-transparent opacity-90"
+    class="absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-t/srgb from-fgs1 to-transparent opacity-90"
   ></div>
   <div
     class={cn("absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 pl-8 pt-24", {

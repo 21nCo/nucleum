@@ -162,7 +162,7 @@
           "pointer-events-none absolute inset-y-px right-px flex items-center rounded-md",
           {
             "pr-2 2k:pr-3": isSettingsContext,
-            "bg-linear-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
+            "bg-linear-to-l/srgb from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
               !isSettingsContext
           }
         )}

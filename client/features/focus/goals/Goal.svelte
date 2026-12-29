@@ -225,7 +225,7 @@
     <ResourcePageSkeleton shape="columns" />
   {:then}
     <CustomColorPropagator
-      class={cn("h-full w-full bg-linear-to-br from-bgs1 via-bgs1", {
+      class={cn("h-full w-full bg-linear-to-br/srgb from-bgs1 via-bgs1", {
         "to-ccs5/50": $appearance?.colorScheme?.isDark,
         "to-ccs5": !$appearance?.colorScheme?.isDark
       })}

@@ -780,7 +780,7 @@
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
-            ? 'bg-linear-to-r from-transparent ' +
+            ? 'bg-linear-to-r/srgb from-transparent ' +
               (parentBackgroundIndex === 1
                 ? 'via-bgs1/50 to-bgs1'
                 : 'via-bgs2/50 to-bgs2')
@@ -800,7 +800,7 @@
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
-            ? 'bg-linear-to-l from-transparent ' +
+            ? 'bg-linear-to-l/srgb from-transparent ' +
               (parentBackgroundIndex === 1
                 ? 'via-bgs1/50 to-bgs1'
                 : 'via-bgs2/50 to-bgs2')
@@ -812,13 +812,13 @@
       <!-- Below are the two overlays which are causing that blurry effect on the extremes of the timer-->
       <div
         class="absolute w-[10%] h-full left-0 top-0 {skin === AppSkin.Clean
-          ? 'bg-linear-to-l from-transparent ' +
+          ? 'bg-linear-to-l/srgb from-transparent ' +
             (parentBackgroundIndex === 1 ? 'to-bgs1' : 'to-bgs2')
           : ''}"
       ></div>
       <div
         class="absolute w-[10%] h-full right-0 top-0 {skin === AppSkin.Clean
-          ? 'bg-linear-to-r from-transparent ' +
+          ? 'bg-linear-to-r/srgb from-transparent ' +
             (parentBackgroundIndex === 1 ? 'to-bgs1' : 'to-bgs2')
           : ''}"
       ></div>

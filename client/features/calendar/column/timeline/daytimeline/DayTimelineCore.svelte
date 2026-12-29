@@ -364,7 +364,7 @@
           ></div>
         </div>
         <div
-          class="absolute text-aps1 text-b4 w-14 flex justify-end bg-linear-to-t from-bgs1 via-bgs1 to-transparent rounded-md px-2 pt-2 left-2 whitespace-nowrap tabular-nums"
+          class="absolute text-aps1 text-b4 w-14 flex justify-end bg-linear-to-t/srgb from-bgs1 via-bgs1 to-transparent rounded-md px-2 pt-2 left-2 whitespace-nowrap tabular-nums"
           style="top: {nowPosition - 26}px;"
         >
           {formatTime($userPreferences, now)}

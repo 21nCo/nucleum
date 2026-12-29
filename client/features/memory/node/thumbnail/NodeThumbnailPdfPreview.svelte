@@ -21,7 +21,7 @@
     allowfullscreen
   ></iframe>
   <div
-    class="absolute inset-0 w-full h-full bg-linear-to-b from-transparent via-bgs1/5 to-bgs1"
+    class="absolute inset-0 w-full h-full bg-linear-to-b/srgb from-transparent via-bgs1/5 to-bgs1"
   ></div>
 </UnstyledButton>
 

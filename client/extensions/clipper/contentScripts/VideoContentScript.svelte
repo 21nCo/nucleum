@@ -222,12 +222,12 @@
       <!-- TODO - not changing when the width is dynamically updated, when the edge item is hovered - bg color issue -->
       <!-- <div
         class={cn(
-          "absolute right-0 h-full rounded-r-md bg-linear-to-l  to-transparent from-bgs1 via-bgs1 pl-10"
+          "absolute right-0 h-full rounded-r-md bg-linear-to-l/srgb  to-transparent from-bgs1 via-bgs1 pl-10"
         )}
       ></div>
       <div
         class={cn(
-          "absolute left-0 h-full rounded-l-md bg-linear-to-r  to-transparent from-bgs1 via-bgs1 pr-10"
+          "absolute left-0 h-full rounded-l-md bg-linear-to-r/srgb  to-transparent from-bgs1 via-bgs1 pr-10"
         )}
       ></div> -->
     </div>

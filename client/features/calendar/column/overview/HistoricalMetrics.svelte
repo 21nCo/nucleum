@@ -53,5 +53,5 @@
     </div>
   </div>
 
-  <div class="w-full h-1 bg-linear-to-r from-aps1 to-aps2"></div>
+  <div class="w-full h-1 bg-linear-to-r/srgb from-aps1 to-aps2"></div>
 </UnstyledButton>
