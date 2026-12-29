@@ -774,7 +774,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
     this.isInitialized = true;
     logger.log({ context: "session store loader", savedSessionStore });
-    savedSessionStore = normalizeSavedSessionStore(savedSessionStore);
+    savedSessionStore = normalizeSavedSessionStore({
+      currentFocusItem: undefined,
+      ...savedSessionStore
+    });
     if (
       savedSessionStore.currentSessionId &&
       savedSessionStore.isSessionRunning
@@ -785,7 +788,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify(
         {
           ...savedSessionStore,
-          currentFocusItem: savedSessionStore.currentFocusItem,
           timeElapsed: currentValue.timeElapsed,
           totalElapsed: currentValue.totalElapsed
         },
