@@ -34,6 +34,8 @@ export type AccountFileAuth = AccountFullAccessAuth;
 export interface CreateAccountFileFnInput {
   /** AuthFn server whose sessions identify the FileFn principal. */
   auth: AccountFileAuth;
+  /** Checks that a grantee still holds a regional account before authorizing a new write. */
+  accountExists?: (principalId: string) => Promise<boolean>;
   /** Regional Postgres adapter holding the FileFn tables. */
   database: Adapter;
   /** The region's R2 storage adapter. */
@@ -54,18 +56,31 @@ export interface CreateAccountFileFnInput {
  * as sandboxed attachments, so its policies explicitly allow SVG uploads.
  */
 export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
+  const authorizer = createDefaultAuthorizer({
+    db: wrapWithSchema(input.database, getSchema({ namespace: FILEFN_NAMESPACE })),
+    namespace: FILEFN_NAMESPACE,
+    adminRoles: []
+  });
   return createFileFn({
     database: input.database,
     storage: input.storage,
     stores: input.stores,
     namespace: FILEFN_NAMESPACE,
-    authorizer: createDefaultAuthorizer({
-      db: wrapWithSchema(input.database, getSchema({ namespace: FILEFN_NAMESPACE })),
-      namespace: FILEFN_NAMESPACE,
-      adminRoles: []
-    }),
+    authorizer: {
+      ...authorizer,
+      async canWrite(file, ctx) {
+        if (!(await authorizer.canWrite(file, ctx))) return false;
+        if (file.ownerId === ctx.principalId) return true;
+        try {
+          return Boolean(ctx.principalId && await input.accountExists?.(ctx.principalId));
+        } catch {
+          return false;
+        }
+      }
+    },
     policies: createNucleusPolicies().map((policy) => ({
       ...policy,
+      storagePath: ({ fileId, versionId }) => `${fileId}/${versionId}`,
       contentTypes: policy.contentTypes?.concat(SVG_MEDIA_TYPE)
     })),
     auth: {
@@ -114,12 +129,16 @@ export interface AccountOwnedFiles {
   /** Ids of up to `limit` FileFn files `ownerId` owns, read by the owner index. */
   listFileIds(ownerId: string, limit: number): Promise<string[]>;
   /**
-   * Deletes up to `limit` completed upload sessions `ownerId` started, with
-   * their parts, and returns how many it deleted. Their objects belong to file
-   * versions, which file deletion removes; open sessions keep their objects
-   * and are left to FileFn's expiry sweep.
+   * Clears up to `limit` settled uploads `ownerId` started, keeping anonymized
+   * fences for FileFn's late completion sweep. Returns how many it handled.
    */
-  deleteCompletedUploads(ownerId: string, limit: number): Promise<number>;
+  purgeSettledUploads(ownerId: string, limit: number): Promise<number>;
+}
+
+interface SettledUpload {
+  uploadSessionId: string;
+  completionClaim?: string | null;
+  completionPublication?: { fileDeleted?: boolean; fileDeletedAt?: string } | null;
 }
 
 /**
@@ -153,23 +172,49 @@ export function createAccountOwnedFiles(database: Adapter): AccountOwnedFiles {
       });
       return rows.map((row) => row.fileId);
     },
-    async deleteCompletedUploads(ownerId, limit) {
-      const sessions = await files.findMany<{ uploadSessionId: string }>({
+    async purgeSettledUploads(ownerId, limit) {
+      const query = {
         model: "uploadSessions",
-        where: [
-          { field: "ownerId", operator: "eq", value: ownerId },
-          { field: "status", operator: "eq", value: "completed" }
-        ],
-        select: ["uploadSessionId"],
-        namespace: FILEFN_NAMESPACE,
+        select: ["uploadSessionId", "completionClaim", "completionPublication"],
+        namespace: FILEFN_NAMESPACE
+      };
+      const byOwner = { field: "ownerId", operator: "eq" as const, value: ownerId };
+      const completed = await files.findMany<SettledUpload>({
+        ...query,
+        where: [byOwner, { field: "status", operator: "eq", value: "completed" }],
         limit
       });
-      for (const { uploadSessionId } of sessions) {
+      const refused = completed.length < limit ? await files.findMany<SettledUpload>({
+        ...query,
+        where: [
+          byOwner,
+          { field: "status", operator: "eq", value: "refused" },
+          { field: "completionPublication", operator: "ne", value: null }
+        ],
+        limit: limit - completed.length
+      }) : [];
+      const fences = new Set(refused.map(({ uploadSessionId }) => uploadSessionId));
+      for (const { uploadSessionId, completionClaim, completionPublication } of [...completed, ...refused]) {
         const bySession = [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }];
+        if (fences.has(uploadSessionId) || completionPublication?.fileDeleted || completionPublication?.fileDeletedAt) {
+          await files.update({
+            model: "uploadSessions", where: bySession, namespace: FILEFN_NAMESPACE,
+            data: {
+              ownerId: "", fileName: "", metadata: null, tenantId: null,
+              idempotencyKey: null, idempotencyPayloadHash: null,
+              uploadSessionToken: null, uploadSessionTokenHash: null
+            }
+          });
+          continue;
+        }
         await files.deleteMany({ model: "uploadParts", where: bySession, namespace: FILEFN_NAMESPACE });
-        await files.deleteMany({ model: "uploadSessions", where: bySession, namespace: FILEFN_NAMESPACE });
+        const removed = await files.deleteMany({
+          model: "uploadSessions", namespace: FILEFN_NAMESPACE,
+          where: [...bySession, { field: "completionClaim", operator: "eq", value: completionClaim ?? null }]
+        });
+        if (removed === 0) return limit;
       }
-      return sessions.length;
+      return completed.length + refused.length;
     }
   };
 }

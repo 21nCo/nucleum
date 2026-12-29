@@ -159,7 +159,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       }
     }
     for (let batch = 0; batch < MAX_UPLOAD_BATCHES; batch += 1) {
-      if ((await files.owned.deleteCompletedUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
+      if ((await files.owned.purgeSettledUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
         return true;
       }
     }

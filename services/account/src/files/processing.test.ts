@@ -221,12 +221,13 @@ function createFilesHarness(
       return uploadSessionId;
     },
     /** Uploads `bytes` as `OWNER` through the signed-part flow and completes it. */
-    async upload(fileName: string, mimeType: string, bytes: Uint8Array<ArrayBuffer>) {
+    async upload(fileName: string, mimeType: string, bytes: Uint8Array<ArrayBuffer>, fileId?: string) {
       const { uploadSessionId } = await postJson('/files/upload/init', {
         policy: 'nucleus-durable-default',
         fileName,
         size: bytes.byteLength,
-        mimeType
+        mimeType,
+        fileId
       });
       const { url, headers } = await postJson(`/files/upload/${uploadSessionId}/parts/1/sign`, {
         contentLength: bytes.byteLength
@@ -522,6 +523,29 @@ describe.each(CONFIGURED_MODES)('SVG render sources in the configured %s mode', 
     await runQueuedJobs(files, queue);
 
     await expectSvgRendersAsRaster(files, fileId);
+  });
+
+  it('stores an upload and its replacement under opaque version keys', async () => {
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode, queue }));
+    const chosenFileId = 'file_upload_test';
+    const first = await files.upload('logo.svg', 'image/svg+xml', SVG_BYTES, chosenFileId);
+    expect(first.fileId).toBe(chosenFileId);
+    expect.soft([...files.bucket.objects.keys()]).toEqual([`${first.fileId}/${first.versionId}`]);
+    await runQueuedJobs(files, queue);
+    await expectSvgRendersAsRaster(files, first.fileId);
+
+    queue.sent.length = 0;
+    const replacement = await files.upload('logo.svg', 'image/svg+xml', SVG_BYTES, first.fileId);
+    expect(replacement.fileId).toBe(first.fileId);
+    expect(replacement.versionId).not.toBe(first.versionId);
+    const versions = await files.fileFn.services.files.listVersions(first.fileId, { principalId: OWNER });
+    expect.soft(versions.versions.map(({ versionId, storageKey }) => ({ versionId, storageKey }))).toEqual([
+      { versionId: replacement.versionId, storageKey: `${first.fileId}/${replacement.versionId}` },
+      { versionId: first.versionId, storageKey: `${first.fileId}/${first.versionId}` }
+    ]);
+    await runQueuedJobs(files, queue);
+    await expectSvgRendersAsRaster(files, first.fileId);
   });
 
   it('renders an SVG declared with media type parameters from PNG rasters as well', async () => {
