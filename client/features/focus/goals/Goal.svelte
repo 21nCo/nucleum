@@ -21,6 +21,7 @@
   import { untrack } from "svelte";
   import { page } from "$app/stores";
   import { cn } from "@21n/ui/environment/presentation";
+  import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import { type IInlineStatus } from "@nucleum/shared-state/notifications/notification.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -225,12 +226,14 @@
   {:then}
     <CustomColorPropagator
       class="h-full w-full"
-      style="background-image: linear-gradient(
+      style={`background-image: linear-gradient(
         to bottom right,
         rgb(var(--colors-bgs1)),
         rgb(var(--colors-bgs1)),
-        rgb(var(--colors-bgs1) / 0)
-      )"
+        ${$appearance?.colorScheme?.isDark
+          ? "rgb(var(--colors-bgs1) / 0)"
+          : "var(--customcolorshadefive, rgb(var(--colors-aps4)))"}
+      )`}
       color={$objective?.color ??
         ($objective?.parent ? $objective.parent?.[0]?.color : undefined)}
     >

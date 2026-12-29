@@ -26,6 +26,11 @@
 />
 
 <style>
+  input::-webkit-date-and-time-value {
+    min-height: revert;
+    text-align: revert;
+  }
+
   input::-webkit-datetime-edit {
     display: revert;
     padding-block: revert;
