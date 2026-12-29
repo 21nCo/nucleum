@@ -612,9 +612,8 @@ describe("account changes with live DataFn readers", () => {
     await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
     toasts.reset();
     await connect("current", {
-      values: { [Resource.sessionFocusItems]: { items: [{ id: taskId("current") }], removedItems: [] } },
       query: async ({ resource, filters }) => {
-        if (kvId(filters) === `kv:${Resource.sessionFocusItems}`) await read.promise;
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) await read.promise;
         if (resource === "objective") {
           queried();
           return records([{ id: "objective:recent", label: `Recent ${queried.mock.calls.length}` }]);
@@ -622,6 +621,12 @@ describe("account changes with live DataFn readers", () => {
       },
       mutation: saved
     });
+    await datafn.kv.set(Resource.sessionFocusItems, {
+      items: [{ id: taskId("current") }],
+      removedItems: []
+    });
+    await vi.waitFor(() => expect(focusItemsStore.get().items[0]?.id).toBe(taskId("current")));
+    saved.mockClear();
     await focusItemsStore.refreshRecents([{ id: "objective:recent", startUnix: 1000 }]);
     expect(saved).not.toHaveBeenCalled();
     read.release();
