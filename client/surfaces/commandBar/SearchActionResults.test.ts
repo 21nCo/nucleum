@@ -98,7 +98,7 @@ describe("search action results while the text changes", () => {
     await bar.type("work");
     await bar.wait(500);
     expect(searchCallback).toHaveBeenCalledExactlyOnceWith("work", undefined);
-    expect(bar.queryByText(searching)).toBeNull();
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
 
     await bar.press("ArrowDown");
     await bar.press("Enter");
@@ -108,12 +108,12 @@ describe("search action results while the text changes", () => {
   it("selects nothing with Enter until the changed text has been searched", async () => {
     const bar = await openPicker();
     await bar.wait(500);
-    expect(bar.getByText("first")).toBeTruthy();
+    expect(bar.queryAllByText("first")).not.toHaveLength(0);
 
     await bar.type("work");
-    expect(bar.queryByText("first")).toBeNull();
-    expect(bar.getByText(searching)).toBeTruthy();
-    expect(bar.queryByText("Nothing to pick")).toBeNull();
+    expect(bar.queryAllByText("first")).toHaveLength(0);
+    expect(bar.queryAllByText(searching)).not.toHaveLength(0);
+    expect(bar.queryAllByText("Nothing to pick")).toHaveLength(0);
     await bar.wait(499);
     await bar.press("Enter");
     expect(callback).not.toHaveBeenCalled();
@@ -136,13 +136,13 @@ describe("search action results while the text changes", () => {
 
     settle(search("old"));
     await bar.wait(0);
-    expect(bar.getByText(searching)).toBeTruthy();
-    expect(bar.queryByText("old")).toBeNull();
+    expect(bar.queryAllByText(searching)).not.toHaveLength(0);
+    expect(bar.queryAllByText("old")).toHaveLength(0);
 
     search("new").resolve([item("new")]);
     await bar.wait(0);
-    expect(bar.getByText("new")).toBeTruthy();
-    expect(bar.queryByText(searching)).toBeNull();
+    expect(bar.queryAllByText("new")).not.toHaveLength(0);
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
   });
 
   it("keeps the newer results when the older reply comes last", async () => {
@@ -157,7 +157,7 @@ describe("search action results while the text changes", () => {
     search("old").resolve([item("old")]);
     await bar.wait(0);
 
-    expect(bar.queryByText("old")).toBeNull();
+    expect(bar.queryAllByText("old")).toHaveLength(0);
     await bar.press("Enter");
     expect(callback).toHaveBeenCalledExactlyOnceWith(item("new"), undefined);
   });
@@ -166,8 +166,8 @@ describe("search action results while the text changes", () => {
     searchCallback.mockRejectedValue(new Error("Test search failed"));
     const bar = await openPicker();
     await bar.wait(500);
-    expect(bar.queryByText(searching)).toBeNull();
-    expect(bar.getByText("Nothing to pick")).toBeTruthy();
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
+    expect(bar.queryAllByText("Nothing to pick")).not.toHaveLength(0);
   });
 
   it("drops a waiting search when the bar closes", async () => {
