@@ -31,6 +31,7 @@
   } from "@nucleum/datafn/resource.type";
   import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
   import { BulkEditor } from "@nucleum/features/records/bulk-editor";
+  import { subscribeToDirectCopyCommits } from "@nucleum/features/records/resource.actions";
   import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
 
   import LibrarySearchBox from "@nucleum/surfaces/library/LibrarySearchBox.svelte";
@@ -81,7 +82,7 @@
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import { dragSelection } from "@21n/ui/actions/dragSelection.action";
-  import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+  import { datafn, datafnRuntime, type NucleumDatafnRuntime } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
   import {
@@ -144,6 +145,8 @@
   let isLoadMoreVisible = $state(false);
   let isSearchOutdated = false;
   let isSearchPageDue = false;
+  let directCopy = $state.raw<{ resource: Resource; runtime: NucleumDatafnRuntime }>();
+  let refreshedCount = $state.raw<{ query: typeof listQuery; count: number }>();
 
   const {
     queryLibraryRecords,
@@ -246,10 +249,36 @@
   /**
    * The later pages are re-read once the first page is up to date, so a list
    * that catches up on return reads each of them once.
+   * After a direct-cloud copy, query the first page again on any live update.
+   * A live signal can still publish a response from before the commit.
    */
   $effect(() => {
     if (isCustom || $isCatchingUp) return;
-    recordPager.setFirstPage($recordStore.data ?? []);
+    const page = $recordStore.data ?? [];
+    const pager = recordPager;
+    const query = listQuery;
+    const runtime = $datafnRuntime;
+    if (!directCopy || directCopy.runtime !== runtime || directCopy.resource !== query.resource) {
+      pager.setFirstPage(page);
+      return;
+    }
+    if (!$isVisible) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = listRequest;
+    const subType = resolveSelectedSubType();
+    void Promise.all([
+      datafn.table(query.resource).query({ ...request, limit: PAGED_LIST_PAGE_SIZE, signal }),
+      queryLibraryRecordCount({ filters: query.filters, subType, signal })
+    ]).then(([result, count]) => {
+      if (signal.aborted || runtime !== $datafnRuntime) return;
+      pager.setFirstPage(result.data ?? []);
+      if (count !== undefined) refreshedCount = { query, count };
+    }).catch((error) => {
+      if (!signal.aborted) logger.error({ at: "LibraryRecordsPane - refresh after copy", error });
+    });
+    return () => controller.abort();
   });
   const pagedRecords = $derived(
     $isCatchingUp
@@ -353,7 +382,9 @@
       ? isSearchResultPending
         ? 0
         : totalCountAfterFilter
-      : ($countStore.data?.[countQuery.resource] ?? 0)
+      : refreshedCount && refreshedCount.query === countQuery && directCopy?.runtime === $datafnRuntime
+        ? refreshedCount.count
+        : ($countStore.data?.[countQuery.resource] ?? 0)
   );
   const displayedIsInitialLoading = $derived(
     isSearchActive
@@ -720,6 +751,18 @@
   }
 
   const debouncedSearch = debouncer(refresh, 500);
+
+  $effect(() => {
+    if (isCustom) return;
+    return subscribeToDirectCopyCommits((copy) => {
+      if (copy.runtime !== $datafnRuntime || copy.resource !== listQuery.resource) return;
+      directCopy = copy;
+      if (isSearchActive) {
+        debouncedSearch.cancel();
+        void refresh(false, true);
+      }
+    });
+  });
 
   /** Several changes in a row share one search. */
   $effect(() => {

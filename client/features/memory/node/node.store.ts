@@ -18,11 +18,11 @@ import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import {
   copyBlockText,
-  copyWithoutMentions,
   ResourceActions,
   trackCopyEdit,
   writeResourceCopy
 } from "@nucleum/features/records/resource.actions";
+import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
 import { get, writable } from "svelte/store";
 import { ContextMenuType, type IContextMenu, type IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -359,13 +359,13 @@ async function duplicateNote(sourceId: IRecordId) {
   const note = {
     id,
     metaType: "",
-    label: `${copyWithoutMentions(source.label) ?? ""} (copy)`,
+    label: `${stripResourceMentions(source.label) ?? ""} (copy)`,
     contentType: source.contentType,
     body: copyBlockText(source).body,
     text: copySearchText(copies),
     cover: source.cover,
     avatar: source.avatar,
-    notes: copyWithoutMentions(source.notes),
+    notes: stripResourceMentions(source.notes),
     config: source.config,
     mdChildOrder: remapOrder(originalOrder)
   };
@@ -376,7 +376,7 @@ async function duplicateNote(sourceId: IRecordId) {
     label: block.label,
     contentType: block.contentType,
     metadata: block.metadata,
-    notes: copyWithoutMentions(block.notes),
+    notes: stripResourceMentions(block.notes),
     url: block.url,
     file: typeof block.file === "string"
       ? block.file

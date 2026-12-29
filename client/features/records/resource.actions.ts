@@ -56,8 +56,7 @@ import {
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
 import { logger } from "@nucleum/client/runtime/logging/logger";
-import { InlineType } from "@21n/ui/elements/markdown/inline.type";
-import { inlineLinkPatterns } from "@21n/ui/elements/markdown/markdown.utils";
+import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { debouncer } from "@21n/shared-utils/debounce";
 import { get } from "svelte/store";
@@ -185,13 +184,6 @@ export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
   );
 }
 
-const mentionPattern = inlineLinkPatterns.find(({ type }) => type === InlineType.MENTION)!;
-
-/** Keeps the saved display text of inline resource mentions in a copy. */
-export function copyWithoutMentions(text: string | undefined): string | undefined {
-  return text?.replace(mentionPattern.regex, "$1");
-}
-
 /** Copies inline text while retaining references in embedded and media blocks. */
 export function copyBlockText<T extends { body: unknown; contentType: NodeType; label?: string }>(
   block: T
@@ -200,11 +192,11 @@ export function copyBlockText<T extends { body: unknown; contentType: NodeType; 
   const body = block.body;
   return {
     ...block,
-    label: copyWithoutMentions(block.label),
+    label: stripResourceMentions(block.label),
     body: typeof body === "string"
-      ? copyWithoutMentions(body)
+      ? stripResourceMentions(body)
       : body && typeof body === "object" && "text" in body && typeof body.text === "string"
-        ? { ...body, text: copyWithoutMentions(body.text) }
+        ? { ...body, text: stripResourceMentions(body.text) }
         : body
   };
 }
@@ -294,6 +286,15 @@ export function createCopyEditDraft<T>(
 
 const MAX_ATOMIC_COPY_WRITES = 100;
 const MAX_COPY_BATCH_WRITES = 500;
+
+type DirectCopyCommit = { resource: Resource; runtime: NucleumDatafnRuntime };
+const directCopyListeners = new Set<(commit: DirectCopyCommit) => void>();
+
+/** Observes atomic direct-cloud copies, which DataFn does not signal as mutations. */
+export function subscribeToDirectCopyCommits(listener: (commit: DirectCopyCommit) => void) {
+  directCopyListeners.add(listener);
+  return () => { directCopyListeners.delete(listener); };
+}
 
 type CopyPropertyValue = {
   id: IRecordId;
@@ -421,6 +422,9 @@ export async function writeResourceCopy<T extends { id: IRecordId; parentId?: IR
       atomic: true,
       steps: writes.map((mutation) => ({ mutation: { resource, version: 1, ...mutation } }))
     }));
+    if (runtime.mode === "sync-direct" && isCurrent()) {
+      directCopyListeners.forEach((listener) => listener({ resource, runtime }));
+    }
     await refresh();
     return;
   }

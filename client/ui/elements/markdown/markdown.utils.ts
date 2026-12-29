@@ -97,7 +97,7 @@ const QUOTE_MARKER = "\uFFF2";
 const RESERVED_MARKERS = /[\uFFF0-\uFFF2]/g;
 const TOKEN_PATTERN = /\uFFF0(\d+)\uFFF1/g;
 const BLOCK_START_LINE =
-  /^(?:#{1,4} |\uFFF2 |\s*[-*] |---\s*$|===\s*$|\s*$)/;
+  /^(?:#{1,4} |[>\uFFF2] |\s*[-*] |---\s*$|===\s*$|\s*$)/;
 
 /**
  * Positions of the newlines that end a block: the following whole source line
@@ -214,17 +214,11 @@ function balancedCloseAt(
   return targetEnds.has(close) ? close : -1;
 }
 
-/**
- * Renders mentions (`[label](resource=id)`) and links (`[label](https://...)`)
- * into placeholder tokens in one left-to-right pass, before any other HTML is
- * generated, so each link keeps its exact destination, no later pattern can
- * match across generated markup, and a link never spans a block boundary.
- */
-function extractInlineLinks(text: string, tokens: string[]) {
-  const [mentionPattern, linkPattern] = [
-    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.MENTION)!,
-    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.LINK)!
-  ];
+/** Replaces parsed inline links and mentions in source order. */
+function replaceInlineLinks(
+  text: string,
+  replace: (open: number, close: number, targetEnd: number) => string
+) {
   const layout = buildInlineLayout(text);
   let result = "";
   let index = 0;
@@ -237,9 +231,35 @@ function extractInlineLinks(text: string, tokens: string[]) {
       index = open + 1;
       continue;
     }
+    const targetEnd = layout.targetEnds.get(close)!;
+    result += text.slice(index, open) + replace(open, close, targetEnd);
+    index = targetEnd + 1;
+  }
+  return result + text.slice(index);
+}
+
+/** Replaces resource mentions with their saved labels and preserves other Markdown. */
+export function stripResourceMentions(text: string | undefined) {
+  if (!text?.includes("](resource=")) return text;
+  return replaceInlineLinks(text, (open, close, targetEnd) =>
+    text.startsWith("resource=", close + 2)
+      ? text.slice(open + 1, close)
+      : text.slice(open, targetEnd + 1)
+  );
+}
+
+/**
+ * Renders mentions and links into placeholder tokens before any other HTML is
+ * generated, so later patterns cannot match across generated markup.
+ */
+function extractInlineLinks(text: string, tokens: string[]) {
+  const [mentionPattern, linkPattern] = [
+    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.MENTION)!,
+    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.LINK)!
+  ];
+  return replaceInlineLinks(text, (open, close, targetEnd) => {
     const isMention = text.startsWith("resource=", close + 2);
     const targetStart = close + 2 + (isMention ? 9 : 0);
-    const targetEnd = layout.targetEnds.get(close)!;
     const styledLabel = replaceInlineStylePatterns(
       replaceSymbolPatterns(text.slice(open + 1, close))
     ).replace(/\r?\n/g, "<br>");
@@ -252,10 +272,8 @@ function extractInlineLinks(text: string, tokens: string[]) {
         group === "1" ? styledLabel : target
       )
     );
-    result += `${text.slice(index, open)}${TOKEN_START}${tokens.length - 1}${TOKEN_END}`;
-    index = targetEnd + 1;
-  }
-  return result + text.slice(index);
+    return `${TOKEN_START}${tokens.length - 1}${TOKEN_END}`;
+  });
 }
 
 /** Backtick runs indexed by start and by length, for constant-time code span lookups. */

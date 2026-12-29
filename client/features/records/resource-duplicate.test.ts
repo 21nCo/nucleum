@@ -22,7 +22,7 @@ import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
-import { createCopyEditDraft } from "./resource.actions";
+import { createCopyEditDraft, subscribeToDirectCopyCommits } from "./resource.actions";
 
 vi.hoisted(() => {
   window.matchMedia ??= (() => ({
@@ -271,10 +271,26 @@ describe("Duplicate resource", () => {
       }
     });
 
-    it("preserves multiline markup and turns inline mentions into text", async () => {
+    it.each([
+      {
+        body: "First<div><b>Second</b> [Plan](resource=node:test-plan)</div>",
+        expected: "First<div><b>Second</b> Plan</div>"
+      },
+      {
+        body: "[Docs](https://example.test) and [Plan](resource=node:test-plan)",
+        expected: "[Docs](https://example.test) and Plan"
+      },
+      {
+        body: "A [draft] of [Plan](resource=node:test-plan)",
+        expected: "A [draft] of Plan"
+      },
+      {
+        body: "[Plan [old]](resource=node:test-plan) with `[code](resource=node:test-code)`",
+        expected: "Plan [old] with `[code](resource=node:test-code)`"
+      }
+    ])("preserves markup around inline resource mentions: $body", async ({ body, expected }) => {
       await seedNote();
       const blockId = "node:test-formatted";
-      const body = "First<div><b>Second</b> [Plan](resource=node:test-plan)</div>";
       assertDatafnMutationSucceeded(await datafn.node.mutate([
         { operation: "insert", id: blockId, record: {
           contentType: NodeType.SIMPLE_TEXT, body, parent: "node:test-heading"
@@ -285,7 +301,7 @@ describe("Duplicate resource", () => {
       const { data: [copy] } = await datafn.node.query({ filters: { label: "Draft (copy)" } });
       const heading = await datafn.node.select(copy.mdChildOrder![0]);
       const block = await datafn.node.select(heading!.mdChildOrder![0]);
-      expect(block?.body).toBe("First<div><b>Second</b> Plan</div>");
+      expect(block?.body).toBe(expected);
       expect((await datafn.node.select(blockId, { metadata: noteMetadata }))?.body).toBe(body);
     });
 
@@ -582,6 +598,20 @@ describe("Duplicate resource", () => {
         $relation_metadata: { collectionId: collection, value: "calm" }
       })]);
       expect(toasts.success).toHaveBeenCalledWith("Copy created");
+    });
+
+    it.each([false, true])("announces only committed direct-cloud copies: refused=%s", async (refused) => {
+      await seedNote();
+      refuse = (route) => refused && route === "/datafn/transact";
+      const runtime = get(datafnRuntime);
+      const listener = vi.fn();
+      const unsubscribe = subscribeToDirectCopyCommits(listener);
+      try {
+        await noteAction()?.callback?.();
+        expect(listener.mock.calls).toEqual(refused ? [] : [[{ resource: "node", runtime }]]);
+      } finally {
+        unsubscribe();
+      }
     });
 
     it("pushes pending relation targets before a synced copy", async () => {
