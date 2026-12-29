@@ -32,7 +32,7 @@
 </script>
 
 <div
-  class="flex items-center w-full h-full gap-2 pl-3 pr-2 text-b3 focus-within:shadow-[inset_0_-2px_0_0_rgb(var(--colors-aps1))] app-framed:h-10 app-framed:pr-1 app-framed:bg-bgs3 app-framed:rounded-[var(--app-control-radius)] app-framed:focus-within:shadow-none"
+  class="flex items-center w-full h-full gap-2 pl-3 pr-2 text-b3 focus-within:shadow-[inset_0_-2px_0_0_rgb(var(--colors-aps1))] app-framed:h-10 app-framed:pr-1 app-framed:bg-bgs3 app-framed:rounded-(--app-control-radius) focus-within:app-framed:shadow-none"
 >
   <Icon icon="search" size={Size.sm} class="shrink-0 stroke-fgs3" />
   <div class="flex-1 min-w-0 h-full">

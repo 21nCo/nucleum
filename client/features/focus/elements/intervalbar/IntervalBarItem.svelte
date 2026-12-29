@@ -79,7 +79,7 @@
           width="16"
           height="10"
           viewBox="0 0 16 10"
-          class="absolute -bottom-[5px] left-1/2 -translate-x-1/2 rotate-180"
+          class="absolute bottom-[-5px] left-1/2 -translate-x-1/2 rotate-180"
           xmlns="http://www.w3.org/2000/svg"
         >
           <path

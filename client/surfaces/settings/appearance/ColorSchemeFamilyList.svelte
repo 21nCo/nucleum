@@ -78,7 +78,7 @@
 
 <div
   bind:this={container}
-  class="flex flex-col w-full max-h-[26rem] bg-bgs1 border border-brs3 rounded-md overflow-hidden"
+  class="flex flex-col w-full max-h-104 bg-bgs1 border border-brs3 rounded-md overflow-hidden"
   data-testid="color-scheme-family-list"
   role="presentation"
   onkeydown={onKeydown}

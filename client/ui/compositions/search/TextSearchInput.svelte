@@ -254,7 +254,7 @@
   <input
     id={id || undefined}
     data-testid={testId}
-    class="w-full h-full bg-transparent outline-none text-fgs1 placeholder:text-fgs3"
+    class="w-full h-full bg-transparent outline-hidden text-fgs1 placeholder:text-fgs3"
     bind:value
     onkeydown={(event) => onKeydown?.(event)}
     oninput={(event) => emitChange(event.currentTarget.value)}
@@ -276,7 +276,7 @@
       "flex flex-col gap-1 bg-bgs1 p-2 rounded-md border border-brs2",
       width && width,
       {
-        "mo:w-full w-[30rem] max-w-full": !width
+        "mo:w-full w-120 max-w-full": !width
       }
     )}
   >
@@ -346,7 +346,7 @@
       {id}
       use:mount={isShowDefaultResultsOnMount ? showDefaultResults : () => {}}
       class={cn(
-        "text-input bg-transparent focus:outline-none focus:border-none placeholder:font-light placeholder:text-fgs3 placeholder:text-b2",
+        "text-input bg-transparent focus:outline-hidden focus:border-none placeholder:font-light placeholder:text-fgs3 placeholder:text-b2",
         {
           "w-full": !isChipsMode,
           "min-w-10 flex-1": isChipsMode

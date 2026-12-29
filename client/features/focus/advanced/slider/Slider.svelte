@@ -599,9 +599,9 @@
   <!-- Below div contains the slider and its content along with top and bottom borders of the slider, also the triangle used for indication of the center of the slider -->
   <div class="w-full relative flex flex-col items-center">
     <!-- Below is the gradient at the top of the slider(Same as bottom gradient), AKA slider's top border -->
-    <div class="relative h-[1px] w-full overflow-hidden">
+    <div class="relative h-px w-full overflow-hidden">
       <div
-        class="gradient-to-right slider-border absolute top-0 left-0 h-[1px] w-full"
+        class="gradient-to-right slider-border absolute top-0 left-0 h-px w-full"
       ></div>
       <!-- In the below div, we want the animation as soon as user starts sliding(i.e when translation is non-zero) -->
       <div
@@ -610,7 +610,7 @@
             ? `-100%`
             : `calc(${paddingForSliderTrack.left}px - 100% )`
         };`}
-        class="slider-border bg-bgs2 transition-all duration-300 ease-out absolute top-0 h-[1px] w-full"
+        class="slider-border bg-bgs2 transition-all duration-300 ease-out absolute top-0 h-px w-full"
       ></div>
     </div>
 
@@ -631,7 +631,7 @@
           ontouchmove={handleDrag}
           ontouchend={handleDragEnd}
           onwheel={handleMouseWheel}
-          class={`slider-track flex w-[fit-content] border-none bg-transparent p-0 ${
+          class={`slider-track flex w-fit border-none bg-transparent p-0 ${
             isSessionRunning ? `cursor-default` : `cursor-pointer`
           } transition-all duration-150 ease-out`}
         >
@@ -656,8 +656,8 @@
                 ></div>
                 <!-- This below div will be responsible for the animation of left count-up border, Also we want the animation as soon as user starts sliding(i.e when translation is non-zero)-->
                 <div
-                  class={`left-border-overlapping-layer bg-bgs2 transition-all duration-300 ease-out left-[-1px] absolute w-[3px] h-full ${
-                    Math.abs(sliderTranslation) > 0 ? "top-0" : "top-[100%]"
+                  class={`left-border-overlapping-layer bg-bgs2 transition-all duration-300 ease-out -left-px absolute w-[3px] h-full ${
+                    Math.abs(sliderTranslation) > 0 ? "top-0" : "top-full"
                   }`}
                 ></div>
                 <!-- Width of the overlapping layer is 3px to cover the glow created by the gradient of the main border(1px) -->
@@ -669,8 +669,8 @@
                 ></div>
                 <!-- This below div will be responsible for the animation of right count-up border, Also we want the animation as soon as user starts sliding(i.e when translation is non-zero) -->
                 <div
-                  class={`right-border-overlapping-layer absolute bg-bgs2 transition-all duration-300 ease-out right-[-1px] w-[3px] h-full ${
-                    Math.abs(sliderTranslation) > 0 ? "top-0" : "top-[-100%]"
+                  class={`right-border-overlapping-layer absolute bg-bgs2 transition-all duration-300 ease-out -right-px w-[3px] h-full ${
+                    Math.abs(sliderTranslation) > 0 ? "top-0" : "-top-full"
                   }`}
                 ></div>
               </div>
@@ -707,7 +707,7 @@
                         ? `${
                             Math.abs(sliderTranslation) > 0 && isSessionRunning
                               ? `bg-fgs1 main-dial`
-                              : `bg-[transparent]`
+                              : `bg-transparent`
                           }`
                         : `main-dial`
                     }`}
@@ -746,7 +746,7 @@
                 >
                   <!-- If changed the bottom-[2px] value of the above div then also change the same in current-time div -->
                   <p
-                    class={`m-auto w-[fit-content] text-xs leading-[inherit] text-fgs1 ${
+                    class={`m-auto w-fit text-xs leading-[inherit] text-fgs1 ${
                       index === timeStops.length - 1 &&
                       "mr-0 last-time-stop__label"
                     }`}
@@ -780,7 +780,7 @@
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
-            ? 'bg-gradient-to-r from-transparent ' +
+            ? 'bg-linear-to-r/srgb from-transparent ' +
               (parentBackgroundIndex === 1
                 ? 'via-bgs1/50 to-bgs1'
                 : 'via-bgs2/50 to-bgs2')
@@ -800,7 +800,7 @@
           type="button"
           aria-label="Show session duration details"
           class="w-10 h-4 {skin === AppSkin.Clean
-            ? 'bg-gradient-to-l from-transparent ' +
+            ? 'bg-linear-to-l/srgb from-transparent ' +
               (parentBackgroundIndex === 1
                 ? 'via-bgs1/50 to-bgs1'
                 : 'via-bgs2/50 to-bgs2')
@@ -812,22 +812,22 @@
       <!-- Below are the two overlays which are causing that blurry effect on the extremes of the timer-->
       <div
         class="absolute w-[10%] h-full left-0 top-0 {skin === AppSkin.Clean
-          ? 'bg-gradient-to-l from-transparent ' +
+          ? 'bg-linear-to-l/srgb from-transparent ' +
             (parentBackgroundIndex === 1 ? 'to-bgs1' : 'to-bgs2')
           : ''}"
       ></div>
       <div
         class="absolute w-[10%] h-full right-0 top-0 {skin === AppSkin.Clean
-          ? 'bg-gradient-to-r from-transparent ' +
+          ? 'bg-linear-to-r/srgb from-transparent ' +
             (parentBackgroundIndex === 1 ? 'to-bgs1' : 'to-bgs2')
           : ''}"
       ></div>
     </div>
 
     <!-- Slider bottom gradient(same as top), AKA slider's bottom border-->
-    <div class="relative h-[1px] w-full overflow-hidden">
+    <div class="relative h-px w-full overflow-hidden">
       <div
-        class="gradient-to-right slider-border absolute top-0 left-0 h-[1px] w-full"
+        class="gradient-to-right slider-border absolute top-0 left-0 h-px w-full"
       ></div>
 
       <!-- In the below div, we want the animation as soon as user starts sliding(i.e when translation is non-zero) -->
@@ -837,7 +837,7 @@
             ? `-100%`
             : `calc(${paddingForSliderTrack.left}px - 100% )`
         };`}
-        class="slider-border bg-bgs2 transition-all duration-300 ease-outr absolute top-0 h-[1px] w-full"
+        class="slider-border bg-bgs2 transition-all duration-300 ease-outr absolute top-0 h-px w-full"
       ></div>
     </div>
 
@@ -926,7 +926,7 @@
   .left-overlay-slider {
     background-image: linear-gradient(
       to right,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2)) 0%,
       transparent 100%
     );
   }
@@ -934,7 +934,7 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2)) 100%
     );
   }
 </style>

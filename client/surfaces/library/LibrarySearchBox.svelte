@@ -72,7 +72,7 @@
     <UnstyledTextInput
       id="librarysearchbox"
       data-testid={"search-" + resource + "s"}
-      class="text-h2 w-full bg-transparent focus:outline-none focus:border-none"
+      class="text-h2 w-full bg-transparent focus:outline-hidden focus:border-none"
       bind:element={searchInputRef}
       bind:value={searchQuery}
       oninput={refresh}

@@ -147,7 +147,7 @@
   <div
     bind:this={identityRef}
     class={cn("flex items-center h-full max-w-[24rem] pl-2 pr-1 gap-1", {
-      "min-w-[8rem] shrink-[1000]": isLong && !isTitleHidden,
+      "min-w-32 shrink-1000": isLong && !isTitleHidden,
       "min-w-0 shrink-0": !isLong || isTitleHidden
     })}
     data-testid="top-bar-page-identity"

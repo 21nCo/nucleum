@@ -177,7 +177,7 @@
       {/if}
       <UnstyledButton
         type="button"
-        class="min-w-0 max-w-[12rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        class="min-w-0 max-w-48 truncate h-4 leading-4 px-1 rounded-sm text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
         data-testid="objective-context-parent"
         onclick={(event) => openParent(event, parent.resourceId)}
       >

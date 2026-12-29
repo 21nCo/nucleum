@@ -511,7 +511,7 @@
         </div>
         {#if row.index === activeIndex}
           <span
-            class="shrink-0 px-1.5 py-0.5 rounded-sm app-rounded:rounded-full bg-aps1 text-b4 font-semibold text-abg"
+            class="shrink-0 px-1.5 py-0.5 rounded-xs app-rounded:rounded-full bg-aps1 text-b4 font-semibold text-abg"
             >here</span
           >
         {/if}

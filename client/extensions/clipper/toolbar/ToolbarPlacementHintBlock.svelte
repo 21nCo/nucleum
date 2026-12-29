@@ -26,7 +26,7 @@
         "h-3/5 min-w-40":
           position === Placement.Left || position === Placement.Right,
         "border-solid border-fgs1 bg-fgs2": isDraggedOver,
-        "border-dashed border-fgs1 bg-fgs3 bg-opacity-70": !isDraggedOver
+        "border-dashed border-fgs1 bg-fgs3/70": !isDraggedOver
       }
     )}
     ondragover={(event) => {

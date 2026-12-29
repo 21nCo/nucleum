@@ -24,7 +24,7 @@
 {#if scheme}
   <span
     class={cn(
-      "flex h-5 w-12 shrink-0 overflow-hidden rounded border border-brs3",
+      "flex h-5 w-12 shrink-0 overflow-hidden rounded-sm border border-brs3",
       className
     )}
     aria-hidden="true"
@@ -37,7 +37,7 @@
 {:else}
   <span
     class={cn(
-      "flex h-5 w-12 shrink-0 rounded border border-dashed border-brs3",
+      "flex h-5 w-12 shrink-0 rounded-sm border border-dashed border-brs3",
       className
     )}
     aria-hidden="true"

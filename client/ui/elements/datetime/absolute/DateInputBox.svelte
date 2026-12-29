@@ -77,7 +77,7 @@
     {:else}
       <input
         type="text"
-        class="bg-transparent outline-none w-full"
+        class="bg-transparent outline-hidden w-full"
         placeholder="yyyy-mm-dd"
         bind:value={inputValue}
         oninput={handleInput}
@@ -87,7 +87,7 @@
     {#if selectedDate}
       <button
         type="button"
-        class="flex-shrink-0 p-1 flex items-center justify-center hover:bg-bgs3 rounded-md"
+        class="shrink-0 p-1 flex items-center justify-center hover:bg-bgs3 rounded-md"
         onclick={handleClear}
       >
         <Icon icon="x-circle" size={Size.xs} class="stroke-ars1" />

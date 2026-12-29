@@ -155,7 +155,7 @@
         isDismissOnClick: true,
         isPlainText: true,
         isAllowTextWrap: true,
-        classList: "!max-w-64 break-words"
+        classList: "max-w-64! wrap-break-word"
       }))}
     >
       {@render swatchPreview()}

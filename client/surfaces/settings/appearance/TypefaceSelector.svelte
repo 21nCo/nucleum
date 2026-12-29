@@ -139,7 +139,7 @@
       {size}
       parentBgIndex={parentBackgroundIndex}
       style={ButtonStyle.OUTLINED}
-      class="justify-between"
+      justifyContent="between"
       isExpandToFullWidth
       ariaLabel={`${label.label}: ${selectedLabel}${isAvailabilityUnknown ? ` ${unknownStatus}` : ""}`}
       ariaHaspopup="dialog"

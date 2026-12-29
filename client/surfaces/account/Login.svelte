@@ -267,7 +267,7 @@
 </script>
 
 <div
-  class="w-full grid portrait:grid-rows-[1fr,auto] grid-rows-[auto,1fr,auto] gap-12 h-full"
+  class="w-full grid portrait:grid-rows-[1fr_auto] grid-rows-[auto_1fr_auto] gap-12 h-full"
 >
   {#if !$view.isPortrait}
     {#if isLoginFromExtension}
@@ -324,10 +324,10 @@
       </div>
       <div
         class={cn(
-          "cw:h-[30rem] flex flex-col gap-6 justify-center transition-all duration-300",
+          "cw:h-120 flex flex-col gap-6 justify-center transition-all duration-300",
           {
-            "h-[42rem]": resolveIsExpandOAuthButtons(),
-            "h-[32rem]": !resolveIsExpandOAuthButtons()
+            "h-168": resolveIsExpandOAuthButtons(),
+            "h-128": !resolveIsExpandOAuthButtons()
           }
         )}
       >

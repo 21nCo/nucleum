@@ -358,7 +358,7 @@
     "tracking-[0.01em]": appliedTypeface === "Hanken Grotesk",
     "font-[350]": appliedTypeface === "Sora",
     "font-[401]": appliedTypeface === "Space Grotesk",
-    "font-[500]": appliedTypeface === "Quicksand",
+    "font-medium": appliedTypeface === "Quicksand",
     glassy: $userPreferences?.appearance?.skin == AppSkin.Glassy,
     dark: $appearance?.colorScheme?.isDark
   })}

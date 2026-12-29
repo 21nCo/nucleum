@@ -234,7 +234,7 @@
             <img
               class={isCompactGallery
                 ? "flex-1 min-w-0 h-24 object-cover rounded-md"
-                : "w-full max-h-[32rem] object-contain rounded-md"}
+                : "w-full max-h-128 object-contain rounded-md"}
               {src}
               alt="Image from the {platformDisplay || 'social'} post"
               loading="lazy"

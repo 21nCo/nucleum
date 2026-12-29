@@ -170,7 +170,7 @@
   <div id={`player-container-${instanceId}`} class="w-full">
     {#if errorMessage}
       <div
-        class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative"
+        class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-sm relative"
         role="alert"
       >
         <strong class="font-bold">Error:</strong>

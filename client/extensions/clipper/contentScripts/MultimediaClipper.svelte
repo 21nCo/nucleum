@@ -65,7 +65,7 @@
 {#if buttonPosition}
   <FullScreenOverlay class="pointer-events-none">
     <UnstyledButton
-      class="clip-button-container pointer-events-auto absolute rounded"
+      class="clip-button-container pointer-events-auto absolute rounded-sm"
       style="top: {buttonPosition.top}px; left: {buttonPosition.left}px;"
       onclick={onClipClick}
     >

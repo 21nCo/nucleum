@@ -63,7 +63,7 @@
 {#if $design === "cards"}
   <section
     class={cn(
-      "flex flex-col w-full border border-brs2 bg-bgs1 shadow-sm",
+      "flex flex-col w-full border border-brs2 bg-bgs1 shadow-xs",
       cardRadiusClass($shape)
     )}
     data-testid={testId}
@@ -73,7 +73,7 @@
         style={ButtonStyle.GHOST}
         size={Size.sm}
         ariaExpanded={!isCollapsed}
-        class="!justify-start gap-1.5 min-w-0 !px-1.5 text-b2 font-medium"
+        class="justify-start! gap-1.5 min-w-0 px-1.5! text-b2 font-medium"
         onclick={() => (isCollapsed = !isCollapsed)}
       >
         <span

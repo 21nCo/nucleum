@@ -152,14 +152,14 @@
     class="flex flex-col px-3"
     use:reorderList={{
       listId: id,
-      draggedOverClass: "!outline-aps1",
+      draggedOverClass: "outline-aps1!",
       dragImage: "dragimage",
       onDrop: handleReorder
     }}
   >
     {#each data as row, i (row.id)}
       <div
-        class="grid gap-8 py-2 text-left outline outline-transparent rounded-md"
+        class="grid gap-8 py-2 text-left outline-solid outline-transparent rounded-md"
         style="grid-template-columns: {renderColumns
           .map((column) => `${resolveWidth(column)}fr`)
           .join(' ')}"

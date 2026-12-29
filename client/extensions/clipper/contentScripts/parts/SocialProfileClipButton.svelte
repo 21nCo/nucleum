@@ -46,7 +46,7 @@
 
 <UnstyledButton
   class={cn(
-    "flex items-center justify-center whitespace-nowrap gap-2 text-b2 hover:text-aps1 hover:border-aps1 px-2 min-h-[2rem] hover:bg-aps3 group",
+    "flex items-center justify-center whitespace-nowrap gap-2 text-b2 hover:text-aps1 hover:border-aps1 px-2 min-h-8 hover:bg-aps3 group",
     {
       "rounded-full mr-2": !classList,
       "border border-dashed border-fgs4": !isSaved && !isSaving,

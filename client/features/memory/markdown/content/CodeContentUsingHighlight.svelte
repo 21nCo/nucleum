@@ -218,7 +218,7 @@
     style="min-height: 300px; height: {containerHeight};"
   >
     {#if readOnly}
-      <pre class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
+      <pre class="hljs bg-code-surface! text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
         class="language-{language || 'plaintext'}"
       >{@render codeText()}</code></pre>
     {:else if isEditing}
@@ -243,7 +243,7 @@
         }}
       >
         <pre
-          class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
+          class="hljs bg-code-surface! text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
           style="min-height: 300px;"
         ><code
             class="language-{language || 'plaintext'}"

@@ -26,8 +26,8 @@
 <aside
   class={cn("flex justify--end gap-2 h-full overflow-auto shrink-0", {
     "mr-2 mb-2 bg-bgs2 rounded-md": nodePageVariant === "v1",
-    "max-w-[28rem] w-[28rem]": isValidPane,
-    "min-w-[28rem] cw:border-none border-l border-l-brs2": isValidPane
+    "max-w-md w-md": isValidPane,
+    "min-w-md cw:border-none border-l border-l-brs2": isValidPane
   })}
 >
   {#if isValidPane}

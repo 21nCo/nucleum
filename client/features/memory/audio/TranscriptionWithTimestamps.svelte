@@ -230,10 +230,10 @@
           }
         }}
       >
-        <div class="flex-shrink-0 w-12">
+        <div class="shrink-0 w-12">
           <div
             class={cn(
-              "text-b3 font-mono tabular-nums px-1 py-0.5 rounded text-center transition-colors",
+              "text-b3 font-mono tabular-nums px-1 py-0.5 rounded-sm text-center transition-colors",
               {
                 "bg-aps1 text-abg": index === activeSegmentIndex,
                 "text-fgs2 bg-bgs2": index !== activeSegmentIndex

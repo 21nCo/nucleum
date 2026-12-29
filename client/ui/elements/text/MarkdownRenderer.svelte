@@ -95,7 +95,7 @@
     font-weight: 700 !important;
   }
   :global(.markdown-renderer a) {
-    color: var(--color-aps1) !important;
+    color: inherit !important;
     text-decoration: underline !important;
   }
   :global(.markdown-renderer ul) {

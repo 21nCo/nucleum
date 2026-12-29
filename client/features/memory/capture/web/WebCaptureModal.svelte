@@ -316,7 +316,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if open}
-  <div class="fixed inset-0 z-[120] flex items-center justify-center" transition:fade>
+  <div class="fixed inset-0 z-120 flex items-center justify-center" transition:fade>
     <button
       type="button"
       aria-label="Close dialog"
@@ -324,13 +324,13 @@
       onclick={close}
     />
     <div
-      class="relative z-[121] flex h-full w-full max-w-6xl items-stretch justify-center p-6 mo:p-0"
+      class="relative z-121 flex h-full w-full max-w-6xl items-stretch justify-center p-6 mo:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="web-capture-title"
     >
-      <div class="flex h-full max-h-[90vh] w-full flex-col overflow-hidden rounded-[2rem] bg-bgs1 shadow-xl mo:h-full mo:max-h-full mo:rounded-none">
-        <header class="grid grid-cols-[auto,1fr,auto] items-center gap-4 border-b border-brs3 px-6 py-4 mo:px-4">
+      <div class="flex h-full max-h-[90vh] w-full flex-col overflow-hidden rounded-4xl bg-bgs1 shadow-xl mo:h-full mo:max-h-full mo:rounded-none">
+        <header class="grid grid-cols-[auto_1fr_auto] items-center gap-4 border-b border-brs3 px-6 py-4 mo:px-4">
           <UnstyledButton
             class="flex items-center gap-2 rounded-full border border-transparent px-3 py-1 text-b3 text-fgs3 transition hover:border-brs3 hover:text-fgs1"
             onclick={close}
@@ -361,7 +361,7 @@
             >
               <Icon icon="search" size={Size.sm} class="text-fgs3" />
               <input
-                class="flex-1 bg-transparent text-b2 text-fgs1 placeholder:text-fgs4 focus:outline-none"
+                class="flex-1 bg-transparent text-b2 text-fgs1 placeholder:text-fgs4 focus:outline-hidden"
                 type="search"
                 placeholder={searchPlaceholder}
                 bind:value={searchTerm}
@@ -406,7 +406,7 @@
         <section class="relative flex-1 overflow-y-auto px-6 py-6 mo:px-4">
           {#if showLoadingOverlay}
             <div class="pointer-events-none absolute inset-x-0 top-0 flex justify-center">
-              <div class="mt-2 flex items-center gap-2 rounded-full bg-bgs2 px-4 py-1 text-caption text-fgs3 shadow">
+              <div class="mt-2 flex items-center gap-2 rounded-full bg-bgs2 px-4 py-1 text-caption text-fgs3 shadow-sm">
                 <Icon icon="svg-spinners:3-dots-fade" size={Size.sm} />
                 <span>Updating results...</span>
               </div>
