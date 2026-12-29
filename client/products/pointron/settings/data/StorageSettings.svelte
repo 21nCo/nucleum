@@ -109,7 +109,7 @@
     }}
   />
 {:else}
-  <div class="flex flex-col gap-8 h-full grow">
+  <div class="flex flex-col gap-8 h-full flex-grow">
     <ImportAppListPart />
     <div class="flex flex-col gap-3">
       <div class="text-left mo:text-b2">Import history</div>

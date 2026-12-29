@@ -34,7 +34,7 @@
     {
       "chrome-joins-below": Boolean(menuColumn),
       "w-22 app-framed:mx-6": menuColumn === "labels",
-      "w-14 app-framed:mx-2": menuColumn === "icons",
+      "w-[3.5rem] app-framed:mx-2": menuColumn === "icons",
       "px-4 app-framed:ml-[max(var(--app-shell-gap),0.5rem)] app-framed:mr-2":
         !menuColumn
     }

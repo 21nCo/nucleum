@@ -484,7 +484,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-3 w-full grow">
+<div class="flex flex-col gap-3 w-full flex-grow">
   <div class="flex w-full justify-between bg-bgs2 p-2">
     <div class="flex items-center gap-4">
       {#if $view.isConstrainedWidth}

@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
 import fetchJsonPlugin from "../fetch-json-data.js";
@@ -83,5 +84,5 @@ export default defineConfig({
       "top-level-await": true
     }
   },
-  plugins: [sveltekit(), fetchJsonPlugin("product.json"), staticPlugin()]
+  plugins: [tailwindcss(), sveltekit(), fetchJsonPlugin("product.json"), staticPlugin()]
 });

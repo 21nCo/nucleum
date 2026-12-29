@@ -234,8 +234,8 @@
             {/if}
             <div
               class={cn("flex flex-col justify-center items-center h-full", {
-                "grow": isWidened,
-                "grow overflow-auto": !isWidened,
+                "flex-grow": isWidened,
+                "flex-grow overflow-auto": !isWidened,
                 "max-w-160": readingWidth === ReadingWidth.Narrow,
                 "max-w-200": readingWidth === ReadingWidth.Wide,
                 "dp:min-w-160":
@@ -262,7 +262,7 @@
                   <CoverRenderer {cover} class="w-full h-full object-cover" />
                   {#if isCoverPickerHovered && !isReadOnlyMode}
                     <div
-                      class="absolute top-0 left-0 w-full h-full flex gap-4 items-center justify-center bg-bgs2 bg-opacity-70"
+                      class="absolute top-0 left-0 w-full h-full flex gap-4 items-center justify-center bg-bgs2/70"
                     >
                       <Button
                         label="Replace"

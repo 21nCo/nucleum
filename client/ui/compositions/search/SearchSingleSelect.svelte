@@ -34,7 +34,7 @@
   }
 
   function emitBlur() {
-    const blurEvent = new CustomEvent<void>("blur-sm");
+    const blurEvent = new CustomEvent<void>("blur");
     onBlur?.(blurEvent);
   }
 

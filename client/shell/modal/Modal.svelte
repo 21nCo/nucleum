@@ -359,7 +359,6 @@
             alignment === Placement.Center ||
             !alignment ||
             $view.isConstrainedWidth,
-          "bg-opacity-0": !isShowOverlay,
           "mo:p-0 p-3": !isUseDialog && size !== Size.full
         },
         !$view.isConstrainedWidth && {
@@ -369,8 +368,8 @@
         },
         isShowOverlay &&
           !isUseDialog && {
-            "bg-black bg-opacity-70": !isBlurredBg,
-            "backdrop-blur-xl backdrop-opacity--80 backdrop-brightness--50 backdrop-grayscale bg-fgs4 bg-opacity-50 backdrop-saturate--50":
+            "bg-black/70": !isBlurredBg,
+            "backdrop-blur-xl backdrop-opacity--80 backdrop-brightness--50 backdrop-grayscale bg-fgs4/50 backdrop-saturate--50":
               isBlurredBg
           }
       )}

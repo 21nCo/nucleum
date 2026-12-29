@@ -309,7 +309,7 @@
       </div>
       <div class="flex items-center gap-2 w-full">
         <code
-          class="grow min-w-0 break-all rounded-sm bg-bgs3 px-2 py-1 text-b3 select-all"
+          class="flex-grow min-w-0 break-all rounded-sm bg-bgs3 px-2 py-1 text-b3 select-all"
           data-testid="access-token-secret">{created.secret}</code
         >
         <Button

@@ -63,7 +63,7 @@
       <Icon icon="svg-spinners:3-dots-fade" size={Size.lg} />
     </div>
     <div
-      class="relative w-9/10 grow flex flex-col items-center max-w-2xl px-4 py-6 z-10"
+      class="relative w-9/10 flex-grow flex flex-col items-center max-w-2xl px-4 py-6 z-10"
     >
       {#if $context.isEmbed}
         <UnstyledButton

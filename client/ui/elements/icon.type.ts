@@ -1,5 +1,5 @@
 export enum IconVariant {
-  Outline = "outline-solid",
+  Outline = "outline",
   Solid = "solid",
   Duotone = "duotone",
   Mini = "mini",

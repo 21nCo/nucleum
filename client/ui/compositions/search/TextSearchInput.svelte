@@ -218,7 +218,7 @@
 
   function onInputBlur(event: FocusEvent) {
     isFocused = false;
-    const blurEvent = new CustomEvent<void>("blur-sm");
+    const blurEvent = new CustomEvent<void>("blur");
     if (typeof onBlur === "function") {
       onBlur(blurEvent);
     }

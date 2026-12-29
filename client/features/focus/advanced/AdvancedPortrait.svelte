@@ -16,9 +16,9 @@
 </script>
 
 <div
-  class="relative flex flex-col items-center gap-4 dp:gap-12 grow w-full"
+  class="relative flex flex-col items-center gap-4 dp:gap-12 flex-grow w-full"
 >
-  <div class="flex flex-col gap-4 dp:gap-8 w-full grow">
+  <div class="flex flex-col gap-4 dp:gap-8 w-full flex-grow">
     <IntervalBar composition={$advancedCompositionDraft} />
     <TimeComposition {parentBgIndex} />
   </div>

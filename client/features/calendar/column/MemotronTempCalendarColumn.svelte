@@ -73,7 +73,7 @@
 </script>
 
 <div
-  class="flex flex-col gap-2 h-full grow w-full"
+  class="flex flex-col gap-2 h-full flex-grow w-full"
   id="mdcontainer-{mdId}"
 >
   <div class="flex justify-between px-12 pt-3">
@@ -112,7 +112,7 @@
       />
     </div>
   </div>
-  <div class="px-1 grow">
+  <div class="px-1 flex-grow">
     <CalendarNotesPanel {date} {scale} {mdId} />
   </div>
 </div>

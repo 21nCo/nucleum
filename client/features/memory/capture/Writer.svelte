@@ -101,7 +101,7 @@
     </div>
     {#if isShowTOC}
       <aside class="w-72 flex flex-col h-full py-6 rounded-md items-center">
-        <div class="flex flex-col grow justify-center">
+        <div class="flex flex-col flex-grow justify-center">
           <div class="text-fgs3 text-b3">
             <div class="text-b2">No headings.</div>
             Start typing to create one.

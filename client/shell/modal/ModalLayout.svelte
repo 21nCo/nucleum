@@ -160,7 +160,7 @@
 
     <div
       class={cn(
-        "flex flex-col gap-4 grow overflow-hidden mo:rounded-none rounded-md cw:w-full",
+        "flex flex-col gap-4 flex-grow overflow-hidden mo:rounded-none rounded-md cw:w-full",
         {
           "w-full h-full": !params.layout?.isDynamicSize
         }

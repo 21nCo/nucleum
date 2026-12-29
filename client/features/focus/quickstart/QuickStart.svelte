@@ -125,7 +125,7 @@
 </script>
 
 <div
-  class="flex flex-col grow gap-4 w-full"
+  class="flex flex-col flex-grow gap-4 w-full"
   data-testid="quick-focus-panel"
 >
   <InlineSearchBar

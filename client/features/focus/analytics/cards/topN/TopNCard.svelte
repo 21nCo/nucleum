@@ -126,7 +126,7 @@
   });
 </script>
 
-<div class="flex flex-col gap-2 w-full grow">
+<div class="flex flex-col gap-2 w-full flex-grow">
   <Table2 {columns} data={top} />
   {#if !isValidArrayWithData(top)}
     <EmptyStatusView

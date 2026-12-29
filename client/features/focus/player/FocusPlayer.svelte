@@ -397,7 +397,7 @@
               "bg-bgs2 dark:bg-[#202124]": !isBreakReminderMode
             },
             !isPipShown && {
-              "border-t border-bgs3 border-opacity-50": true,
+              "border-t border-bgs3/50": true,
               "w-full": $view.isPortrait,
               "w-104 rounded-md": !$view.isPortrait,
               "bg-ars1 text-abg": isBreakReminderMode,

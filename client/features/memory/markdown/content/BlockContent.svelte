@@ -39,7 +39,7 @@
 <div
   class={cn("relative w-full", {
     "h-fit": block.contentType === NodeType.EMBED,
-    "grow": block.contentType !== NodeType.EMBED
+    "flex-grow": block.contentType !== NodeType.EMBED
   })}
 >
   {#if block.contentType === NodeType.DIVIDER}

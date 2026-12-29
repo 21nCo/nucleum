@@ -73,7 +73,7 @@
         </div>
       </span>
     </div>
-    <div class="flex flex-col gap-12 w-full grow overflow-auto py-6">
+    <div class="flex flex-col gap-12 w-full flex-grow overflow-auto py-6">
       {#each sections as section}
         <div class="flex flex-col gap-2 items-start">
           {#if section.heading}

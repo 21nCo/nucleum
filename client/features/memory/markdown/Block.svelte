@@ -1076,7 +1076,7 @@
         <div
           class="flex items-center justify-end"
           use:tooltip={{
-            text: "Click ring-3 to zoom in",
+            text: "Click ring to zoom in",
             direction: Placement.Bottom,
             delay: 500
           }}

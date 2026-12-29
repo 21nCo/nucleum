@@ -769,7 +769,7 @@
             ? parseAndFormatDate(viewDate, "mmm-yyyy")
             : parseAndFormatDate(viewDate, "yyyy")}
       </UnstyledButton>
-      <div class="grow h-full">
+      <div class="flex-grow h-full">
         <DatePickerRow
           isDateMode={selectedSubType === TaskSubTypeForSwitcher.BY_DATE}
           date={selectedDate}

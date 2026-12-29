@@ -73,7 +73,7 @@ export enum ColorType {
   None = "none",
   Background = "background",
   Foreground = "foreground",
-  Outline = "outline-solid",
+  Outline = "outline",
   Border = "border",
   Fill = "fill"
 }

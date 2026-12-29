@@ -548,7 +548,7 @@
       </div>
     {/if}
   </div>
-  <div class="grow">
+  <div class="flex-grow">
     {#if isPerformingSearchAction}
       <!-- {#if value && value !== ""} -->
       <SearchActionResults

@@ -35,7 +35,7 @@
 </script>
 
 <div
-  class="flex items-center justify-start relative h-full grow overflow-x-auto"
+  class="flex items-center justify-start relative h-full flex-grow overflow-x-auto"
 >
   {#if pinnedItems.length > 0}
     <Tabs {pinnedItems} />

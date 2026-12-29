@@ -278,7 +278,7 @@
     {/if}
   </SheetDebugLogs>
   {#if !dev_isDebug}
-    <div class="flex-1 min-h-0 grow">
+    <div class="flex-1 min-h-0 flex-grow">
       {#if error}
         <div class="flex items-center justify-center h-full">
           <span class="text-ars1">{error}</span>

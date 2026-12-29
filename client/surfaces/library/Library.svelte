@@ -344,9 +344,9 @@
     </div>
   {/if}
   {#if $view.isConstrainedWidth}
-    <div class="flex flex-col gap-2 w-full grow">
+    <div class="flex flex-col gap-2 w-full flex-grow">
       <Text content="Recents" style={TextStyle.SECTION_HEADING} />
-      <div class="flex flex-col gap-4 w-full grow">
+      <div class="flex flex-col gap-4 w-full flex-grow">
         {#if !$recentsStore.isInitialized}
           <LibraryLoadingPulse
             arrangement={Arrangement.LIST}
@@ -376,7 +376,7 @@
   {/if}
   {#snippet nav()}
     {#if selectedResource !== Resource.unknown}
-      <div class="flex grow">
+      <div class="flex flex-grow">
         <ResourceBrowser
           resource={selectedResource}
           {subType}

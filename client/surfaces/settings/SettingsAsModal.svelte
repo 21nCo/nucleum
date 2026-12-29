@@ -251,7 +251,7 @@
       {/if}
     </div>
   </div>
-  <div class="flex flex-col items-start grow h-full p-4 otop:pt-12">
+  <div class="flex flex-col items-start flex-grow h-full p-4 otop:pt-12">
     {#if pageAction}
       <div class="flex justify-start h-10">
         <Text
@@ -262,7 +262,7 @@
       </div>
       <div
         data-testid="settings-detail-scroll"
-        class="flex flex-col w-full grow"
+        class="flex flex-col w-full flex-grow"
       >
         <div
           class="flex w-full justify-start items-start {backClearance

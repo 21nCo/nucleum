@@ -6,7 +6,7 @@
 export enum AppStyle {
   Boxed = "boxed",
   Semi = "semi",
-  Rounded = "rounded-sm"
+  Rounded = "rounded"
 }
 
 /** CSS custom properties that carry the geometry of an app style. */

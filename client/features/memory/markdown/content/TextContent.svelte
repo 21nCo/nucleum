@@ -909,10 +909,10 @@
 
   function handleBlur() {
     if (isDestroyed) return;
-    const event = new CustomEvent<void>("blur-sm");
+    const event = new CustomEvent<void>("blur");
     onBlur?.(event);
     isFocusing = false;
-    markdownContext({ event: "blur-sm", id });
+    markdownContext({ event: "blur", id });
     refreshPlaceholder();
   }
 

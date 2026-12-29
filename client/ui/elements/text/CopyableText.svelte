@@ -42,7 +42,7 @@
     </div>
     {#if copied}
       <div
-        class="absolute top-0 right-0 w-full bg-bgs4 bg-opacity-90 h-full flex items-center justify-center rounded-md"
+        class="absolute top-0 right-0 w-full bg-bgs4/90 h-full flex items-center justify-center rounded-md"
       >
         copied!
       </div>

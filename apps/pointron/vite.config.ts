@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +96,7 @@ export default defineConfig({
     }
   },
   plugins: [
+    tailwindcss(),
     nodePolyfills({
       include: ["process"],
       globals: {

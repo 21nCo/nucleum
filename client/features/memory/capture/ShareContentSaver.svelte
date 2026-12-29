@@ -516,7 +516,7 @@
         </div>
       {/if}
       {#if !expandedLink}
-        <div class="flex flex-col w-full gap-2 bg-bgs2 grow">
+        <div class="flex flex-col w-full gap-2 bg-bgs2 flex-grow">
           <div
             class="flex w-full items-center justify-between border-y border-brs2 px-3 py-1 text-fgs3"
           >
@@ -530,7 +530,7 @@
               </div>
             {/if}
           </div>
-          <div class="grow px-3 py-1">
+          <div class="flex-grow px-3 py-1">
             <InlineMarkdownTextInput
               placeholder="Start typing to add notes..."
               bind:content={sideNotes}

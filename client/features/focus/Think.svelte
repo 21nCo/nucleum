@@ -14,7 +14,7 @@
   class="w-full h-full bg-bgs1 flex flex-col justify-between items-center mo:p-4 p-8 otop:pt-12"
 >
   <div
-    class="w-full text-h5 grow flex justify-center portrait:flex-col-reverse"
+    class="w-full text-h5 flex-grow flex justify-center portrait:flex-col-reverse"
   >
     <div class="portrait:h-2/5 w-full landscape:w-1/3 flex flex-col">
       {#if !$view.isConstrainedWidth}

@@ -42,7 +42,7 @@
       }}
     />
   </div>
-  <div class="flex flex-col gap-3 grow">
+  <div class="flex flex-col gap-3 flex-grow">
     {#if selectedSubType === Resource.linkTag || selectedSubType === Resource.relation}
       <LinkTagsControlPanel />
     {:else}

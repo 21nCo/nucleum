@@ -199,7 +199,7 @@
   <div class="w-full flex items-center justify-between">
     {#if isShowObjectivePicker}
       <div
-        class="flex items-center h-fit grow transition-all duration-200"
+        class="flex items-center h-fit flex-grow transition-all duration-200"
       >
         <TextSearchInput
           bind:value={objectiveSearchQuery}

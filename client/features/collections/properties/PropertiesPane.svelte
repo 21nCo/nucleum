@@ -352,7 +352,7 @@
 {:else}
 <div
   class={cn("flex flex-col gap-6 w-full", {
-    "grow": !isVisibleProps
+    "flex-grow": !isVisibleProps
   })}
 >
   {#if !isVisibleProps && multipleTypesList.length > 0}

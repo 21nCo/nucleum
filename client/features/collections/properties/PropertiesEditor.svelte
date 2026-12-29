@@ -314,9 +314,9 @@
 </script>
 
 <div class="flex flex-col justify-between gap-4 w-full h-full text-b2">
-  <ModalContentPadded class="flex flex-col gap-8 grow">
+  <ModalContentPadded class="flex flex-col gap-8 flex-grow">
     <Text content={resolveTitle(collection)} style={TextStyle.PANEL_HEADING} />
-    <div class="flex flex-col items-start w-full grow gap-6">
+    <div class="flex flex-col items-start w-full flex-grow gap-6">
       <div class="flex flex-col items-start w-full gap-3">
         <SwitchInput
           label={{
@@ -378,7 +378,7 @@
           </div>
         {/if}
       </div>
-      <div class="flex flex-col items-start w-full gap-2 grow">
+      <div class="flex flex-col items-start w-full gap-2 flex-grow">
         <Text content="Properties" style={TextStyle.SECTION_HEADING} />
         <Table3
           id={tableId}

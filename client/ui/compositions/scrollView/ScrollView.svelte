@@ -70,7 +70,7 @@
 
 <!-- TODO - add pull refresh Gesture and refactor existing scroll views in Pointron: Analytics, Quick focus, Logs pane, goals layout - Memotron: Nodes list -->
 <div
-  class="relative flex flex-col grow w-full"
+  class="relative flex flex-col flex-grow w-full"
   bind:this={container}
   ontouchstart={onTouchStart}
   ontouchmove={onTouchMove}

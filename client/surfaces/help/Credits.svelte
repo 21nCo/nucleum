@@ -214,7 +214,7 @@
     {
       name: "Funnel Sans",
       description:
-        "Funnel Sans is a rounded-sm sans-serif typeface designed for better legibility.",
+        "Funnel Sans is a rounded sans-serif typeface designed for better legibility.",
       creator: "NDISCOVER",
       link: "https://fonts.google.com/specimen/Funnel+Sans"
     },
@@ -336,7 +336,7 @@
     {
       name: "Quicksand",
       description:
-        "Quicksand is a display sans serif with rounded-sm terminals but legible enough to use in small sizes as well",
+        "Quicksand is a display sans serif with rounded terminals but legible enough to use in small sizes as well",
       creator: "Andrew Paglinawan",
       link: "https://github.com/andrew-paglinawan/QuicksandFamily"
     },
@@ -364,7 +364,7 @@
     {
       name: "Rubik",
       description:
-        "Rubik is a sans serif font family with slightly rounded-sm corners designed by Philipp Hubert and Sebastian Fischer.",
+        "Rubik is a sans serif font family with slightly rounded corners designed by Philipp Hubert and Sebastian Fischer.",
       creator: "Philipp Hubert & Sebastian Fischer",
       link: "https://fonts.google.com/specimen/Rubik"
     },
@@ -406,7 +406,7 @@
     {
       name: "Varela Round",
       description:
-        "Varela Round is a rounded-sm version of Varela, providing a more friendly and approachable feel.",
+        "Varela Round is a rounded version of Varela, providing a more friendly and approachable feel.",
       creator: "Joe Prince",
       link: "https://fonts.google.com/specimen/Varela+Round"
     }

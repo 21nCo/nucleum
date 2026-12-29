@@ -9,7 +9,7 @@ export enum ResourcePanelType {
   ACTIVITY = "activity",
   METADATA = "metadata",
 
-  OUTLINE = "outline-solid",
+  OUTLINE = "outline",
   BOOKMARKS = "bookmarks",
   SIDENOTES = "sidenotes",
 

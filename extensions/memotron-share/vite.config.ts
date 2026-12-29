@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
 import path from "path";
@@ -30,5 +31,5 @@ export default defineConfig({
       $lib: projectRoot
     }
   },
-  plugins: [sveltekit(), staticPlugin()]
+  plugins: [tailwindcss(), sveltekit(), staticPlugin()]
 });

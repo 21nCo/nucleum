@@ -85,7 +85,7 @@
       if (typeof onFocus === "function") {
         onFocus(customEvent);
       }
-    } else if (event === "blur-sm") {
+    } else if (event === "blur") {
       if (typeof onBlur === "function") {
         onBlur(customEvent);
       }
@@ -98,7 +98,7 @@
       resetSelection();
       focusedBlock = message.id;
       return;
-    } else if (message.event === "blur-sm") {
+    } else if (message.event === "blur") {
       if (focusedBlock === message.id) {
         focusedBlock = undefined;
       }

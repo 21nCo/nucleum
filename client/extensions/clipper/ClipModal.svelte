@@ -234,7 +234,7 @@
         onUnlink={(e) => onLinkAction(e, "unlink")}
         onPropertyChange={onPropertyChanges}
       />
-      <div class="bg-bgs2 rounded-md grow w-full py-1 px-2">
+      <div class="bg-bgs2 rounded-md flex-grow w-full py-1 px-2">
         <InlineMarkdownTextInput
           placeholder="Add notes"
           bind:content={_clip.notes}

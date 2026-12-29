@@ -67,8 +67,8 @@
   class={cn(
     "leftnav flex justify-center items-center h-full",
     !$appStore.currentComponent?.panel && {
-      // "w-22 min-w-22": !isHideMenuLabels,
-      // "w-14 min-w-14": isHideMenuLabels,
+      // "w-[5.5rem] min-w-[5.5rem]": !isHideMenuLabels,
+      // "w-[3.5rem] min-w-[3.5rem]": isHideMenuLabels,
       "ml-2": isRounded,
       "border--r border-r-brs2": !isRounded
     }

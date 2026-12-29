@@ -194,7 +194,7 @@
       {:else if isNavActivated && nav}
         {@render nav()}
       {:else}
-        <div class="px-4 grow">
+        <div class="px-4 flex-grow">
           {@render children?.()}
         </div>
       {/if}
@@ -223,14 +223,14 @@
       />
     {/if}
     <div
-      class={cn("relative flex grow h-full", {
+      class={cn("relative flex flex-grow h-full", {
         "max-w-6xl": extraLargeScreenComponent
       })}
     >
       {@render right?.()}
     </div>
     {#if isExtraLargeScreen && extraLargeScreenComponent}
-      <div class="flex h-full grow">
+      <div class="flex h-full flex-grow">
         <ComponentResolver path={extraLargeScreenComponent} />
       </div>
     {/if}

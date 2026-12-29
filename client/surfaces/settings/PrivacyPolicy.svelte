@@ -5,9 +5,9 @@
     <div></div>
     <div></div>
   </div>
-  <div class="grow w-full">
+  <div class="flex-grow w-full">
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="one"
@@ -20,7 +20,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjbl61ulrwk"
@@ -34,7 +34,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjbl61ulrwk"
@@ -50,7 +50,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjc5quf8g5n"
@@ -65,7 +65,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjb4htym13o"
@@ -87,7 +87,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjc2qyn5e0h"
@@ -103,7 +103,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjbgwn9bzrg"
@@ -117,7 +117,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -139,7 +139,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -160,7 +160,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkj4h9u39ko"
@@ -171,7 +171,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtjdatbzqa9v"
@@ -193,7 +193,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkeiu84v2ho"
@@ -207,7 +207,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -228,7 +228,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -248,7 +248,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -269,7 +269,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -289,7 +289,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -310,7 +310,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="flex gap-2">
           <div
             class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
@@ -330,7 +330,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkj6fi00c6x"
@@ -341,7 +341,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtker7fq37jp"
@@ -359,7 +359,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkf3o5l18kj"
@@ -378,7 +378,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkizbh2k8db"
@@ -389,7 +389,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkf9c3sg2ji"
@@ -408,7 +408,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkfnxxrosvq"
@@ -426,7 +426,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkixrzzr09o"
@@ -437,7 +437,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkfvwhoszvk"
@@ -452,7 +452,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkgelm34vr2"
@@ -477,7 +477,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkivl9f6gg7"
@@ -488,7 +488,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkgqqowitrn"
@@ -505,7 +505,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkgxy0cdxh3"
@@ -527,7 +527,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkj13dzk51t"
@@ -538,7 +538,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkhar1wemyy"
@@ -554,7 +554,7 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative grow w-full">
+      <div class="relative flex-grow w-full">
         <div class="relative">
           <div
             id="lqtkhnvoybo9x"

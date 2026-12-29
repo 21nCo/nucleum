@@ -132,7 +132,7 @@
   class={cn(
     "fixed w-96 min-h-80 h-fit max-h-160 mo:max-h-full flex flex-col items-center justify-center gap-4 p-4 text-center bg-bgs1 shadow-md rounded-md border border-brs2",
     {
-      "outline-hidden": !isInTabOrder,
+      "outline-none forced-colors:outline-hidden": !isInTabOrder,
       "inset-y-0 my-auto":
         $toolbarState.position === Placement.Right ||
         $toolbarState.position === Placement.Left,

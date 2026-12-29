@@ -16,7 +16,7 @@
   const product = $derived($appStore.product);
 </script>
 
-<div class="w-full h-full flex grow">
+<div class="w-full h-full flex flex-grow">
   {#if product === Product.POINTRON}
     <CalendarOverviewPanelPointron {date} {isRewind} />
   {:else if product === Product.NUCLEUM}

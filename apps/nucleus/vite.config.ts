@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { iterbar } from "@iterbar/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from "vite";
@@ -116,6 +117,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
       }
     },
     plugins: [
+      tailwindcss(),
       // sentrySvelteKit({
       //   sourceMapsUploadOptions: {
       //     org: "21n",

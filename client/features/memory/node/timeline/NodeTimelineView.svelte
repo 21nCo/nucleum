@@ -123,7 +123,7 @@
           <div class="absolute left-[-23px] top-0 flex items-center h-[24px]">
             <div class="w-[8px] h-[8px] rounded-full bg-fgs3" />
           </div>
-          <div class="flex flex-col gap-1.5 grow">
+          <div class="flex flex-col gap-1.5 flex-grow">
             <div
               class="text-b3 text-fgs3 h-[24px] flex items-center tabular-nums"
             >

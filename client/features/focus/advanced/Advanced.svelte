@@ -32,14 +32,14 @@
   {#if !isExpandedMode}
     <AdvancedPortrait parentBgIndex={1} />
   {:else}
-    <div class="flex flex-col w-full grow pb-10">
+    <div class="flex flex-col w-full flex-grow pb-10">
       <div class="flex pt-4 pb-2">
         <IntervalBar
           context={SessionUIContext.THIN_ON_DESKTOP}
           composition={$advancedCompositionDraft}
         />
       </div>
-      <div class="flex gap-4 py-4 grow">
+      <div class="flex gap-4 py-4 flex-grow">
         <div class="flex flex-col gap-8 w-1/2 h-full">
           <TimeComposition parentBgIndex={1} />
         </div>

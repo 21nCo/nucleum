@@ -256,7 +256,7 @@
   {#if isInEditMode && !isRefreshing}
     <div class="flex flex-col gap-4 w-full pt-12">
       <div class="flex items-center gap-2">
-        <div class="grow">
+        <div class="flex-grow">
           <Text content="Pick from" style={TextStyle.PANEL_HEADING_SMALL} />
         </div>
         <PanelSwitcher

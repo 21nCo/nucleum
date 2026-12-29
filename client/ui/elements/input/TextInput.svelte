@@ -282,7 +282,7 @@
   }
 
   function emitBlur() {
-    const blurEvent = new CustomEvent<void>("blur-sm");
+    const blurEvent = new CustomEvent<void>("blur");
     const callback = onBlurCallback;
     setTimeout(() => {
       if (typeof callback !== "function") return;

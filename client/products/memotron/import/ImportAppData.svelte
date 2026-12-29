@@ -554,7 +554,7 @@
         {/key}
       </div>
     </div>
-    <div class="flex flex-col items-center gap-2 w-full grow">
+    <div class="flex flex-col items-center gap-2 w-full flex-grow">
       {#if config.steps[activeStepIndex].description}
         <div
           class="text-fgs2 mr-auto dp:mt-4 w-full cw:text-b3 cw:text-left text-b2"

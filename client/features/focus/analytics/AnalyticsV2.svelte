@@ -116,7 +116,7 @@
   <div
     class="flex gap-8 w-full items-center justify-between portrait:px-4 portrait:py-2 portrait:pt-4 portrait:pb-2"
   >
-    <div class="flex gap-6 items-center grow">
+    <div class="flex gap-6 items-center flex-grow">
       {#if $view.isPortrait}
         <div class="flex flex-col gap-3 w-full">
           <div class="flex justify-between w-full">

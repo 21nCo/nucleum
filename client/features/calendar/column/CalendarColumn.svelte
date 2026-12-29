@@ -212,7 +212,7 @@
     </div>
   {/if}
   <div
-    class={cn("w-full grow", {
+    class={cn("w-full flex-grow", {
       "grid grid-cols-10": layout === CalendarColumnLayout.FULL,
       flex: layout !== CalendarColumnLayout.FULL,
       "gap-2 p-2 bg-bgs2": isCards
@@ -223,7 +223,7 @@
         {#if viewScale === TimeScaleUnit.DAY}
           <div
             class={cn(
-              "flex grow col-span-3",
+              "flex flex-grow col-span-3",
               isCards && cardRadius
             )}
           >
@@ -244,7 +244,7 @@
           !$view.isPortrait && selectedPanel === CalendarColumnPanel.Notes}
         <div
           class={cn(
-            "flex flex-col grow col-span-4",
+            "flex flex-col flex-grow col-span-4",
             cardClass ?? "border-l border-brs2"
           )}
         >

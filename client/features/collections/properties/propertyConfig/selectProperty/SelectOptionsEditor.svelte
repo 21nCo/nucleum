@@ -250,7 +250,7 @@
     />
   </div>
   <div
-    class="flex flex-col gap-6 grow p-3"
+    class="flex flex-col gap-6 flex-grow p-3"
     use:reorderList={{
       listId: "options",
       dragImage: "dragimage",

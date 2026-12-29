@@ -217,7 +217,7 @@
       "appmenuitem flex items-center cursor-pointer w-full",
       (layoutContext === LayoutContext.DEFAULT ||
         layoutContext === LayoutContext.MINIMIZED) && {
-        "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2 hover:bg-opacity-70":
+        "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2/70":
           isActive && isOutlineStyle,
         "hover:bg-bgs3-striped hover:border-chrome-cell-line": !isActive,
         [abg()]: isActive && !isOutlineStyle,
@@ -229,7 +229,7 @@
         "justify-between": isShowHotKeyHint
       },
       layoutContext === LayoutContext.THIN_WITH_LABEL && {
-        "bg-aps3 border-y text-aps1 hover:bg-aps2 hover:bg-opacity-70":
+        "bg-aps3 border-y text-aps1 hover:bg-aps2/70":
           isActive && !isShowLabel,
         "border-y border-transparent hover:bg-bgs3-striped hover:border-chrome-cell-line transition-all":
           !isActive && !isShowLabel,

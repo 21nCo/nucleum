@@ -38,7 +38,7 @@
     }}
     onChange={handleToggleChange}
   />
-  <div class="flex flex-col grow w-full">
+  <div class="flex flex-col flex-grow w-full">
     <Text content="Shortcuts" style={TextStyle.PANEL_HEADING_SMALL} />
     <EditCaptureShortcuts />
   </div>

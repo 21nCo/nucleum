@@ -98,7 +98,7 @@
     }
   }}
 >
-  <div class="flex py-3 w-full grow styledscroll">
+  <div class="flex py-3 w-full flex-grow styledscroll">
     <TaskRecords
       data={$taskStore.data}
       {accessPoint}

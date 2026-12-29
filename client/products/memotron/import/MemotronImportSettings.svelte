@@ -193,11 +193,11 @@
     }}
   />
 {:else}
-  <div class="flex flex-col gap-8 h-full grow">
+  <div class="flex flex-col gap-8 h-full flex-grow">
     <MemotronImportAppList />
-    <div class="flex flex-col w-full grow gap-3">
+    <div class="flex flex-col w-full flex-grow gap-3">
       <div class="text-left mo:text-b2">Import history</div>
-      <div class="flex w-full grow">
+      <div class="flex w-full flex-grow">
         {#if !importHistoryData || importHistoryData.length === 0}
           <EmptyStatusView size={Size.sm} subText="No import history found" />
         {:else}
