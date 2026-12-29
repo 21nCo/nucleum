@@ -204,7 +204,7 @@
       </span>
     {/if}
     <div
-      class="flex gap-2 flex-grow justify-start items-center truncate {isChecked &&
+      class="flex gap-2 flex-grow justify-start items-center text-ellipsis whitespace-nowrap {isChecked &&
         'line-through'}"
     >
       <TaskCheckbox
