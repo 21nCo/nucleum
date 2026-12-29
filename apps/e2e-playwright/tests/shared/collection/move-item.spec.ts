@@ -60,10 +60,10 @@ test.describe("move an item out of a collection @context-menu", () => {
       await ensureInAppOnHome(page);
       await expect(async () => {
         await page.goto(`${sectionPath}/all`, { waitUntil: "domcontentloaded" });
-        await expect(page.getByTestId("base-page-layer")).toHaveAttribute(
-          "data-layout-ready", "true"
-        );
       }).toPass({ timeout: 45_000 });
+      await expect(page.getByTestId("base-page-layer")).toHaveAttribute(
+        "data-layout-ready", "true", { timeout: 45_000 }
+      );
 
       const [first, second] = await seed.collections.collections(2, {
         resource,
