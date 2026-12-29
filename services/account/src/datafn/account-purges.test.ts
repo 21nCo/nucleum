@@ -1,11 +1,44 @@
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DISCOUNT_TIER_MODEL } from '../billing/eligibility/discount-tiers.schema.js';
+import { createAccountOwnedFiles } from '../files/server.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_PURGES_MODEL, createAccountPurges } from './account-purges.js';
 import type { SyncServer } from './server.js';
 
 const SETTLE_MS = 16 * 60 * 1000;
+
+it.each(['completing', 'publishing'])('keeps a purge queued while an upload is %s', async (status) => {
+  const { datafnDatabase, services } = createAccountTestHarness();
+  const filesDatabase = memoryAdapter({ debug: false });
+  const session = {
+    model: 'uploadSessions',
+    namespace: 'filefn',
+    where: [{ field: 'uploadSessionId', operator: 'eq' as const, value: 'test-session' }]
+  };
+  await filesDatabase.create({
+    model: session.model,
+    namespace: session.namespace,
+    data: { uploadSessionId: 'test-session', ownerId: 'user_gone', status }
+  });
+  let time = Date.parse('2026-12-20T12:00:00.000Z');
+  const purges = createAccountPurges({
+    database: async () => datafnDatabase,
+    regionId: services.regionId,
+    getSyncServer: services.getSyncServer,
+    getFiles: async () => ({ owned: createAccountOwnedFiles(filesDatabase), fileFn: null }),
+    accountExists: async () => false,
+    now: () => time
+  });
+
+  await purges.enqueue('user_gone');
+  expect((await purges.runDue()).waiting).toBe(1);
+  time += SETTLE_MS;
+  expect((await purges.runDue()).continuing).toBe(1);
+  await filesDatabase.update({ ...session, data: { status: 'completed' } });
+  expect((await purges.runDue()).purged).toBe(1);
+  expect(await filesDatabase.findOne(session)).toBeNull();
+});
 
 describe('identity placement retirement in the account purge', () => {
   it('tombstones the placement even while the data cleanup keeps failing', async () => {

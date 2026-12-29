@@ -13,6 +13,7 @@ container runs, and the account service runs in process on Node:
 | Processor | Reads | Writes |
 | --- | --- | --- |
 | `thumbnail` | PNG, JPEG, WebP, GIF, TIFF | `thumbnail-medium`: 512 px WebP |
+| `svg-raster` | SVG | `thumbnail-small`, `thumbnail-medium`, `thumbnail-large` and `render-full`: PNG rasters FileFn renders the SVG from; the original is served only as an attachment |
 | `pdf-preview` | PDF | `pdf-preview-page-1-medium`: the first page as 512 px WebP; a page sharp cannot render fails the run instead of recording a placeholder |
 | `heic-convert` | HEIC, HEIF | `converted`: PNG; `thumbnail-medium`: 512 px WebP |
 | `ocr` | images (HEIC and HEIF through their PNG) and PDFs (first 20 pages) | `ocr-text` |
@@ -28,7 +29,7 @@ Audio and video are not processed.
 The account service on Node loads the npm prebuilt sharp, whose libvips has
 no PDF loader and no HEVC decoder. It probes `sharp.format`
 (`detectNucleumCodecs`) and runs only what that sharp decodes: usually the
-image thumbnail and image OCR. It leaves out `pdf-preview`, PDF OCR,
+image thumbnail, SVG rasters and image OCR. It leaves out `pdf-preview`, PDF OCR,
 `heic-convert` and HEIC OCR, logging them once when the service first
 resolves FileFn (the first `/files` request or `file` deletion cascade). Full PDF
 and HEIC processing needs the container; on Node, PDFs and HEIC photos get no

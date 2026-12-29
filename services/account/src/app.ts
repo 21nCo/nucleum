@@ -420,7 +420,7 @@ export function buildAccountServices(
   };
   let fileFn: Promise<FileFn | null> | undefined;
   const getFileFn = () => {
-    fileFn ??= resolveFileFn(infra, regionId, auth).catch((error) => {
+    fileFn ??= resolveFileFn(infra, regionId, auth, accountExists).catch((error) => {
       fileFn = undefined;
       throw error;
     });
@@ -534,6 +534,9 @@ export function buildAccountServices(
         error,
         attempts: context.attempts
       });
+    },
+    onPendingPublicationWarning: (purgeId) => {
+      infra.logger.warn("nucleus account purge still waiting for an expired upload", { purgeId });
     }
   });
   const close = async (): Promise<void> => {
@@ -686,7 +689,8 @@ export function createApp(input: CreateAccountAppInput): Hono {
 async function resolveFileFn(
   infra: AccountInfra,
   regionId: string,
-  auth: AuthFnServer
+  auth: AuthFnServer,
+  accountExists: AccountExists
 ): Promise<FileFn | null> {
   const files = infra.files;
   const storage = files?.storage(regionId);
@@ -695,6 +699,7 @@ async function resolveFileFn(
   }
   return createAccountFileFn({
     auth,
+    accountExists,
     database: await resolveSyncDatabase(files.database),
     storage,
     stores: infra.stores,

@@ -56,7 +56,7 @@ describe("Nucleum processors and decoders", () => {
 
   it("leaves out the processors and OCR inputs the codecs cannot decode", () => {
     const processors = createNucleumProcessors({ codecs: { pdf: false, heic: true } });
-    expect(processors.map((processor) => processor.name)).toEqual(["thumbnail", "heic-convert", "ocr"]);
+    expect(processors.map((processor) => processor.name)).toEqual(["thumbnail", "svg-raster", "heic-convert", "ocr"]);
     const ocr = processors.find((processor) => processor.name === "ocr")!;
     expect(ocr.supportedMimeTypes).toContain("image/heic");
     expect(ocr.supportedMimeTypes).not.toContain("application/pdf");
