@@ -53,15 +53,17 @@ export function loadFocusStore<T>(
   const receive = (value: T) => {
     followAccount();
     const isFresh = unread.has(key);
-    if (isFresh && signal.error && !signal.loading) return;
+    if (isFresh && (signal.loading ? value !== undefined : signal.error)) return;
     if (unread.size) saved = structuredClone(value);
+    const didRead = isFresh && value !== undefined;
+    if (didRead) unread.delete(key);
     load(value, isFresh);
-    if (!isFresh || signal.loading || value === undefined) return;
-    unread.delete(key);
-    if (unread.size) return;
+    if (!didRead || unread.size) return;
     if (isReloadNeeded) {
       isReloadNeeded = false;
-      for (const reload of reloads.values()) reload();
+      for (const [loadedKey, reload] of reloads) {
+        if (loadedKey !== key) reload();
+      }
     }
     const refresh = pendingRecentsRefresh;
     pendingRecentsRefresh = undefined;

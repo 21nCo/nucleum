@@ -1314,8 +1314,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       await finishing;
     }
     if (account !== datafn.currentNamespace()) return;
-    if (this.get().isSessionRunning)
+    if (this.get().isSessionRunning) {
+      if (!canSaveFocus()) return;
       await activeSession.finishSession({ isQuickStartSwitch: true });
+    }
     if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();
