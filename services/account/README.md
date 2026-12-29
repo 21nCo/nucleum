@@ -699,9 +699,11 @@ Use `-- --replace` to update existing Secrets Store values:
 npm --workspace @21n/account-service run secrets:sync:dev -- --replace
 ```
 
-The sync script reads `services/account/.env.local` first, then
-`services/account/.env.<env>`, with the environment-specific file taking
-precedence (shell environment variables win over both).
+For values copied into the store, including the shared dev
+`FILEFN_R2_ACCOUNT_ID`, the sync script reads `services/account/.env.local`
+first and then `services/account/.env.<env>`. The environment-specific file
+takes precedence. Shell variables can override the Cloudflare credentials
+and the Secrets Store ID used to connect.
 
 Local and dev (21n-dev account) read only `CLOUDFLARE_DEV_ACCOUNT_ID` and
 `CLOUDFLARE_DEV_API_TOKEN` (set per environment by `cloudflareCredentialsEnv`)
