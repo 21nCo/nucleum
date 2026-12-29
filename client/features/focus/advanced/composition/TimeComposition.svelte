@@ -15,10 +15,7 @@
   } from "@21n/ui/elements/switcher/switcher.enum";
   import PresetPicker from "@nucleum/features/focus/advanced/composition/PresetPicker.svelte";
   import { onMount } from "svelte";
-  import {
-    SessionCompositionType,
-    type SessionComposition
-  } from "@nucleum/features/focus/sessionComposition.type";
+  import { SessionCompositionType } from "@nucleum/features/focus/sessionComposition.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import ComposeTotalsText from "@nucleum/features/focus/advanced/composition/ComposeTotalsText.svelte";
 
@@ -26,7 +23,6 @@
   import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
   import { deepCopy } from "@21n/shared-utils/obj.utils";
-  import { logger } from "@nucleum/client/runtime/logging/logger";
   import { cn } from "@21n/ui/environment/presentation";
   import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
 
@@ -46,19 +42,6 @@
       return;
     selectedDynamicDuration = Number(event.detail.value);
     activeSession.onSliderDurationChange(selectedDynamicDuration);
-  }
-  async function onCompositionChanges(event?: CustomEvent<SessionComposition>) {
-    const compositionDraft = event?.detail ?? visibleComposition;
-    advancedCompositionDraft.set(deepCopy(compositionDraft));
-    logger.log({
-      at: "onCompositionChanges",
-      composition: deepCopy(compositionDraft)
-    });
-    await activeSession.modify(
-      { composition: deepCopy(compositionDraft) },
-      { isPersist: false }
-    );
-    activeSession.onComposeComplete();
   }
   function onModeSwitch(event: any) {
     selectedMode = event.detail === "Presets" ? 0 : 1;
@@ -137,7 +120,7 @@
             composition={visibleComposition}
             startInConfig={$compositionReset?.startInConfig}
             isActiveSessionContext={true}
-            compositionChangeHandler={onCompositionChanges}
+            compositionChangeHandler={() => activeSession.onComposeComplete()}
             isShowSave={true}
           />
         {/key}

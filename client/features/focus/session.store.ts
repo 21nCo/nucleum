@@ -151,6 +151,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
+  private hasEditedAccountDraftReminder = false;
   private readonly accountResetDraft = writable<{
     composition: SessionComposition;
     startInConfig?: boolean;
@@ -242,7 +243,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
   }
 
-  /** Applies the settled reminder while the draft still uses the default. */
+  /** Applies the settled reminder when the account draft's reminder is untouched. */
   private applyAccountDraftReminder(breakReminder: number) {
     const reset = get(this.accountResetDraft);
     const sharedDraft = get(advancedCompositionDraft);
@@ -250,6 +251,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     const draft = sharedDraft ?? session.composition;
     if (
       !reset ||
+      this.hasEditedAccountDraftReminder ||
       session.isSessionRunning ||
       draft.id !== reset.composition.id ||
       draft.breakReminder !== reset.composition.breakReminder ||
@@ -474,6 +476,13 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     const session = this.get();
     const composition = session.composition;
     if (!composition) return;
+    const resetDraft = get(this.accountResetDraft)?.composition;
+    if (
+      resetDraft?.id === composition.id &&
+      resetDraft.breakReminder !== composition.breakReminder
+    ) {
+      this.hasEditedAccountDraftReminder = true;
+    }
     let intervals: ISessionInterval[] = [];
     let sessionType = session.type;
     let plannedDuration = session.plannedDuration;
@@ -546,7 +555,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         }),
         currentBlockId: intervals[0].id
       },
-      { isPersist }
+      { isPersist: isPersist && (this.isInitialized || !resetDraft) }
     );
     function countup() {
       intervals = [
@@ -799,6 +808,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   async loader(savedSessionStore: IActiveSessionStore | undefined) {
     if (savedSessionStore === undefined) {
       this.isInitialized = false;
+      this.hasEditedAccountDraftReminder = false;
       if (this.get().currentSessionId || this.hasPresentedRunningSessionUi) {
         this.resetSessionUi(true);
       } else {
@@ -830,7 +840,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       const currentValue = this.get();
       modalEvent.hide(PointronEvent.SESSION_FINISHED);
       this.accountResetDraft.set(undefined);
-      this.presentRunningSessionUi(savedSessionStore, isFirstReadAfterReset);
+      if (isFirstReadAfterReset) advancedCompositionDraft.set(undefined);
+      this.presentRunningSessionUi(savedSessionStore);
       this.modify(
         {
           ...savedSessionStore,
@@ -888,19 +899,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /**
    * Opens zen or the mini player for a restored running session once.
    */
-  private presentRunningSessionUi(
-    savedSessionStore: IActiveSessionStore,
-    isAfterAccountReset = false
-  ) {
+  private presentRunningSessionUi(savedSessionStore: IActiveSessionStore) {
     if (this.hasPresentedRunningSessionUi) return;
-    const params = isAfterAccountReset
-      ? new URLSearchParams(window.location.search)
-      : undefined;
-    if (params?.has(AccessMode.PAGE) && params.get(AppSearchParam.MAX) === "true") {
-      player.showMini(PointronAction.FOCUS_PLAYER);
-      this.hasPresentedRunningSessionUi = true;
-      return;
-    }
     const isRestored =
       fullScreen.get()?.path === PointronAction.FULL_SCREEN_FOCUS ||
       fullScreen.restore();

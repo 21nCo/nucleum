@@ -298,6 +298,23 @@ describe("account changes with live DataFn readers", () => {
     expect(goto).toHaveBeenCalledTimes(1);
   });
 
+  it("restores an incoming Advanced session in full-screen Focus over a resource page", async () => {
+    const read = hold();
+    const current = settings("current", 11);
+    current[Resource.pointSessionSnapshotv2].isQuickStartOn = false;
+    const previousUrl = window.location.href;
+    window.history.replaceState(null, "", "/calendar?page=node%3Aforeground&max=true");
+    cleanups.push(() => window.history.replaceState(null, "", previousUrl));
+    cleanups.push(() => fullScreen.hide(false));
+
+    await connect("current", { values: current, query: () => read.promise });
+    read.release();
+
+    await vi.waitFor(() => expect(activeSession.get().isSessionRunning).toBe(true));
+    expect(fullScreen.get().path).toBe(PointronAction.FULL_SCREEN_FOCUS);
+    expect(player.get().isMiniOn).toBe(false);
+  });
+
   it("clears inactive Focus configuration before the new account read settles", async () => {
     const reads = hold();
     const saved = vi.fn();
@@ -387,6 +404,7 @@ describe("account changes with live DataFn readers", () => {
   it.each([
     { editor: "open", draftReminder: undefined, expectedReminder: 42 * 60 },
     { editor: "open", draftReminder: 0, expectedReminder: 0 },
+    { editor: "reminder set back to default", draftReminder: 30 * 60, expectedReminder: 30 * 60 },
     { editor: "reopened", draftReminder: undefined, expectedReminder: 42 * 60 },
     { editor: "closed", draftReminder: undefined, expectedReminder: 42 * 60 },
     { editor: "mode selected", draftReminder: undefined, expectedReminder: 42 * 60 }
@@ -426,10 +444,14 @@ describe("account changes with live DataFn readers", () => {
     if (editor === "reopened") activeSession.initializeCompositionEditor();
     const reset = get(activeSession.compositionReset);
     if (draftReminder !== undefined) {
-      advancedCompositionDraft.set({
-        ...activeSession.get().composition,
-        breakReminder: draftReminder
-      });
+      for (const breakReminder of editor === "reminder set back to default"
+        ? [25 * 60, draftReminder]
+        : [draftReminder]) {
+        const composition = { ...activeSession.get().composition, breakReminder };
+        advancedCompositionDraft.set(composition);
+        await activeSession.modify({ composition }, { isPersist: false });
+        activeSession.onComposeComplete(false);
+      }
     }
     if (editor === "mode selected") {
       const composition = {
@@ -464,6 +486,53 @@ describe("account changes with live DataFn readers", () => {
       expect(activeSession.get().composition.type).toBe(SessionCompositionType.TOTAL_DURATION);
       expect(activeSession.get().plannedDuration).toBe(17 * 60);
     }
+  });
+
+  it("keeps Custom changes local while a running countdown is loading", async () => {
+    const read = hold();
+    const current = settings("current", 11);
+    const snapshot = current[Resource.pointSessionSnapshotv2];
+    snapshot.type = SessionType.COUNTDOWN;
+    snapshot.plannedDuration = 17 * 60;
+    snapshot.composition = {
+      ...snapshot.composition,
+      type: SessionCompositionType.TOTAL_DURATION,
+      totalDuration: snapshot.plannedDuration
+    };
+    snapshot.currentBlockId = snapshot.intervals[0].id;
+    snapshot.intervals = [{
+      ...snapshot.intervals[0],
+      start: snapshot.start,
+      duration: snapshot.plannedDuration
+    }];
+    const saved = vi.fn();
+    advancedCompositionDraft.set(defaultSession.composition);
+    cleanups.push(() => advancedCompositionDraft.set(undefined));
+    await connect("current", {
+      values: current,
+      query: () => read.promise,
+      mutation: saved
+    });
+    const composition = {
+      ...activeSession.get().composition,
+      type: SessionCompositionType.COUNTUP
+    };
+    advancedCompositionDraft.set(composition);
+    await activeSession.modify({ composition }, { isPersist: false });
+    const modify = vi.spyOn(activeSession, "modify");
+    activeSession.onComposeComplete();
+
+    expect(activeSession.get().type).toBe(SessionType.COUNTUP);
+    expect(modify).toHaveBeenLastCalledWith(expect.anything(), { isPersist: false });
+    read.release();
+    await vi.waitFor(() => expect(activeSession.get().currentSessionId).toBe(snapshot.currentSessionId));
+
+    expect(activeSession.get().isSessionRunning).toBe(true);
+    expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
+    expect(activeSession.get().composition).toEqual(snapshot.composition);
+    expect(activeSession.get().plannedDuration).toBe(snapshot.plannedDuration);
+    expect(get(advancedCompositionDraft)).toBeUndefined();
+    expect(saved).not.toHaveBeenCalled();
   });
 
   it("starts a fixed-end timer picked before the incoming session read", async () => {
