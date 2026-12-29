@@ -5,6 +5,7 @@ import {
 import { buildSessionCompletion } from "./session-completion";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { AccessMode } from "@nucleum/datafn/resource.type";
 import {
   type IActiveSessionStore,
   type IFocusItemsStore,
@@ -20,7 +21,10 @@ import {
 } from "@nucleum/features/focus/composition.utils";
 import { get, readonly, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
-import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
+import {
+  pointronPreferences,
+  seedLocalPreferences
+} from "@nucleum/features/focus/preferences.store";
 import {
   SessionCompositionType,
   type SessionComposition,
@@ -30,6 +34,8 @@ import modalEvent, {
   fullScreen,
   player
 } from "@nucleum/shell/overlays/modal.store";
+import { navigation } from "@nucleum/shell/navigation/navigation";
+import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import {
   toasts,
   fullPageLoadingScreen
@@ -145,7 +151,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private readonly accountResetDraft = writable<SessionComposition>();
+  private readonly accountResetDraft = writable<{
+    composition: SessionComposition;
+    startInConfig?: boolean;
+  } | undefined>();
   /** Changes when a mounted editor must reload the account's draft. */
   readonly compositionReset = readonly(this.accountResetDraft);
   private finishing?: Promise<unknown>;
@@ -199,39 +208,67 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     clearInterval(this.idleTimer);
   }
 
-  shallowReset() {
+  shallowReset(isAccountReset = false) {
     this.clearTimers();
     this.hasPresentedRunningSessionUi = false;
-    fullScreen.hide(false);
+    if (isAccountReset) this.hideAccountFocusOverlay();
+    else fullScreen.hide(false);
     player.reset();
     scheduledNotifications.reset();
   }
 
-  private resetSessionUi() {
-    this.shallowReset();
+  /** Removes the outgoing Focus overlay without changing the foreground page. */
+  private hideAccountFocusOverlay() {
+    const params =
+      typeof window === "undefined"
+        ? undefined
+        : new URLSearchParams(window.location.search);
+    const overlay = params?.get(AccessMode.OVERLAY);
+    const focus = PointronAction.FULL_SCREEN_FOCUS;
+    const isTracked = fullScreen.get().path === focus;
+    if ((overlay && overlay !== focus) || params?.has(AccessMode.PAGE)) {
+      if (isTracked) fullScreen.set({ path: undefined });
+      if (overlay === focus) navigation.toggleSearchParam([AccessMode.OVERLAY]);
+    } else if (isTracked) {
+      fullScreen.hide(false);
+    } else if (overlay === focus) {
+      navigation.toggleSearchParam([AccessMode.OVERLAY, AppSearchParam.MAX]);
+    }
+  }
+
+  private resetSessionUi(isAccountReset = false) {
+    this.shallowReset(isAccountReset);
     modalEvent.hide(PointronEvent.SESSION_FINISHED);
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
   }
 
-  /** Applies the account's reminder only while the reset draft is untouched. */
+  /** Applies the settled reminder while the draft still uses the default. */
   private applyAccountDraftReminder(breakReminder: number) {
-    const draft = get(this.accountResetDraft);
+    const reset = get(this.accountResetDraft);
     const sharedDraft = get(advancedCompositionDraft);
     const session = this.get();
-    if (!draft || (sharedDraft ?? session.composition) !== draft) return;
-    if (draft.breakReminder === breakReminder) return;
+    const draft = sharedDraft ?? session.composition;
+    if (
+      !reset ||
+      session.isSessionRunning ||
+      draft.id !== reset.composition.id ||
+      draft.breakReminder !== reset.composition.breakReminder ||
+      draft.breakReminder === breakReminder
+    ) return;
     const composition = { ...draft, breakReminder };
-    if (session.composition === draft) {
-      this.modify({ composition }, { isPersist: false });
-    }
+    this.modify({ composition }, { isPersist: false });
     if (sharedDraft) advancedCompositionDraft.set(composition);
-    this.accountResetDraft.set(composition);
+    this.accountResetDraft.set({
+      composition,
+      startInConfig:
+        reset.startInConfig || (!!sharedDraft && draft !== reset.composition)
+    });
   }
 
   /** Opens the editor with the session draft, retaining an account reset in progress. */
   initializeCompositionEditor() {
     const composition = this.get().composition;
-    const resetDraft = get(this.accountResetDraft);
+    const resetDraft = get(this.accountResetDraft)?.composition;
     const sharedDraft = get(advancedCompositionDraft);
     if (sharedDraft && sharedDraft === resetDraft) return;
     advancedCompositionDraft.set(
@@ -243,9 +280,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * Completely resets the session store
    * @returns brand new session store with seed values
    */
-  reset() {
+  reset(isAccountReset = false) {
     logger.log("session store reset");
-    this.resetSessionUi();
+    this.resetSessionUi(isAccountReset);
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
     newSession.notes = undefined;
     newSession.pendingCompletion = undefined;
@@ -763,18 +800,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (savedSessionStore === undefined) {
       this.isInitialized = false;
       if (this.get().currentSessionId || this.hasPresentedRunningSessionUi) {
-        this.resetSessionUi();
+        this.resetSessionUi(true);
       } else {
         this.clearTimers();
       }
       const emptySession = deepCopy(seedSessionStore);
+      emptySession.composition.breakReminder = seedLocalPreferences.breakReminder;
       this._set(emptySession);
       currentFocusItem.set(undefined);
       const previousDraft = get(advancedCompositionDraft);
       advancedCompositionDraft.set(
         previousDraft ? emptySession.composition : undefined
       );
-      this.accountResetDraft.set(emptySession.composition);
+      this.accountResetDraft.set({ composition: emptySession.composition });
       modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
       modalEvent.hide(PointronAction.COMPOSE_TIME_MODAL);
       return;
@@ -791,7 +829,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     ) {
       const currentValue = this.get();
       modalEvent.hide(PointronEvent.SESSION_FINISHED);
-      this.presentRunningSessionUi(savedSessionStore);
+      this.accountResetDraft.set(undefined);
+      this.presentRunningSessionUi(savedSessionStore, isFirstReadAfterReset);
       this.modify(
         {
           ...savedSessionStore,
@@ -811,15 +850,21 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         savedSessionStore.state === SessionState.PRE_FINISHED) &&
       !this.isClosedSession(savedSessionStore)
     ) {
-      this.shallowReset();
+      this.accountResetDraft.set(undefined);
+      this.shallowReset(isFirstReadAfterReset);
       requireCommandHost().runAction(PointronEvent.SESSION_FINISHED);
       this.modify(savedSessionStore, { isPersist: false });
     } else {
-      const draft = get(advancedCompositionDraft) ?? this.get().composition;
-      savedSessionStore = this.reset();
+      const { composition, end } = this.get();
+      const draft = get(advancedCompositionDraft) ?? composition;
+      const isFixedEndDraft =
+        isFirstReadAfterReset && draft.type === SessionCompositionType.END_TIME_FIXED;
+      savedSessionStore = this.reset(isFirstReadAfterReset);
       if (isFirstReadAfterReset) savedSessionStore.composition = draft;
+      if (isFixedEndDraft) savedSessionStore.end = end;
       this.modify(savedSessionStore, { isPersist: false });
       this.applyAccountDraftReminder(get(pointronPreferences).breakReminder);
+      if (isFixedEndDraft) this.onComposeComplete(false);
     }
     this.propagateMessageToParent(savedSessionStore);
   }
@@ -843,8 +888,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /**
    * Opens zen or the mini player for a restored running session once.
    */
-  private presentRunningSessionUi(savedSessionStore: IActiveSessionStore) {
+  private presentRunningSessionUi(
+    savedSessionStore: IActiveSessionStore,
+    isAfterAccountReset = false
+  ) {
     if (this.hasPresentedRunningSessionUi) return;
+    const params = isAfterAccountReset
+      ? new URLSearchParams(window.location.search)
+      : undefined;
+    if (params?.has(AccessMode.PAGE) && params.get(AppSearchParam.MAX) === "true") {
+      player.showMini(PointronAction.FOCUS_PLAYER);
+      this.hasPresentedRunningSessionUi = true;
+      return;
+    }
     const isRestored =
       fullScreen.get()?.path === PointronAction.FULL_SCREEN_FOCUS ||
       fullScreen.restore();
@@ -1211,6 +1267,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @returns
    */
   async startSession(isQuickStart: boolean = false) {
+    this.accountResetDraft.set(undefined);
     const advancedDraft = get(advancedCompositionDraft);
     if (!isQuickStart && advancedDraft) {
       this.modify(

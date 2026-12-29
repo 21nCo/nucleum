@@ -7,7 +7,9 @@ import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
 import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
-import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
+import { pointronPreferences, seedLocalPreferences } from "@nucleum/features/focus/preferences.store";
+import { SessionType } from "@nucleum/features/focus/logs/log.type";
+import { SessionCompositionType } from "@nucleum/features/focus/sessionComposition.type";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
   activeSession,
@@ -22,8 +24,9 @@ import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.stor
 import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
+import { navigation } from "@nucleum/shell/navigation/navigation";
 import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
-import modalEvent, { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import modalEvent, { fullScreen, player } from "@nucleum/shell/overlays/modal.store";
 import {
   canReadLaterPages,
   signalWhileVisible
@@ -259,6 +262,42 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.isInitialized).toBe(false);
   });
 
+  it("removes an outgoing Focus overlay under a full-screen resource page", async () => {
+    const reads = hold();
+    const previous = settings("previous", 9);
+    await connect("previous", { values: previous });
+    await vi.waitFor(() => expect(activeSession.get().isSessionRunning).toBe(true));
+    expect(player.get().isMiniOn).toBe(true);
+    const focus = PointronAction.FULL_SCREEN_FOCUS;
+    fullScreen.show(focus);
+    const previousUrl = window.location.href;
+    window.history.replaceState(
+      null,
+      "",
+      `/calendar?page=node%3Aforeground&max=true&overlay=${focus}`
+    );
+    cleanups.push(() => window.history.replaceState(null, "", previousUrl));
+    const hide = vi.spyOn(fullScreen, "hide");
+    const goto = vi.spyOn(navigation, "gotoPath").mockImplementation(async (href) => {
+      window.history.replaceState(null, "", String(href));
+    });
+
+    await connect("current", { query: () => reads.promise });
+
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    expect(player.get().isMiniOn).toBe(false);
+    expect(fullScreen.get().path).toBeUndefined();
+    expect(hide).not.toHaveBeenCalled();
+    expect(goto).toHaveBeenCalledTimes(1);
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("page")).toBe("node:foreground");
+    expect(params.get("max")).toBe("true");
+    expect(params.has("overlay")).toBe(false);
+    reads.release();
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    expect(goto).toHaveBeenCalledTimes(1);
+  });
+
   it("clears inactive Focus configuration before the new account read settles", async () => {
     const reads = hold();
     const saved = vi.fn();
@@ -285,7 +324,10 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.isInitialized).toBe(false);
     expect(activeSession.get()).toEqual({
       ...defaultSession,
-      composition: { ...defaultSession.composition, breakReminder: 0 }
+      composition: {
+        ...defaultSession.composition,
+        breakReminder: seedLocalPreferences.breakReminder
+      }
     });
     expect(get(advancedCompositionDraft)).toEqual(activeSession.get().composition);
     expect(fullScreen.get().path).toBe("test-other-fullscreen");
@@ -346,7 +388,8 @@ describe("account changes with live DataFn readers", () => {
     { editor: "open", draftReminder: undefined, expectedReminder: 42 * 60 },
     { editor: "open", draftReminder: 0, expectedReminder: 0 },
     { editor: "reopened", draftReminder: undefined, expectedReminder: 42 * 60 },
-    { editor: "closed", draftReminder: undefined, expectedReminder: 42 * 60 }
+    { editor: "closed", draftReminder: undefined, expectedReminder: 42 * 60 },
+    { editor: "mode selected", draftReminder: undefined, expectedReminder: 42 * 60 }
   ])("starts Focus with reminder $expectedReminder after preferences settle with the editor $editor", async ({
     editor,
     draftReminder,
@@ -388,6 +431,15 @@ describe("account changes with live DataFn readers", () => {
         breakReminder: draftReminder
       });
     }
+    if (editor === "mode selected") {
+      const composition = {
+        ...activeSession.get().composition,
+        type: SessionCompositionType.TOTAL_DURATION,
+        totalDuration: 17 * 60
+      };
+      advancedCompositionDraft.set(composition);
+      await activeSession.modify({ composition }, { isPersist: false });
+    }
     preferenceRead.release();
     await vi.waitFor(() =>
       expect(pointronPreferences.get().breakReminder).toBe(42 * 60)
@@ -399,7 +451,7 @@ describe("account changes with live DataFn readers", () => {
     }
     if (draftReminder === undefined) {
       expect(get(activeSession.compositionReset)).not.toBe(reset);
-      expect(get(activeSession.compositionReset)?.breakReminder).toBe(expectedReminder);
+      expect(get(activeSession.compositionReset)?.composition.breakReminder).toBe(expectedReminder);
       expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
     } else {
       expect(get(activeSession.compositionReset)).toBe(reset);
@@ -408,6 +460,48 @@ describe("account changes with live DataFn readers", () => {
     await activeSession.startSession();
 
     expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
+    if (editor === "mode selected") {
+      expect(activeSession.get().composition.type).toBe(SessionCompositionType.TOTAL_DURATION);
+      expect(activeSession.get().plannedDuration).toBe(17 * 60);
+    }
+  });
+
+  it("starts a fixed-end timer picked before the incoming session read", async () => {
+    const read = hold();
+    await connect("previous");
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(
+      () => { vi.unstubAllGlobals(); },
+      () => advancedCompositionDraft.set(undefined),
+      () => fullScreen.hide(false)
+    );
+    await connect("current", {
+      query: async ({ filters }) => {
+        const id = typeof filters.id === "string" ? filters.id : filters.id?.eq;
+        if (id === `kv:${Resource.pointSessionSnapshotv2}`) await read.promise;
+      }
+    });
+    expect(activeSession.isInitialized).toBe(false);
+    const end = new Date(Date.now() + 17 * 60 * 1000);
+    const composition = {
+      ...activeSession.get().composition,
+      type: SessionCompositionType.END_TIME_FIXED
+    };
+    advancedCompositionDraft.set(composition);
+    await activeSession.modify({ composition, end }, { isPersist: false });
+    activeSession.onComposeComplete(false);
+    expect(activeSession.isInitialized).toBe(false);
+
+    read.release();
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    expect(activeSession.get().composition.type).toBe(SessionCompositionType.END_TIME_FIXED);
+    expect(activeSession.get().end).toEqual(end);
+    expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
+
+    await activeSession.startSession();
+    expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
+    expect(activeSession.get().end).toEqual(end);
   });
 
   it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {

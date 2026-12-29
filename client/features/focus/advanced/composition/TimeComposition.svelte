@@ -135,6 +135,7 @@
           <ComposeDuration
             {parentBgIndex}
             composition={visibleComposition}
+            startInConfig={$compositionReset?.startInConfig}
             isActiveSessionContext={true}
             compositionChangeHandler={onCompositionChanges}
             isShowSave={true}
