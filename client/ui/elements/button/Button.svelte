@@ -23,6 +23,7 @@
     parentBgIndex = 1,
     label = undefined,
     class: className = "",
+    justifyContent = "center",
     variant = ButtonVariant.SECONDARY,
     type: buttonType = undefined,
     size: requestedSize = Size.md,
@@ -62,6 +63,7 @@
     parentBgIndex?: number;
     label?: string | undefined;
     class?: string;
+    justifyContent?: "center" | "between";
     variant?: ButtonVariant;
     type?: "primary" | "secondary" | "danger" | ButtonVariant | undefined;
     size?: Size.xs | Size.sm | Size.md | Size.lg;
@@ -210,7 +212,8 @@
   }}
   type="button"
   class={cn(
-    "relative flex flex-row justify-center items-center",
+    "relative flex flex-row items-center",
+    justifyContent === "between" ? "justify-between" : "justify-center",
     {
       "opacity-70 cursor-not-allowed hover:opacity-50": isDisabled || isLoading,
       "gap-4": size === Size.lg,

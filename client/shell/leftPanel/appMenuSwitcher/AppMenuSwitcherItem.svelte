@@ -329,7 +329,7 @@
         <div
           class={cn({
             "text-b2": layoutContext === LayoutContext.DEFAULT,
-            "text-b4 w-18 truncate":
+            "text-b4 truncate":
               layoutContext === LayoutContext.THIN_WITH_LABEL,
             "text-aps1":
               layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,

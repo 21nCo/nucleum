@@ -210,7 +210,7 @@
                 class={cn("truncate", {
                   "block max-w-40 text-b2":
                     layoutContext === LayoutContext.DEFAULT,
-                  "block w-18 text-b4 text-center":
+                  "block text-b4 text-center":
                     layoutContext === LayoutContext.THIN_WITH_LABEL,
                   "text-aps1":
                     layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,
