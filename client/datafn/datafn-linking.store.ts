@@ -43,7 +43,8 @@ function assertRelationSelection(
   }
 }
 
-function resolveRelationMutation(input: {
+/** Builds a DataFn relation write for a batch or transaction. */
+export function resolveRelationMutation(input: {
   source: DatafnRelationSource;
   targetId: string;
   targetResource: Resource;

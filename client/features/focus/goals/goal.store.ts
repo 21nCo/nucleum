@@ -357,6 +357,8 @@ export function resolveObjectiveContextMenu(
   accessPoint: ResourceAccessPoint,
   params?: {
     accessPointId?: IRecordId;
+    /** Collection the objective is shown in, which "Move to..." takes it out of. */
+    collectionId?: IRecordId;
   }
 ): IContextMenu {
   const resourceActions = new ResourceActions(
@@ -393,6 +395,9 @@ export function resolveObjectiveContextMenu(
       ...resourceActions.selectIfSupported(accessPoint, params?.accessPointId),
       resourceActions.star(),
       resourceActions.addToCollection(),
+      ...(accessPoint === ResourceAccessPoint.COLLECTION
+        ? resourceActions.moveTo(params?.collectionId)
+        : []),
       resourceActions.edit(accessPoint),
       resourceActions.copyLink()
     ];

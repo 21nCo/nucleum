@@ -67,6 +67,7 @@
     isOpenInPlace = false,
     size = Size.md,
     accessPoint = ResourceAccessPoint.BROWSER,
+    collectionId = undefined,
     accessPointState = ResourceAccessPointState.DEFAULT,
     isPreventDefault = false,
     width = 290,
@@ -81,6 +82,8 @@
     isOpenInPlace?: boolean;
     size?: Size.sm | Size.md;
     accessPoint?: ResourceAccessPoint;
+    /** Collection these records are shown in, if any. */
+    collectionId?: string;
     accessPointState?: ResourceAccessPointState;
     isPreventDefault?: boolean;
     width?: number;
@@ -396,6 +399,7 @@
               item={asGoal(item)}
               {accessPoint}
               accessPointId={item.id}
+              {collectionId}
               {arrangement}
               {visibleProps}
               onClick={(e) => handleClick(e, item)}
@@ -435,6 +439,7 @@
             item={asGoal(item)}
             {accessPoint}
             accessPointId={item.id}
+            {collectionId}
             {arrangement}
             {visibleProps}
             onClick={(e) => handleClick(e, item)}

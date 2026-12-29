@@ -15,6 +15,8 @@ export interface RecordListProps {
   isOpenInPlace?: boolean;
   size?: Size.sm | Size.md;
   accessPoint?: ResourceAccessPoint;
+  /** Collection these records are shown in, if any. */
+  collectionId?: string;
   accessPointState?: ResourceAccessPointState;
   isPreventDefault?: boolean;
   width?: number;

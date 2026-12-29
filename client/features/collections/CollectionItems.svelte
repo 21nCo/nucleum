@@ -150,6 +150,7 @@
     data={items}
     {arrangement}
     {accessPoint}
+    collectionId={accessPointId}
     {visibleProps}
   />
 {/if}
