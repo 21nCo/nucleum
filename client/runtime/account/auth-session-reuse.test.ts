@@ -324,11 +324,11 @@ describe("a region change while an account is signed in", () => {
   const storedAccount = async () =>
     JSON.parse((await clientStorage.get(ClientStorageKey.USER_INFO)) ?? "null");
 
-  async function signInFirstAccount() {
-    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo);
+  async function loadFirstAccount(region = "insouth") {
+    await clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region });
     account.set({
       userId: "first",
-      userInfo,
+      userInfo: { ...userInfo, region },
       dataMode: UserDataMode.CLOUD,
       sessionType: UserSessionType.RETURNING
     });
@@ -351,7 +351,7 @@ describe("a region change while an account is signed in", () => {
     await authClient();
   };
 
-  beforeEach(signInFirstAccount);
+  beforeEach(() => loadFirstAccount());
 
   afterEach(() => {
     account.set(originalAccount);
@@ -384,10 +384,24 @@ describe("a region change while an account is signed in", () => {
     }
   );
 
+  it("checks once more when the account of the session is first loaded with another region", async () => {
+    await clientStorage.remove(ClientStorageKey.USER_INFO);
+    account.set(originalAccount);
+    const loadAccount = async () => {
+      await loadFirstAccount("useast");
+      await authClient();
+    };
+    await expect(checkDuring(loadAccount, firstAccount)).resolves.toMatchObject({
+      status: "authenticated",
+      session: firstAccount
+    });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the account signed in at whichever step another region is asked for", async () => {
     for (let step = 0; step < 30; step += 1) {
       await clearStoredCloudAuthState();
-      await signInFirstAccount();
+      await loadFirstAccount();
       await authClient();
       const checked = resolveAuthSession();
       for (let tick = 0; tick < step; tick += 1) await Promise.resolve();
@@ -424,7 +438,7 @@ describe("a region change while an account is signed in", () => {
     serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
     const { get } = clientStorage;
     const held = waitForResponse();
-    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+    const reads = vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
       const value = await get.call(clientStorage, key);
       const isRegionConfirmed = serveRegion.mock.calls.length > 0;
       if (key === ClientStorageKey.USER_INFO && isRegionConfirmed) await held.pending;
@@ -436,7 +450,7 @@ describe("a region change while an account is signed in", () => {
     });
     controller.abort();
     held.respond(new Response());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all(reads.mock.results.map((read) => read.value));
     expect((await storedAccount()).region).toBe("insouth");
     expect(account.get().userInfo?.region).toBe("insouth");
   });

@@ -35,16 +35,21 @@ type NucleumAuthClient = AuthFnRegionalClient &
   AuthFnSocialHandoffClient &
   AuthFnSessionReuseClient;
 
-let sharedClient: { region: string; client: NucleumAuthClient } | undefined;
+let sharedClient:
+  | { region: string; accountId?: string; client: NucleumAuthClient }
+  | undefined;
 let accountIdentityVersion = 0;
 let sessionVersion = 0;
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
  * Shares one client while its region and cookie prefix apply. The region
- * defaults to the account's (see `resolveAccountRegion`); another region
- * replaces the shared client. Isolated operations get a client of their own,
- * which stores no region and moves no account once `signal` has aborted.
+ * defaults to the account's (see `resolveAccountRegion`). Another region
+ * replaces the client and drops its session answer; it ends the identity only
+ * when the stored account has changed since the last call. An account this tab
+ * has loaded and stored since then is no change. Isolated operations get a
+ * client of their own, which stores no region and moves no account once `signal`
+ * has aborted.
  */
 export const authClient = async (
   params?:
@@ -57,8 +62,13 @@ export const authClient = async (
       canStoreRegion: () => !params.signal?.aborted
     });
   }
+  const accountId = await readStoredAccountId();
   if (sharedClient?.region !== region) {
-    if (sharedClient) invalidateAccountIdentity();
+    if (sharedClient) {
+      const previousId = sharedClient.accountId ?? account.get()?.userInfo?.id;
+      if (previousId === accountId) invalidateAuthSession();
+      else invalidateAccountIdentity();
+    }
     sharedClient = {
       region,
       client: fenceSignOut(createRegionalAuthClient(region, { reuseSession: true }))
@@ -67,9 +77,16 @@ export const authClient = async (
       document.addEventListener("visibilitychange", invalidateSessionOnVisibility);
     }
   }
+  sharedClient.accountId = accountId;
   sharedClient.client.setCurrentRegionId(region);
   return sharedClient.client;
 };
+
+/** Reads whose account all tabs share; undefined with none or an unreadable one. */
+async function readStoredAccountId(): Promise<string | undefined> {
+  const stored = await clientStorage.get(ClientStorageKey.USER_INFO).catch(() => null);
+  return resolveStoredUserInformation(stored)?.id;
+}
 
 /** Drops the session answer and fences pending work that could still publish it. */
 export function invalidateAuthSession(): void {
@@ -531,11 +548,11 @@ async function resolveAuthSessionAttempt(options?: {
   ): AuthSessionAttempt => ({ status: "superseded", storedState, identityChanged });
   try {
     const client = await authClient();
+    if (client !== sharedClient?.client) {
+      return superseded(!sharedClient || identityVersion !== accountIdentityVersion);
+    }
     identityVersion = accountIdentityVersion;
     version = sessionVersion;
-    if (client !== sharedClient?.client) {
-      return superseded(true);
-    }
     const region = sharedClient.region;
     const session = await client.getSession(options);
     if (!isCurrent()) {
