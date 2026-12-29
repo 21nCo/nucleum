@@ -5,7 +5,12 @@ import {
   UserDataMode,
   UserSessionType
 } from "@nucleum/client/runtime/account/account.type";
-import { PlanType } from "@nucleum/schema/account/subscription";
+import {
+  PlanStatus,
+  PlanType,
+  type IUserPlan
+} from "@nucleum/schema/account/subscription";
+import type { EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
@@ -205,5 +210,80 @@ describe("product-configured account access", () => {
         fresh ? [] : [["/error/access-denied"]]
       );
     });
+
+    const plansByState: {
+      state: string;
+      userPlan: IUserPlan | EntitledUserPlan;
+      accepted: boolean;
+    }[] = [
+      {
+        state: "Sync with an inactive entitlement",
+        userPlan: {
+          plan: PlanType.CLOUD_SYNC,
+          status: PlanStatus.CANCELLED,
+          entitlementStatus: "inactive"
+        },
+        accepted: false
+      },
+      {
+        state: "refunded Sync",
+        userPlan: { plan: PlanType.CLOUD_SYNC, status: PlanStatus.REFUNDED },
+        accepted: false
+      },
+      {
+        state: "Sync with a billing error",
+        userPlan: {
+          plan: PlanType.CLOUD_SYNC,
+          billingErrors: { message: "Test payment failed" }
+        },
+        accepted: false
+      },
+      {
+        state: "cancelled Sync inside its paid period",
+        userPlan: {
+          plan: PlanType.CLOUD_SYNC,
+          status: PlanStatus.CANCELLED,
+          entitlementStatus: "active"
+        },
+        accepted: true
+      },
+      {
+        state: "Nucleus with an inactive entitlement, as before",
+        userPlan: {
+          plan: PlanType.NUCLEUS,
+          status: PlanStatus.CANCELLED,
+          entitlementStatus: "inactive"
+        },
+        accepted: true
+      }
+    ];
+
+    it.each(plansByState)(
+      "decides cached and fresh access for $state",
+      async ({ userPlan, accepted }) => {
+        const denials = accepted ? [] : [["/error/access-denied"]];
+        account.current.update((value: UserAccount) => ({
+          ...value,
+          plan: userPlan
+        }));
+        mocks.resolve.mockResolvedValue({ status: "cached-cloud" });
+        expect(await performLoginStatusCheck(requiredPlans)).toBe(accepted);
+        expect(mocks.gotoPath.mock.calls).toEqual(denials);
+
+        mocks.gotoPath.mockClear();
+        mocks.resolve.mockResolvedValue({
+          status: "authenticated",
+          session: { id: "test-session", actorId: "test-user" },
+          storedState: {}
+        });
+        mocks.refreshPlan.mockResolvedValue({
+          status: "resolved",
+          plan: userPlan
+        });
+        expect(await performLoginStatusCheck(requiredPlans)).toBe(accepted);
+        expect(mocks.refreshPlan).toHaveBeenCalledOnce();
+        expect(mocks.gotoPath.mock.calls).toEqual(denials);
+      }
+    );
   });
 });

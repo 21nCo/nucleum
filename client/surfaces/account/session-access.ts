@@ -12,9 +12,10 @@ import {
   UserSessionType
 } from "@nucleum/client/runtime/account/account.type";
 
-import type { PlanType } from "@nucleum/schema/account/subscription";
+import { PlanType, type IUserPlan } from "@nucleum/schema/account/subscription";
 
 import { resolveAuthSession } from "@nucleum/client/runtime/account/auth";
+import { determineIfPlanIsActive } from "@nucleum/client/runtime/account/plan.utils";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import {
   abandonSessionResolution,
@@ -40,11 +41,17 @@ export async function performLoginStatusCheck(
   }
 }
 
+/**
+ * Whether a plan meets the product's requirement. A Sync plan must also still
+ * run. A Nucleus plan is accepted by type alone, so its customers keep the
+ * access they have.
+ */
 function isAcceptedPlan(
   requiredPlans: readonly PlanType[],
-  plan: PlanType | undefined
+  plan: IUserPlan | undefined
 ) {
-  return plan !== undefined && requiredPlans.includes(plan);
+  if (!plan || !requiredPlans.includes(plan.plan)) return false;
+  return plan.plan !== PlanType.CLOUD_SYNC || determineIfPlanIsActive(plan);
 }
 
 async function checkLoginStatus(
@@ -65,7 +72,7 @@ async function checkLoginStatus(
     if (
       requiredPlans &&
       cachedPlan &&
-      !isAcceptedPlan(requiredPlans, cachedPlan.plan)
+      !isAcceptedPlan(requiredPlans, cachedPlan)
     ) {
       navigation.gotoPath("/error/access-denied");
       return false;
@@ -163,7 +170,7 @@ async function checkLoginStatus(
     const planResolution = await accountSession.refreshPlanData();
     const plan =
       planResolution.status === "resolved" ? planResolution.plan : cachedPlan;
-    if (!isAcceptedPlan(requiredPlans, plan?.plan)) {
+    if (!isAcceptedPlan(requiredPlans, plan)) {
       navigation.gotoPath("/error/access-denied");
       return false;
     }
