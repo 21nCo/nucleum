@@ -31,6 +31,14 @@ RUN npm install --prefix /app/nucleum --omit=dev --no-save --no-package-lock --i
   && ln -s /app/nucleum/node_modules/@filefn/processing /app/node_modules/@filefn/processing \
   && rm -rf /app/nucleum/node_modules/sharp
 
+# Keep the native loaders used by the processors and exclude ImageMagick.
+RUN rm -f /usr/lib/*/vips-modules-*/vips-magick.so \
+  && node -e "const { format } = require('/app/node_modules/sharp'); \
+    for (const type of ['jpeg', 'png', 'webp', 'svg', 'pdf']) { \
+      if (!format[type]?.input.buffer) throw new Error('Missing Sharp buffer loader: ' + type); \
+    } \
+    if (format.magick?.input.buffer) throw new Error('ImageMagick buffer loader is still enabled');"
+
 WORKDIR /app/nucleum
 COPY services/file-processing/src/ ./src/
 # The account service's generated FileFn schema is plain JavaScript.

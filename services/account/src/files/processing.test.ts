@@ -322,6 +322,32 @@ describe('fileProcessingMode', () => {
 });
 
 describe('account Worker processing producer per mode', () => {
+  it('accepts a BMP upload without running server recognition', async () => {
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode: 'both', queue }));
+    const bitmap = Buffer.alloc(58);
+    bitmap.write('BM');
+    bitmap.writeUInt32LE(bitmap.length, 2);
+    bitmap.writeUInt32LE(54, 10);
+    bitmap.writeUInt32LE(40, 14);
+    bitmap.writeInt32LE(1, 18);
+    bitmap.writeInt32LE(1, 22);
+    bitmap.writeUInt16LE(1, 26);
+    bitmap.writeUInt16LE(24, 28);
+
+    const { fileId } = await files.upload('photo.bmp', 'image/bmp', bitmap);
+
+    expect((await files.get(`/files/${fileId}`)).status).toBe(200);
+    expect(queue.sent).toMatchObject([{ fileId, mimeType: 'image/bmp' }]);
+    const recognizable = vi.fn(async () => ({ text: 'text', confidence: 90 }));
+    const container = createContainer(files, { recognize: recognizable });
+    const [job] = queue.sent.map((body) => message(body));
+    await createFileProcessingConsumer({ container: () => container, logger: logger() }).queue({ messages: [job!] });
+    expect(job!.ack).toHaveBeenCalledOnce();
+    expect(recognizable).not.toHaveBeenCalled();
+    expect(await files.artifacts(fileId)).toEqual([]);
+  });
+
   it('local: a completed upload enqueues nothing', async () => {
     const queue = createQueue();
     const files = createFilesHarness(createQueuedFileProcessing({ mode: 'local', queue }));

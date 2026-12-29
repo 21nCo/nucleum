@@ -34,7 +34,7 @@ export const HEIC_MIME_TYPES = ['image/heic', 'image/heif'];
 
 export const THUMBNAIL_MIME_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'image/tiff'];
 
-export const OCR_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/tiff', 'image/bmp'];
+export const OCR_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/tiff'];
 
 export const PDF_MIME_TYPES = ['application/pdf'];
 

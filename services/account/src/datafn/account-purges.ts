@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
 import { getTableName } from 'drizzle-orm';
@@ -20,6 +21,8 @@ export const ACCOUNT_PURGES_MODEL = 'accountPurges';
 const PURGE_LEASE_MS = 30 * 60 * 1000;
 const SETTLE_MS = 15 * 60 * 1000;
 const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
+const PUBLICATION_WARNING_MS = 24 * 60 * 60 * 1000;
+const PUBLICATION_WARNING_PREFIX = 'Pending FileFn publication warning: ';
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
 const BATCH_SIZE = 100;
@@ -64,6 +67,8 @@ export interface CreateAccountPurgesInput {
   retireIdentityPlacement?: (principalId: string) => Promise<void>;
   /** Receives purge failures; it must not throw. */
   onError?: (error: unknown, context: { attempts: number }) => void;
+  /** Receives the opaque id of a purge still waiting a day after an upload expired. */
+  onPendingPublicationWarning?: (purgeId: string) => void;
   /** Clock override for tests. */
   now?: () => number;
 }
@@ -128,19 +133,17 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 
   /**
-   * Waits for pending publications before deleting the owner's files and completed uploads.
+   * Deletes the owner's files and completed uploads after publications have settled.
    * File deletions draw on `budget`, shared by every purge of one run so the
    * run stays well inside the Worker's subrequest limit. FileFn records
-   * failed object removals for separate cleanup. Returns false while a
-   * publication or another batch remains.
+   * failed object removals for separate cleanup. Returns false when another
+   * batch remains.
    */
   const deleteOwnedFiles = async (
+    files: AccountPurgeFiles,
     principalId: string,
     budget: { files: number }
   ): Promise<boolean> => {
-    const files = await input.getFiles();
-    if (!files) return true;
-    if (await files.owned.hasPendingPublication(principalId)) return false;
     for (;;) {
       if (budget.files <= 0) return false;
       const fileIds = await files.owned.listFileIds(principalId, Math.min(BATCH_SIZE, budget.files));
@@ -198,6 +201,9 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       { field: 'nextAttemptAt', operator: 'eq', value: leaseUntil }
     ];
     const attempts = Number(row.attempts ?? 0) + 1;
+    const publicationWarning = typeof row.lastError === 'string' && row.lastError.startsWith(PUBLICATION_WARNING_PREFIX)
+      ? row.lastError.split('\n', 1)[0]
+      : undefined;
     try {
       if (await input.accountExists(principalId)) {
         if (now() >= createdAt + DELETION_GRACE_MS) {
@@ -220,7 +226,26 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       }
       const placement = await Promise.allSettled([input.retireIdentityPlacement?.(principalId)]);
       await eraseUntilEmpty(String(row.namespace));
-      if (!(await deleteOwnedFiles(principalId, budget))) {
+      const files = await input.getFiles();
+      const pending = await files?.owned.findPendingPublication(principalId);
+      if (pending) {
+        const waitingSince = Math.max(goneAt, Date.parse(pending.expiresAt));
+        const purgeId = input.onPendingPublicationWarning && !publicationWarning &&
+          now() > waitingSince + PUBLICATION_WARNING_MS ? randomUUID() : undefined;
+        const settled = await settleClaimed(database, claimed, {
+          nextAttemptAt: now(),
+          ...(purgeId ? { lastError: `${PUBLICATION_WARNING_PREFIX}${purgeId}` } : {})
+        });
+        if (settled && purgeId) {
+          try {
+            input.onPendingPublicationWarning?.(purgeId);
+          } catch {
+            return 'continuing';
+          }
+        }
+        return 'continuing';
+      }
+      if (files && !(await deleteOwnedFiles(files, principalId, budget))) {
         await settleClaimed(database, claimed, { nextAttemptAt: now() });
         return 'continuing';
       }
@@ -251,7 +276,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         await settleClaimed(database, claimed, {
           attempts,
           nextAttemptAt: now() + retryDelayMs(attempts),
-          lastError: describeError(error)
+          lastError: publicationWarning ? `${publicationWarning}\n${describeError(error)}` : describeError(error)
         });
       } catch (updateError) {
         report(updateError, attempts);

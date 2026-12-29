@@ -534,6 +534,9 @@ export function buildAccountServices(
         error,
         attempts: context.attempts
       });
+    },
+    onPendingPublicationWarning: (purgeId) => {
+      infra.logger.warn("nucleus account purge still waiting for an expired upload", { purgeId });
     }
   });
   const close = async (): Promise<void> => {

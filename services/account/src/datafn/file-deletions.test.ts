@@ -14,9 +14,11 @@ import {
   TEST_COMMIT_EVENT_SECRET
 } from '../testing/file-deletion-server.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import { createCapturedLogger } from '../testing/logger.js';
+import { runScheduledFileCleanup } from '../files/processing.js';
 import type { FileFn } from '@filefn/server';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
-import { ACCOUNT_PURGES_MODEL } from './account-purges.js';
+import { ACCOUNT_PURGES_MODEL, runScheduledAccountPurges } from './account-purges.js';
 import {
   createFileDeletionCascade,
   drainFileDeletionEvents,
@@ -887,6 +889,39 @@ async function createCompletedUpload(fixture: Fixture, fileId: string, ownerId: 
   return uploadSessionId;
 }
 
+/** Seeds the durable state of a FileFn process interrupted during completion. */
+async function seedInterruptedUpload(
+  fixture: Fixture,
+  fileId: string,
+  ownerId: string,
+  status: 'completing' | 'publishing',
+  baseVersionId: string | null = null
+) {
+  const uploadSessionId = await createCompletedUpload(fixture, fileId, ownerId);
+  const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+  const query = {
+    model: 'uploadSessions',
+    namespace: 'filefn',
+    where: [{ field: 'uploadSessionId', operator: 'eq' as const, value: uploadSessionId }]
+  };
+  const versionId = `${fileId}_v2`;
+  const storageKey = `files/${fileId}/v2`;
+  const time = new Date().toISOString();
+  await files.update({
+    ...query,
+    data: {
+      status,
+      storageKey,
+      completionVersionId: versionId,
+      completionClaim: status === 'publishing' ? `${time}/test-revision test-claim` : `${time} test-claim`,
+      completionPublication: status === 'publishing'
+        ? { versionId, storageKey, checksumSha256Base64: null, baseVersionId, unusedKeys: [] }
+        : null
+    }
+  });
+  return { read: () => files.findOne(query), versionId, storageKey };
+}
+
 async function uploadRows(fixture: Fixture, ownerId: string): Promise<number> {
   const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
   const sessions = await files.findMany<{ uploadSessionId: string }>({
@@ -961,6 +996,138 @@ async function createAccountWithData(fixture: Fixture) {
 }
 
 describe('deleted account purge', () => {
+  it.each(['publishing', 'completing'] as const)(
+    'finishes after scheduled cleanup settles an expired %s upload',
+    async (status) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const fixture = createFixture();
+      const deleted = await createAccountWithData(fixture);
+      const fileId = `file_${randomUUID()}`;
+      const session = await seedInterruptedUpload(fixture, fileId, deleted.principalId, status);
+      const { services } = fixture.harness;
+      const { logger } = createCapturedLogger();
+
+      expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+      expect((await services.runAccountPurges()).waiting).toBe(1);
+      passSettleDelay();
+      expect((await services.runAccountPurges()).continuing).toBe(1);
+      expect(await session.read()).toMatchObject({ status });
+
+      await runScheduledFileCleanup(services, logger);
+      if (status === 'publishing') {
+        expect(await session.read()).toMatchObject({ status: 'completed' });
+        expect(await fileExists(fixture, fileId)).toBe(true);
+      } else {
+        expect(await session.read()).toBeNull();
+      }
+      await runScheduledAccountPurges(services, logger);
+
+      expect(await pendingPurges(fixture)).toEqual([]);
+      expect(await uploadRows(fixture, deleted.principalId)).toBe(0);
+      for (const id of [...deleted.fileIds, fileId]) {
+        expect(await fileExists(fixture, id)).toBe(false);
+      }
+    }
+  );
+
+  it.each([false, true])(
+    'settles an expired replacement of a file owned by another account (recorded base: %s)',
+    async (recordedBase) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const fixture = createFixture();
+      const deleted = await createAccountWithData(fixture);
+      const other = await createFileRecord(fixture, await signUp(fixture.harness));
+      const { services } = fixture.harness;
+      const fileFn = await services.getFileFn();
+      if (!fileFn) throw new Error('Missing test FileFn');
+      const owner = { principalId: other.ownerId };
+      const uploader = { principalId: deleted.principalId };
+      const before = await fileFn.services.files.getFile(other.fileId, owner);
+      const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+      const grant = await files.create({
+        model: 'filePermissions',
+        namespace: 'filefn',
+        data: {
+          permissionId: 'test-write-grant',
+          fileId: other.fileId,
+          userId: deleted.principalId,
+          canRead: true,
+          canWrite: true,
+          canDelete: false,
+          canShare: false,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 1000).toISOString()
+        }
+      });
+      expect(grant).toBeDefined();
+      await expect(fileFn.services.files.canWriteFile(other.fileId, uploader)).resolves.toBe(true);
+      const session = await seedInterruptedUpload(
+        fixture, other.fileId, deleted.principalId, 'publishing',
+        recordedBase ? before.currentVersionId : null
+      );
+      const { logger } = createCapturedLogger();
+
+      expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+      expect(await services.accountExists(deleted.principalId)).toBe(false);
+      expect((await services.runAccountPurges()).waiting).toBe(1);
+      passSettleDelay();
+      await expect(fileFn.services.files.canWriteFile(other.fileId, uploader)).resolves.toBe(false);
+      await expect(fileFn.services.files.canWriteFile(deleted.fileIds[0]!, uploader)).resolves.toBe(true);
+      await runScheduledFileCleanup(services, logger);
+      if (recordedBase) {
+        expect(await session.read()).toMatchObject({ status: 'completed' });
+      }
+      await runScheduledAccountPurges(services, logger);
+
+      expect(await pendingPurges(fixture)).toEqual([]);
+      if (recordedBase) {
+        expect(await fileFn.services.files.getFile(other.fileId, owner)).toMatchObject({
+          ownerId: other.ownerId,
+          currentVersionId: session.versionId
+        });
+        expect((await fileFn.services.files.listVersions(other.fileId, owner)).versions).toEqual([
+          expect.objectContaining({ versionId: session.versionId, storageKey: session.storageKey }),
+          expect.objectContaining({ versionId: before.currentVersionId, storageKey: other.storageKey })
+        ]);
+        expect(fixture.deletedKeys).not.toContain(session.storageKey);
+        expect(fixture.deletedKeys).not.toContain(other.storageKey);
+      } else {
+        expect(await fileFn.services.files.getFile(other.fileId, owner)).toEqual(before);
+        expect(await session.read()).toMatchObject({ status: 'refused' });
+      }
+    }
+  );
+
+  it('warns once with an opaque purge id when a publication remains pending a day after expiry', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const deleted = await createAccountWithData(fixture);
+    const expiresAt = Date.now();
+    await seedInterruptedUpload(fixture, `file_${randomUUID()}`, deleted.principalId, 'publishing');
+    const { services } = fixture.harness;
+    const warnings = () => fixture.harness.logEvents().filter((event) =>
+      JSON.stringify(event).includes('nucleus account purge still waiting for an expired upload')
+    );
+
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await services.runAccountPurges()).waiting).toBe(1);
+    vi.setSystemTime(expiresAt + 24 * 60 * 60 * 1000 - 1);
+    expect((await services.runAccountPurges()).continuing).toBe(1);
+    expect(warnings()).toEqual([]);
+
+    vi.setSystemTime(expiresAt + 24 * 60 * 60 * 1000 + 1);
+    expect((await services.runAccountPurges()).continuing).toBe(1);
+    expect(warnings()).toEqual([expect.objectContaining({
+      level: 'warn',
+      ctx: { purgeId: expect.stringMatching(/^[0-9a-f-]{36}$/) }
+    })]);
+    expect(JSON.stringify(warnings())).not.toContain(deleted.principalId);
+
+    expect((await services.runAccountPurges()).continuing).toBe(1);
+    expect(warnings()).toHaveLength(1);
+    expect(await pendingPurges(fixture)).toHaveLength(1);
+  });
+
   it('removes the account data, change log, search entries and files and leaves other accounts alone', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const fixture = createFixture();
