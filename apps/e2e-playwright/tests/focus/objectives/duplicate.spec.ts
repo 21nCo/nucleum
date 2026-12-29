@@ -6,6 +6,7 @@ import {
   getResourceRecordContextMenuTrigger,
   getResourceRecordSurface,
   getResourceThumbnail,
+  getResourceThumbnailByLabel,
   openResourceBrowser,
   openResourceRecord
 } from "../../utils/resource-matrix";
@@ -39,7 +40,9 @@ test("duplicates an objective without its tasks or sub objectives", async ({
   await transport.mutate("objective", {
     operation: "relate",
     id: source.id,
-    relations: { collections: [{ $ref: collection.id }] }
+    relations: {
+      collections: [{ $ref: collection.id, fromResource: "objective" }]
+    }
   });
   const duplicate = page
     .locator('[data-context-menu-item-id="duplicate"]')
@@ -60,13 +63,14 @@ test("duplicates an objective without its tasks or sub objectives", async ({
   await expect(page).toHaveURL((url) => url.searchParams.get("page") === source.id);
 
   const label = `${source.label} (copy)`;
+  await openResourceRecord(page, testInfo.project.name, "collection", {
+    id: collection.id
+  });
+  await expect(getResourceThumbnailByLabel(page, label)).toBeVisible();
   const record = getResourceRecordSurface(page);
   await openResourceRecord(page, testInfo.project.name, "objective", { label });
   await expect(
     record.getByText("Plan the next milestone", { exact: true })
-  ).toBeVisible();
-  await expect(
-    record.getByText(collection.label, { exact: true }).first()
   ).toBeVisible();
   await expect(record.getByText(child.label, { exact: true })).toHaveCount(0);
   await expect(record.getByText(task.label, { exact: true })).toHaveCount(0);
@@ -76,4 +80,8 @@ test("duplicates an objective without its tasks or sub objectives", async ({
   await expect(
     record.getByText("Plan the next milestone", { exact: true })
   ).toBeVisible();
+  await openResourceRecord(page, testInfo.project.name, "collection", {
+    id: collection.id
+  });
+  await expect(getResourceThumbnailByLabel(page, label)).toBeVisible();
 });

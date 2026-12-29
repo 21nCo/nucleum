@@ -6,6 +6,7 @@ import {
   getResourceContextMenuTrigger,
   getResourceRecordContextMenuTrigger,
   getResourceThumbnail,
+  getResourceThumbnailByLabel,
   openResourceBrowser,
   openResourceRecord
 } from "../../utils/resource-matrix";
@@ -78,26 +79,33 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("page") === source.id);
 
-  await openResourceRecord(page, testInfo.project.name, "node", {
-    label: `${source.label} (copy)`
+  const label = `${source.label} (copy)`;
+  await openResourceRecord(page, testInfo.project.name, "collection", {
+    id: collection.id
   });
+  await expect(getResourceThumbnailByLabel(page, label)).toBeVisible();
+  await openResourceRecord(page, testInfo.project.name, "node", { label });
   await expect(editor.first()).toHaveText("Just typed before copying");
   await expect(originalImage).toBeVisible();
-  await expect(
-    page.getByText(collection.label, { exact: true }).first()
-  ).toBeVisible();
   await editor.first().fill("Only in the copy");
   await expect(editor.first()).toHaveText("Only in the copy");
   await openResourceRecord(page, testInfo.project.name, "node", {
     id: source.id
   });
   await expect(editor.first()).toHaveText("Just typed before copying");
+  await editor.first().fill("Only in the original");
+  await expect(editor.first()).toHaveText("Only in the original");
+  await openResourceRecord(page, testInfo.project.name, "node", { label });
+  await expect(editor.first()).toHaveText("Only in the copy");
   await transport.mutate("node", { operation: "delete", id: source.id });
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await openResourceRecord(page, testInfo.project.name, "node", {
-    label: `${source.label} (copy)`
+  await openResourceRecord(page, testInfo.project.name, "collection", {
+    id: collection.id
   });
+  await expect(getResourceThumbnailByLabel(page, label)).toBeVisible();
+  await expect(getResourceThumbnail(page, source.id)).toHaveCount(0);
+  await openResourceRecord(page, testInfo.project.name, "node", { label });
   await expect(editor.first()).toHaveText("Only in the copy");
   await expect(originalImage).toBeVisible();
   await expect(originalImage).toHaveJSProperty("complete", true);
