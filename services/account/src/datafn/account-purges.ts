@@ -128,11 +128,11 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 
   /**
-   * Deletes the owner's files, then its completed uploads, a batch at a time.
+   * Waits for pending publications before deleting the owner's files and completed uploads.
    * File deletions draw on `budget`, shared by every purge of one run so the
-   * run stays well inside the Worker's subrequest limit (FileFn drops an
-   * object delete that fails). Returns false when the budget or the upload
-   * batch limit was reached with more left; the next run resumes there.
+   * run stays well inside the Worker's subrequest limit. FileFn records
+   * failed object removals for separate cleanup. Returns false while a
+   * publication or another batch remains.
    */
   const deleteOwnedFiles = async (
     principalId: string,
@@ -140,6 +140,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   ): Promise<boolean> => {
     const files = await input.getFiles();
     if (!files) return true;
+    if (await files.owned.hasPendingPublication(principalId)) return false;
     for (;;) {
       if (budget.files <= 0) return false;
       const fileIds = await files.owned.listFileIds(principalId, Math.min(BATCH_SIZE, budget.files));

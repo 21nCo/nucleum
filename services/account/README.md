@@ -42,7 +42,7 @@ The account service hosts DataFn under `/datafn/*`, but sync data must
 use a separate regional database from the AuthFn account database.
 
 Node entrypoints require a URL for the sync database. For a local database,
-substitute your database user and password:
+percent-encode the database username and password separately before substituting them:
 
 ```bash
 DATAFN_DATABASE_URL="postgres://${LOCAL_DB_USER}:${LOCAL_DB_PASSWORD}@127.0.0.1:5432/nucleus_datafn_sync"
@@ -175,8 +175,9 @@ entries are provisioned; remove them there, then run `secrets:sync:<env>`.
 (the default, on the device only), `remote` (the region's queue and
 processing container) or `both`. Every environment is `both`: devices keep
 making their thumbnails, and the container also rasters SVGs to the PNG
-thumbnails and full render FileFn shows in their place. Existing SVGs get
-those rasters from `backfillMissingRenders`.
+thumbnails and full render FileFn shows in their place. Backfilling existing
+SVGs requires an explicit `backfillMissingRenders` run during the dev rollout
+([TIDY-548](https://linear.app/21n/issue/TIDY-548)).
 
 In `remote` and `both` modes each regional Worker gets:
 
@@ -247,9 +248,9 @@ on `request` until the pending row migration (TIDY-682) ships and
 [FILE-204](https://linear.app/21n/issue/FILE-204), the FileFn upgrade
 ([TIDY-800](https://linear.app/21n/issue/TIDY-800)), and the removal of
 left-behind copies ([TIDY-1195](https://linear.app/21n/issue/TIDY-1195)) are
-done. The pinned FileFn version (`@filefn/server` 0.6.0) keeps no record of a
-copy that an interrupted removal left behind or that storage refused to remove.
-The Worker reads the secret only in `commit` mode.
+done. FileFn 0.8.4 records failed object removals as displaced objects.
+Reclaiming those copies still needs the separate cleanup. The Worker reads
+the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
 `commit` stores one event for the last file and one for each other file an
@@ -288,7 +289,9 @@ deletes every FileFn file the account owns with its stored objects and its
 completed upload sessions, clears its pending file deletions, and deletes its
 row in `billing_discount_tiers` (a database without that table has nothing to
 delete). Open
-upload sessions are left to FileFn's expiry sweep. A purge that fails
+upload sessions are left to FileFn's expiry sweep. The purge stays queued
+while an upload is completing or publishing so that it can remove any file
+the upload publishes. A purge that fails
 part-way is retried with backoff until a DataFn erase and an owner-scoped
 FileFn read both report nothing left. Each run deletes at most 200 files
 across its purges, so a large account is purged over several runs. DataFn keeps the namespace's sequence

@@ -109,6 +109,8 @@ export function createAccountFileSessionResolver(
 
 /** Owner-scoped reads and clean-up of the FileFn tables, for purging a deleted account. */
 export interface AccountOwnedFiles {
+  /** Whether any upload for this owner can still publish a file. */
+  hasPendingPublication(ownerId: string): Promise<boolean>;
   /** Ids of up to `limit` FileFn files `ownerId` owns, read by the owner index. */
   listFileIds(ownerId: string, limit: number): Promise<string[]>;
   /**
@@ -128,6 +130,18 @@ export interface AccountOwnedFiles {
 export function createAccountOwnedFiles(database: Adapter): AccountOwnedFiles {
   const files = wrapWithSchema(database, getSchema({ namespace: FILEFN_NAMESPACE }));
   return {
+    async hasPendingPublication(ownerId) {
+      const session = await files.findOne({
+        model: "uploadSessions",
+        where: [
+          { field: "ownerId", operator: "eq", value: ownerId },
+          { field: "status", operator: "in", value: ["completing", "publishing"] }
+        ],
+        select: ["uploadSessionId"],
+        namespace: FILEFN_NAMESPACE
+      });
+      return session !== null;
+    },
     async listFileIds(ownerId, limit) {
       const rows = await files.findMany<{ fileId: string }>({
         model: "files",
