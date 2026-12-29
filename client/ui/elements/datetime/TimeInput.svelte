@@ -27,6 +27,21 @@
 
 <style>
   input::-webkit-datetime-edit {
+    display: revert;
     padding-block: revert;
+  }
+
+  input::-webkit-datetime-edit-fields-wrapper {
+    padding: revert;
+  }
+
+  input::-webkit-datetime-edit-hour-field,
+  input::-webkit-datetime-edit-minute-field,
+  input::-webkit-datetime-edit-meridiem-field {
+    padding-block: revert;
+  }
+
+  input::-webkit-calendar-picker-indicator {
+    line-height: revert;
   }
 </style>
