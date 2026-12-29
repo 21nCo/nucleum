@@ -55,7 +55,7 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await openResourceRecord(page, testInfo.project.name, "node", {
     id: source.id
   });
-  const editor = page.locator('#mdContent [contenteditable="true"]');
+  const editor = page.locator('#mdContent [contenteditable]:not([contenteditable="false"])');
   await expect(editor.first()).toHaveText("Original paragraph");
   await editor.first().press("End");
   await editor.first().press("Enter");
