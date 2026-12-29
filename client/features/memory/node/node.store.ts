@@ -16,7 +16,13 @@ import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitche
 import { activeResourceFilterIgnoreAncestorInactive } from "@nucleum/datafn/resource-filters";
 import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
-import { ResourceActions, writeResourceCopy } from "@nucleum/features/records/resource.actions";
+import {
+  copyBlockText,
+  copyWithoutMentions,
+  ResourceActions,
+  trackCopyEdit,
+  writeResourceCopy
+} from "@nucleum/features/records/resource.actions";
 import { get, writable } from "svelte/store";
 import { ContextMenuType, type IContextMenu, type IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -61,6 +67,11 @@ import {
   insertCapturedNodes,
   persistCapturedNodeRelations
 } from "@nucleum/features/memory/capture/capture-persistence";
+import {
+  canCreateFirstBlock,
+  hasEveryStoredBlock,
+  readStoredNoteBlocks
+} from "@nucleum/features/memory/node/content/first-block";
 
 export const hierarchyFactorLimit = 5;
 const defaults: Partial<INode> = {
@@ -309,6 +320,10 @@ async function duplicateNote(sourceId: IRecordId) {
   }
   const originalOrder = normalizeMdChildOrderIds(source.mdChildOrder);
   const tree = await loadNoteBlocks(originalOrder, sourceId) as NodeWithExpandedChildren[];
+  const isComplete = originalOrder.length
+    ? hasEveryStoredBlock(originalOrder, tree)
+    : canCreateFirstBlock(await readStoredNoteBlocks(sourceId));
+  if (!isComplete) throw new Error("The note's blocks are not fully available");
   const id = generateResourceId(Resource.node);
 
   const planned: PlannedNoteBlock[] = [];
@@ -318,7 +333,7 @@ async function duplicateNote(sourceId: IRecordId) {
   ): PlannedNoteBlock[] {
     return blocks.filter((block) => !isTrashedResource(block)).map((block) => {
       const id = generateResourceId(Resource.node);
-      const copy: PlannedNoteBlock = { id, block, parents, children: [] };
+      const copy: PlannedNoteBlock = { id, block: copyBlockText(block), parents, children: [] };
       planned.push(copy);
       copy.children = planBlocks(block.children ?? [], [...parents, id]);
       return copy;
@@ -333,17 +348,19 @@ async function duplicateNote(sourceId: IRecordId) {
       return mapped ? [mapped] : [];
     });
 
+  const copySearchText = (blocks: PlannedNoteBlock[]) =>
+    generateMarkdownText(blocks.map(({ block }) => ({ ...block })) as Parameters<typeof generateMarkdownText>[0]);
   const collections = source.collections ?? [];
   const propertyValues = source.propertyValues ?? [];
   const note = {
     id,
-    label: `${source.label ?? ""} (copy)`,
+    label: `${copyWithoutMentions(source.label) ?? ""} (copy)`,
     contentType: source.contentType,
-    body: source.body,
-    text: generateMarkdownText(copies.map(({ block }) => block) as Parameters<typeof generateMarkdownText>[0]),
+    body: copyBlockText(source).body,
+    text: copySearchText(copies),
     cover: source.cover,
     avatar: source.avatar,
-    notes: source.notes,
+    notes: copyWithoutMentions(source.notes),
     config: source.config,
     mdChildOrder: remapOrder(originalOrder),
     collections,
@@ -355,7 +372,7 @@ async function duplicateNote(sourceId: IRecordId) {
     label: block.label,
     contentType: block.contentType,
     metadata: block.metadata,
-    notes: block.notes,
+    notes: copyWithoutMentions(block.notes),
     url: block.url,
     file: typeof block.file === "string"
       ? block.file
@@ -363,9 +380,7 @@ async function duplicateNote(sourceId: IRecordId) {
     cover: block.cover,
     avatar: block.avatar,
     config: block.config,
-    text: children.length
-      ? generateMarkdownText(children.map(({ block }) => block) as Parameters<typeof generateMarkdownText>[0])
-      : undefined,
+    text: children.length ? copySearchText(children) : undefined,
     sortOrder: block.sortOrder,
     creationContext: id,
     mdParent: parents,
@@ -575,7 +590,10 @@ export class ActiveNodeStore extends CollectibleStore<
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
     try {
-      await this.updateBlockPropagator(this.id, val, params);
+      const write = this.updateBlockPropagator(this.id, val, params).then((result) => {
+        if (result) assertDatafnMutationSucceeded(result);
+      });
+      await trackCopyEdit(this.id, write);
     } catch (error) {
       if (previous) this.set(previous);
       throw error;
@@ -729,14 +747,18 @@ export class ActiveNodeStore extends CollectibleStore<
       debounceKey?: string;
     }
   ) => {
-    if (!params?.isDebounced) {
-      return this.updateBlockPropagator(id, changedProps);
-    }
-    const mutationId = `${id.toString()}-${params.debounceKey ?? "block"}`;
-    return this.updateBlockPropagator(id, changedProps, {
-      isDebounced: true,
-      debounceKey: mutationId
-    });
+    const write = this.updateBlockPropagator(
+      id,
+      changedProps,
+      params?.isDebounced ? {
+        isDebounced: true,
+        debounceKey: `${id.toString()}-${params.debounceKey ?? "block"}`
+      } : undefined
+    );
+    return trackCopyEdit(this.id, write.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+      return result;
+    }));
   };
 
   createBlock = async (
@@ -1367,6 +1389,7 @@ export function resolveNodeContextMenu(
     params?.accessPointId
   ) {
     let baseItems = [
+      ...duplicateItems,
       resourceActions.copyLink(),
       ...(node.url ? [resourceActions.copyExternalLink()] : [])
     ];

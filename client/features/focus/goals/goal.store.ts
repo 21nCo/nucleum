@@ -19,7 +19,12 @@ import {
   type IResourceMutationParams
 } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
-import { ResourceActions, writeResourceCopy } from "@nucleum/features/records/resource.actions";
+import {
+  copyBlockText,
+  ResourceActions,
+  trackCopyEdit,
+  writeResourceCopy
+} from "@nucleum/features/records/resource.actions";
 import {
   ContextMenuType,
   type IContextMenu,
@@ -61,7 +66,7 @@ export class ActiveObjectiveStore extends CollectibleStore<
       this.update((prev) => ({ ...prev, ...val }));
     }
     try {
-      await datafn.objective.mutate({
+      await trackCopyEdit(this.id, datafn.objective.mutate({
         operation: "merge",
         id: this.id.toString(),
         record: pruneUndefined({
@@ -72,7 +77,9 @@ export class ActiveObjectiveStore extends CollectibleStore<
         debounceKey: params?.debounceKey,
         debounceMs: params?.isDebounced ? 1500 : undefined,
         system: params?.isModifyAsSystem
-      });
+      }).then((result) => {
+        if (result) assertDatafnMutationSucceeded(result);
+      }));
     } catch (error) {
       if (previous) this.set(previous);
       throw error;
@@ -376,7 +383,11 @@ async function duplicateObjective(sourceId: IRecordId) {
       operation: "insert",
       id,
       record: pruneUndefined({
-        id, label: `${label} (copy)`, description, type, status, startDate, endDate,
+        id, label: `${label} (copy)`,
+        description: Array.isArray(description?.blocks)
+          ? { ...description, blocks: description.blocks.map(copyBlockText) }
+          : description,
+        type, status, startDate, endDate,
         spanScale, color, subObjectivesLayout, parentId, parentPath
       }),
       context

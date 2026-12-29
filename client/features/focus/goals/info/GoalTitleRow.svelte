@@ -15,6 +15,7 @@
     registerTitleRenamer
   } from "@nucleum/features/records/title-rename";
   import view from "@21n/ui/environment/view.store";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
   import {
     contextZone,
     isResourceInContextZone
@@ -74,21 +75,23 @@
     return parentItems;
   }
 
-  async function handleLabelChange(e: CustomEvent<string>) {
+  const titleDraft = createCopyEditDraft(() => objective.id, saveDraft, 1000);
+
+  async function saveDraft(label: string) {
     status = {
       message: "Saving...",
       type: AlertType.PROGRESS
     };
     try {
       await objective.modify({
-        label: e.detail
+        label
       });
-    } catch {
+    } catch (error) {
       status = {
         message: "Failed to save objective name",
         type: AlertType.ERROR
       };
-      return;
+      throw error;
     }
     status = {
       message: "Objective name saved",
@@ -98,10 +101,12 @@
 
   async function handleLabelSave(e: CustomEvent<{ value?: string }>) {
     const nextLabel = e.detail?.value ?? labelEditVal;
-    $objective.label = nextLabel;
-    await objective.modify({
-      label: nextLabel
-    });
+    titleDraft.schedule(nextLabel);
+    try {
+      await titleDraft.flush();
+    } catch {
+      return;
+    }
     objective.toggleEditMode(false);
   }
 </script>
@@ -134,13 +139,14 @@
               testId="objective-name-input"
               width="w-full"
               parentBackgroundIndex={2}
-              onDebouncedChange={handleLabelChange}
+              onChange={(e) => titleDraft.schedule(e.detail)}
               onSave={handleLabelSave}
               onKeydown={({ detail }) => enterPress.press(detail)}
               onEnter={(event) => {
                 if (enterPress.release()) void handleLabelSave(event);
               }}
               onCancel={() => {
+                titleDraft.cancel();
                 objective.toggleEditMode(false);
                 labelEditVal = $objective.label;
               }}

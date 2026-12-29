@@ -74,12 +74,15 @@ test("duplicates a note with independent blocks and a working shared attachment"
   );
   await expect(originalImage).toBeVisible();
   await editor.first().fill("Just typed before copying");
+  const renamed = `${source.label} renamed`;
+  const title = page.locator(`[id="title-${source.id}"]`);
+  await title.fill(renamed);
   await getResourceRecordContextMenuTrigger(page).click();
   await duplicate.click();
   await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("page") === source.id);
 
-  const label = `${source.label} (copy)`;
+  const label = `${renamed} (copy)`;
   await openResourceRecord(page, testInfo.project.name, "collection", {
     id: collection.id
   });

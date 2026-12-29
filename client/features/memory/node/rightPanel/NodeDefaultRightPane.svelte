@@ -36,6 +36,7 @@
     type DetailItem
   } from "@nucleum/features/records/overview/DetailList.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
   let {
     node,
     accessMode = undefined,
@@ -69,30 +70,22 @@
       $node.trashedAt != null
     )
   );
-  /** Set once the panel closes, so its editor's delayed save is dropped. */
-  let isClosed = false;
+  const notesDraft = createCopyEditDraft(() => node.id, (notes: string) => node.modify({ notes }), 1000);
 
   function onNotesChange(e: CustomEvent<string | undefined>) {
-    if (isClosed || isNotesReadOnly) return;
+    if (isNotesReadOnly) return;
     _notes = e.detail ?? "";
-    node.modify({ notes: _notes });
-  }
-
-  /** Saves a side note typed here that its delayed save has not sent yet. */
-  function flushNotes() {
-    if (isClosed || isNotesReadOnly) return;
-    if (_notes !== ($node.notes ?? "")) node.modify({ notes: _notes });
+    notesDraft.schedule(_notes);
   }
 
   /** Opens the full Side note panel with the text typed so far. */
   function expandSideNote() {
-    flushNotes();
+    void notesDraft.flush().catch(() => undefined);
     node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
   onDestroy(() => {
-    flushNotes();
-    isClosed = true;
+    void notesDraft.flush().catch(() => undefined);
   });
 
   /** Background level the panel's cards sit on. */
@@ -186,7 +179,7 @@
     {placeholder}
     bind:content={_notes}
     isReadOnly={isNotesReadOnly}
-    onDebouncedChange={onNotesChange}
+    onChange={onNotesChange}
   />
 {/snippet}
 

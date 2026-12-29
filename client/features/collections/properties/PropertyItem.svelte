@@ -31,7 +31,7 @@
   } from "@nucleum/features/collections/properties/property.utils";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
-  import { debouncer } from "@21n/shared-utils/debounce";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
   import type { InputLabel } from "@21n/ui/elements/input/input.type";
   import type { ICollectionItem } from "@nucleum/features/collections/collection.type";
 
@@ -54,7 +54,7 @@
     isPropertiesPaneContext?: boolean;
     context?: "default" | "propertiesPane" | "collectionView";
     isReadOnlyMode?: boolean;
-    onChange?: ((event: CustomEvent<any>) => void) | undefined;
+    onChange?: ((event: CustomEvent<any>) => void | Promise<void>) | undefined;
     onNewOption?: ((event: CustomEvent<any>) => void) | undefined;
     onConfigChange?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
@@ -138,9 +138,9 @@
     return property.config?.options ?? [];
   }
 
-  function propagateChange() {
-    const event = new CustomEvent<any>("change", { detail: _value });
-    onChange?.(event);
+  async function propagateChange(value: IPropertyValue | null) {
+    const event = new CustomEvent<any>("change", { detail: value });
+    await onChange?.(event);
   }
 
   function resolveLabel(): InputLabel {
@@ -199,7 +199,7 @@
     onChange?.(changeEvent);
   }
 
-  const debouncedPropagateChange = debouncer(propagateChange, 1500);
+  const propertyDraft = createCopyEditDraft(() => item?.id, propagateChange, 1500);
 </script>
 
 <div
@@ -264,7 +264,7 @@
       bind:value={_value}
       {label}
       placeholder="Enter text"
-      onChange={debouncedPropagateChange}
+      onChange={() => propertyDraft.schedule(_value)}
     />
   {:else if property.type === PropertyType.NUMBER || property.type === PropertyType.EMAIL || property.type === PropertyType.URL}
     <TextInput
@@ -273,7 +273,7 @@
       bind:value={_value}
       {label}
       placeholder={`Enter ${property.type}`}
-      onChange={debouncedPropagateChange}
+      onChange={() => propertyDraft.schedule(_value)}
       type={property.type}
     />
   {:else if property.type === PropertyType.CHECKBOX && typeof _value === "boolean"}

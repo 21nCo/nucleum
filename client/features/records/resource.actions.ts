@@ -44,6 +44,10 @@ import {
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
 import { logger } from "@nucleum/client/runtime/logging/logger";
+import { InlineType } from "@21n/ui/elements/markdown/inline.type";
+import { inlineLinkPatterns } from "@21n/ui/elements/markdown/markdown.utils";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import { debouncer } from "@21n/shared-utils/debounce";
 
 type IActionableResource = IResource &
   Partial<
@@ -166,6 +170,112 @@ export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
   return datafn.table(determineResourceType(id)).mutate(
     collectionUnlinkMutation(id, collectionId)
   );
+}
+
+const mentionPattern = inlineLinkPatterns.find(({ type }) => type === InlineType.MENTION)!;
+
+/** Keeps the saved display text of inline resource mentions in a copy. */
+export function copyWithoutMentions(text: string | undefined): string | undefined {
+  return text?.replace(mentionPattern.regex, "$1");
+}
+
+/** Copies inline text while retaining references in embedded and media blocks. */
+export function copyBlockText<T extends { body: unknown; contentType: NodeType; label?: string }>(
+  block: T
+): T {
+  if (block.contentType === NodeType.CODE) return { ...block };
+  const body = block.body;
+  return {
+    ...block,
+    label: copyWithoutMentions(block.label),
+    body: typeof body === "string"
+      ? copyWithoutMentions(body)
+      : body && typeof body === "object" && "text" in body && typeof body.text === "string"
+        ? { ...body, text: copyWithoutMentions(body.text) }
+        : body
+  };
+}
+
+const copyEdits = new Map<string, Set<() => Promise<unknown>>>();
+
+function copyEditKey(id: IRecordId) {
+  return JSON.stringify([datafn.currentNamespace(), id.toString()]);
+}
+
+function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
+  const key = copyEditKey(id);
+  const edits = copyEdits.get(key) ?? new Set();
+  edits.add(flush);
+  copyEdits.set(key, edits);
+  return () => {
+    edits.delete(flush);
+    if (!edits.size) copyEdits.delete(key);
+  };
+}
+
+/** Lets Duplicate wait for a save already sent by a resource editor. */
+export function trackCopyEdit<T>(id: IRecordId, save: Promise<T>): Promise<T> {
+  const release = registerCopyEdit(id, () => save);
+  void save.then(release, release);
+  return save;
+}
+
+/** Debounces an editor save and makes its unsent draft available to Duplicate. */
+export function createCopyEditDraft<T>(
+  getId: () => IRecordId | undefined,
+  save: (value: T) => Promise<unknown>,
+  delay?: number
+) {
+  let draft: (() => Promise<unknown>) | undefined;
+  let saving: Promise<unknown> | undefined;
+  let release: (() => void) | undefined;
+  const delayed = debouncer(() => {
+    void flush().catch((error) => logger.error({ at: "createCopyEditDraft", error }));
+  }, delay);
+
+  async function flush() {
+    if (!draft) return saving;
+    delayed.cancel();
+    const previous = saving?.catch(() => undefined) ?? Promise.resolve();
+    const current = previous.then(draft);
+    saving = current;
+    draft = undefined;
+    try {
+      return await current;
+    } finally {
+      if (current === saving) {
+        saving = undefined;
+        if (!draft) {
+          release?.();
+          release = undefined;
+        }
+      }
+    }
+  }
+
+  return {
+    schedule(value: T) {
+      const namespace = datafn.currentNamespace();
+      const id = getId();
+      draft = async () => {
+        if (datafn.currentNamespace() !== namespace || getId() !== id) {
+          throw new Error("The active record changed");
+        }
+        return save(value);
+      };
+      if (id) release ??= registerCopyEdit(id, flush);
+      if (delay !== undefined) delayed();
+    },
+    flush,
+    cancel() {
+      delayed.cancel();
+      draft = undefined;
+      if (!saving) {
+        release?.();
+        release = undefined;
+      }
+    }
+  };
 }
 
 /** Stores a copy, undoing each possible write if any of its writes fail. */
@@ -505,6 +615,10 @@ export class ResourceActions<T extends IActionableResource> {
         icon: resolveResourceActionIcon(ResourceActionType.DUPLICATE),
         callback: async () => {
           try {
+            const namespace = datafn.currentNamespace();
+            const edits = copyEdits.get(copyEditKey(this.resource.id)) ?? [];
+            await Promise.all([...edits].map((flush) => flush()));
+            if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
             await copy();
             toasts.success("Copy created");
           } catch (error) {

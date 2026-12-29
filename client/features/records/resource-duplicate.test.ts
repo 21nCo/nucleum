@@ -20,6 +20,7 @@ import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store
 import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { createCopyEditDraft } from "./resource.actions";
 
 vi.hoisted(() => {
   window.matchMedia ??= (() => ({
@@ -56,7 +57,7 @@ const objective = {
       {
         id: "node:test-description",
         contentType: NodeType.SIMPLE_TEXT,
-        body: "Start here"
+        body: "Start here with [Plan](resource=node:test-plan)"
       }
     ]
   },
@@ -215,6 +216,18 @@ describe("Duplicate resource", () => {
     }
   );
 
+  it.each([ResourceAccessPoint.NODE_LINKS, ResourceAccessPoint.DEFAULT_RIGHT_PANE_LINKS])(
+    "offers Duplicate for a linked note in the %s menu",
+    (point) => {
+      const options = { accessPointId: "node:test-link-source" };
+      expect(duplicateAction(resolveNodeContextMenu(note as INode, point, options))?.label)
+        .toBe("Duplicate");
+      expect(duplicateAction(resolveNodeContextMenu(
+        { ...note, trashedAt: new Date() } as INode, point, options
+      ))).toBeUndefined();
+    }
+  );
+
   describe("with local DataFn storage", () => {
     beforeEach(async () => {
       await initializeNucleumDatafn({
@@ -233,6 +246,66 @@ describe("Duplicate resource", () => {
     afterEach(async () => {
       vi.restoreAllMocks();
       await destroyNucleumDatafn();
+    });
+
+    it.each([true, false])("waits for an editor draft (save succeeds: %s)", async (succeeds) => {
+      await seedNote();
+      const editor = createCopyEditDraft(() => note.id, async (label: string) => {
+        if (!succeeds) throw new Error("The test draft was refused");
+        assertDatafnMutationSucceeded(await datafn.node.mutate({
+          operation: "merge", id: note.id, record: { label }
+        }));
+      }, 30_000);
+      editor.schedule("First edit");
+      editor.schedule("Latest edit");
+      await noteAction()?.callback?.();
+      const { data } = await datafn.node.query({
+        filters: { label: { $in: ["Draft (copy)", "Latest edit (copy)"] } }
+      });
+      expect(data.map(({ label }) => label)).toEqual(succeeds ? ["Latest edit (copy)"] : []);
+      if (!succeeds) {
+        expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
+        expect(toasts.success).not.toHaveBeenCalled();
+      }
+    });
+
+    it("preserves multiline markup and turns inline mentions into text", async () => {
+      await seedNote();
+      const blockId = "node:test-formatted";
+      const body = "First<div><b>Second</b> [Plan](resource=node:test-plan)</div>";
+      assertDatafnMutationSucceeded(await datafn.node.mutate([
+        { operation: "insert", id: blockId, record: {
+          contentType: NodeType.SIMPLE_TEXT, body, parent: "node:test-heading"
+        } },
+        { operation: "merge", id: "node:test-heading", record: { mdChildOrder: [blockId] } }
+      ]));
+      await noteAction()?.callback?.();
+      const { data: [copy] } = await datafn.node.query({ filters: { label: "Draft (copy)" } });
+      const heading = await datafn.node.select(copy.mdChildOrder[0]);
+      const block = await datafn.node.select(heading!.mdChildOrder[0]);
+      expect(block?.body).toBe("First<div><b>Second</b> Plan</div>");
+      expect((await datafn.node.select(blockId, { metadata: noteMetadata }))?.body).toBe(body);
+    });
+
+    it.each([
+      { id: note.id, order: ["node:test-missing"] },
+      { id: "node:test-heading", order: ["node:test-missing"] },
+      { id: note.id, order: [] }
+    ])("refuses an incomplete note ($id, $order)", async ({ id, order }) => {
+      await seedNote();
+      assertDatafnMutationSucceeded(await datafn.node.mutate({
+        operation: "merge", id, record: { mdChildOrder: order }
+      }));
+      if (order.length === 0) {
+        assertDatafnMutationSucceeded(await datafn.node.mutate({
+          operation: "merge", id: "node:test-heading", record: { creationContext: note.id }
+        }));
+      }
+      await noteAction()?.callback?.();
+      expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
+      expect(toasts.success).not.toHaveBeenCalled();
+      const { data } = await datafn.node.query({ filters: { label: "Draft (copy)" } });
+      expect(data).toEqual([]);
     });
 
     it("copies an ordered block tree, contents and collections with fresh record IDs", async () => {
@@ -345,7 +418,9 @@ describe("Duplicate resource", () => {
         parentPath,
         type,
         status,
-        description,
+        description: {
+          blocks: [{ ...description.blocks[0], body: "Start here with Plan" }]
+        },
         color,
         spanScale,
         subObjectivesLayout,
