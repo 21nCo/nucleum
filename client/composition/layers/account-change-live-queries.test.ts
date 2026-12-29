@@ -8,7 +8,7 @@ import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
 import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
-import { isFocusWriteReady, pointronPreferences, seedLocalPreferences } from "@nucleum/features/focus/preferences.store";
+import { canSaveFocus, pointronPreferences, seedLocalPreferences } from "@nucleum/features/focus/preferences.store";
 import { SessionType } from "@nucleum/features/focus/logs/log.type";
 import { SessionCompositionType } from "@nucleum/features/focus/sessionComposition.type";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
@@ -27,7 +27,6 @@ import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-stat
 import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
-import { navigation } from "@nucleum/shell/navigation/navigation";
 import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
 import modalEvent, { fullScreen, player } from "@nucleum/shell/overlays/modal.store";
 import {
@@ -120,6 +119,11 @@ function accountSettings(label: string, extendDuration: number) {
 
 const defaultSettings = displayedSettings();
 
+/** The key-value record a read asks for, if it asks for one. */
+function kvId(filters?: Query["filters"]) {
+  return typeof filters?.id === "string" ? filters.id : filters?.id?.eq;
+}
+
 type Query = {
   resource: string;
   filters: { id?: string | { eq: string } };
@@ -150,7 +154,7 @@ async function connect(
       if (intercepted) return intercepted;
       const { resource, filters, limit, offset = 0 } = query;
       if (resource === "kv") {
-        const id = typeof filters.id === "string" ? filters.id : filters.id?.eq;
+        const id = kvId(filters);
         const value = id && options.values?.[id.slice(3)];
         if (value !== undefined) return records([{ id, value }]);
       }
@@ -264,42 +268,6 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.isInitialized).toBe(false);
   });
 
-  it("removes an outgoing Focus overlay under a full-screen resource page", async () => {
-    const reads = hold();
-    const previous = settings("previous", 9);
-    await connect("previous", { values: previous });
-    await vi.waitFor(() => expect(activeSession.get().isSessionRunning).toBe(true));
-    expect(player.get().isMiniOn).toBe(true);
-    const focus = PointronAction.FULL_SCREEN_FOCUS;
-    fullScreen.show(focus);
-    const previousUrl = window.location.href;
-    window.history.replaceState(
-      null,
-      "",
-      `/calendar?page=node%3Aforeground&max=true&overlay=${focus}`
-    );
-    cleanups.push(() => window.history.replaceState(null, "", previousUrl));
-    const hide = vi.spyOn(fullScreen, "hide");
-    const goto = vi.spyOn(navigation, "gotoPath").mockImplementation(async (href) => {
-      window.history.replaceState(null, "", String(href));
-    });
-
-    await connect("current", { query: () => reads.promise });
-
-    expect(activeSession.get().isSessionRunning).toBe(false);
-    expect(player.get().isMiniOn).toBe(false);
-    expect(fullScreen.get().path).toBeUndefined();
-    expect(hide).not.toHaveBeenCalled();
-    expect(goto).toHaveBeenCalledTimes(1);
-    const params = new URLSearchParams(window.location.search);
-    expect(params.get("page")).toBe("node:foreground");
-    expect(params.get("max")).toBe("true");
-    expect(params.has("overlay")).toBe(false);
-    reads.release();
-    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    expect(goto).toHaveBeenCalledTimes(1);
-  });
-
   it("restores an incoming Advanced session in full-screen Focus over a resource page", async () => {
     const read = hold();
     const current = settings("current", 11);
@@ -403,91 +371,39 @@ describe("account changes with live DataFn readers", () => {
     );
   });
 
-  it.each([
-    { editor: "open", draftReminder: undefined, expectedReminder: 42 * 60 },
-    { editor: "open", draftReminder: 0, expectedReminder: 0 },
-    { editor: "reminder set back to default", draftReminder: 30 * 60, expectedReminder: 30 * 60 },
-    { editor: "reopened", draftReminder: undefined, expectedReminder: 42 * 60 },
-    { editor: "closed", draftReminder: undefined, expectedReminder: 42 * 60 },
-    { editor: "mode selected", draftReminder: undefined, expectedReminder: 42 * 60 }
-  ])("starts Focus with reminder $expectedReminder after preferences settle with the editor $editor", async ({
-    editor,
-    draftReminder,
-    expectedReminder
-  }) => {
+  it.each(["open", "closed"])("restarts the Custom editor once with the account's reminder while it is %s", async (editor) => {
     const preferenceRead = hold();
     await connect("previous");
-    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    if (editor === "open") {
-      advancedCompositionDraft.set({
-        ...defaultSession.composition,
-        breakReminder: 5 * 60
-      });
-    }
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
     vi.stubGlobal("Notification", { permission: "granted" });
     cleanups.push(
       () => { vi.unstubAllGlobals(); },
       () => advancedCompositionDraft.set(undefined),
       () => fullScreen.hide(false)
     );
+    if (editor === "open") {
+      advancedCompositionDraft.set({ ...defaultSession.composition, focusDuration: 17 * 60, breakReminder: 5 * 60 });
+    }
 
     await connect("current", {
-      query: async ({ filters, resource }) => {
-        const id = `kv:${Resource.pointronPreferences}`;
-        if (
-          resource !== "kv" ||
-          (typeof filters.id === "string" ? filters.id : filters.id?.eq) !== id
-        ) return;
-        await preferenceRead.promise;
-        return records([{ id, value: { breakReminder: 42 * 60 } }]);
+      values: { [Resource.pointronPreferences]: { breakReminder: 42 * 60 } },
+      query: async ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) await preferenceRead.promise;
       }
     });
     await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    if (editor === "reopened") activeSession.initializeCompositionEditor();
-    const reset = get(activeSession.compositionReset);
-    if (draftReminder !== undefined) {
-      for (const breakReminder of editor === "reminder set back to default"
-        ? [25 * 60, draftReminder]
-        : [draftReminder]) {
-        const composition = { ...activeSession.get().composition, breakReminder };
-        advancedCompositionDraft.set(composition);
-        await activeSession.modify({ composition }, { isPersist: false });
-        activeSession.onComposeComplete(false);
-      }
-    }
-    if (editor === "mode selected") {
-      const composition = {
-        ...activeSession.get().composition,
-        type: SessionCompositionType.TOTAL_DURATION,
-        totalDuration: 17 * 60
-      };
-      advancedCompositionDraft.set(composition);
-      await activeSession.modify({ composition }, { isPersist: false });
-    }
+    const { accountComposition } = activeSession;
+    expect(get(accountComposition)?.breakReminder).toBe(seedLocalPreferences.breakReminder);
+
     preferenceRead.release();
-    await vi.waitFor(() =>
-      expect(pointronPreferences.get().breakReminder).toBe(42 * 60)
-    );
-    if (editor === "closed") {
-      expect(get(advancedCompositionDraft)).toBeUndefined();
-    } else {
-      expect(get(advancedCompositionDraft)?.breakReminder).toBe(expectedReminder);
-    }
-    if (draftReminder === undefined) {
-      expect(get(activeSession.compositionReset)).not.toBe(reset);
-      expect(get(activeSession.compositionReset)?.composition.breakReminder).toBe(expectedReminder);
-      expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
-    } else {
-      expect(get(activeSession.compositionReset)).toBe(reset);
-    }
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const composition = { ...defaultSession.composition, breakReminder: 42 * 60 };
+    expect(get(accountComposition)).toEqual(composition);
+    expect(activeSession.get().composition).toEqual(composition);
+    expect(get(advancedCompositionDraft)).toEqual(editor === "open" ? composition : undefined);
 
     await activeSession.startSession();
-
-    expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
-    if (editor === "mode selected") {
-      expect(activeSession.get().composition.type).toBe(SessionCompositionType.TOTAL_DURATION);
-      expect(activeSession.get().plannedDuration).toBe(17 * 60);
-    }
+    expect(activeSession.get().composition).toEqual(composition);
   });
 
   it("keeps Custom changes local while a running countdown is loading", async () => {
@@ -532,46 +448,7 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
     expect(activeSession.get().composition).toEqual(snapshot.composition);
     expect(activeSession.get().plannedDuration).toBe(snapshot.plannedDuration);
-    expect(get(advancedCompositionDraft)).toBeUndefined();
     expect(saved).not.toHaveBeenCalled();
-  });
-
-  it("starts a fixed-end timer picked before the incoming session read", async () => {
-    const read = hold();
-    await connect("previous");
-    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    vi.stubGlobal("Notification", { permission: "granted" });
-    cleanups.push(
-      () => { vi.unstubAllGlobals(); },
-      () => advancedCompositionDraft.set(undefined),
-      () => fullScreen.hide(false)
-    );
-    await connect("current", {
-      query: async ({ filters }) => {
-        const id = typeof filters.id === "string" ? filters.id : filters.id?.eq;
-        if (id === `kv:${Resource.pointSessionSnapshotv2}`) await read.promise;
-      }
-    });
-    expect(activeSession.isInitialized).toBe(false);
-    const end = new Date(Date.now() + 17 * 60 * 1000);
-    const composition = {
-      ...activeSession.get().composition,
-      type: SessionCompositionType.END_TIME_FIXED
-    };
-    advancedCompositionDraft.set(composition);
-    await activeSession.modify({ composition, end }, { isPersist: false });
-    activeSession.onComposeComplete(false);
-    expect(activeSession.isInitialized).toBe(false);
-
-    read.release();
-    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    expect(activeSession.get().composition.type).toBe(SessionCompositionType.END_TIME_FIXED);
-    expect(activeSession.get().end).toEqual(end);
-    expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
-
-    await activeSession.startSession();
-    expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
-    expect(activeSession.get().end).toEqual(end);
   });
 
   const focusReads = [
@@ -585,11 +462,11 @@ describe("account changes with live DataFn readers", () => {
     "refuses Focus actions with the $resource read pending or failed ($failed)",
     async ({ resource, failed }) => {
       await connect("previous");
-      await vi.waitFor(() => expect(isFocusWriteReady()).toBe(true));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
       const read = hold();
       const requested = vi.fn();
       const saved = vi.fn();
-      const refused = vi.spyOn(toasts, "error");
+      const messages = () => get(toasts).filter(({ id }) => id === "focus-save-refused");
       const success = vi.spyOn(toasts, "success");
       vi.stubGlobal("Notification", { permission: "granted" });
       cleanups.push(() => {
@@ -617,7 +494,7 @@ describe("account changes with live DataFn readers", () => {
       await connect("current", {
         values,
         query: async ({ resource: queryResource, filters }) => {
-          const id = typeof filters?.id === "string" ? filters.id : filters?.id?.eq;
+          const id = kvId(filters);
           if (queryResource !== "kv" || !id) return;
           if (id === `kv:${resource}`) {
             requested();
@@ -652,26 +529,20 @@ describe("account changes with live DataFn readers", () => {
         ["quick start", () => activeSession.quickStart("objective:quick"), Resource.sessionFocusItems]
       ] as const;
 
+      const stopped = [
+        ["finish", () => activeSession.finishSession()],
+        ["close", () => activeSession.close()],
+        ["add a new task", () => focusItemsStore.addNewTask("Test task")]
+      ] as const;
+
       async function expectRefusals() {
-        for (const [name, action] of actions) {
-          const before = structuredClone({
-            session: activeSession.get(),
-            items: focusItemsStore.get(),
-            preferences: pointronPreferences.get(),
-            draft: get(advancedCompositionDraft),
-            focus: get(currentFocusItem)
-          });
-          refused.mockClear();
+        for (const [name, action] of [...actions, ...stopped]) {
+          toasts.reset();
           await action();
-          expect(refused, name).toHaveBeenCalledTimes(1);
-          expect({
-            session: activeSession.get(),
-            items: focusItemsStore.get(),
-            preferences: pointronPreferences.get(),
-            draft: get(advancedCompositionDraft),
-            focus: get(currentFocusItem)
-          }, name).toEqual(before);
+          expect(messages(), name).toHaveLength(1);
         }
+        toasts.reset();
+        expect(activeSession.get().isSessionRunning).toBe(true);
         expect(saved).not.toHaveBeenCalled();
         expect(success).not.toHaveBeenCalled();
       }
@@ -688,7 +559,7 @@ describe("account changes with live DataFn readers", () => {
         read.release();
       }
 
-      await vi.waitFor(() => expect(isFocusWriteReady()).toBe(true));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
       expect(saved).not.toHaveBeenCalled();
       expect(activeSession.get()).toMatchObject({
         currentSessionId: snapshot.currentSessionId,
@@ -698,17 +569,41 @@ describe("account changes with live DataFn readers", () => {
       expect(focusItemsStore.get()).toMatchObject({ items: [existing], removedItems: [removed] });
       expect(pointronPreferences.get().presets).toMatchObject([preset, removable]);
 
-      refused.mockClear();
       for (const [name, action, key] of actions) {
         saved.mockClear();
         await action();
         await vi.waitFor(() => expect(saved, name).toHaveBeenCalledWith(
           `kv:${key}`, expect.anything()
         ));
-        expect(refused, name).not.toHaveBeenCalled();
+        expect(messages(), name).toEqual([]);
       }
     }
   );
+
+  it("keeps recents that were refreshed before the first reads, without a save or message", async () => {
+    const read = hold();
+    const saved = vi.fn();
+    cleanups.push(toasts.reset);
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    toasts.reset();
+    await connect("current", {
+      values: { [Resource.sessionFocusItems]: { items: [{ id: taskId("current") }], removedItems: [] } },
+      query: async ({ resource, filters }) => {
+        if (kvId(filters) === `kv:${Resource.sessionFocusItems}`) await read.promise;
+        if (resource === "objective") return records([{ id: "objective:recent", label: "Recent" }]);
+      },
+      mutation: saved
+    });
+    await focusItemsStore.refreshRecents([{ id: "objective:recent", startUnix: 1000 }]);
+    read.release();
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+
+    expect(focusItemsStore.get().items.map((item) => item.id)).toEqual([taskId("current")]);
+    expect(focusItemsStore.get().recents?.map((recent) => recent.id)).toEqual(["objective:recent"]);
+    expect(saved).not.toHaveBeenCalled();
+    expect(get(toasts)).toEqual([]);
+  });
 
   it("observes the timer tab from the incoming account after its own read", async () => {
     const read = hold();

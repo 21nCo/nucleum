@@ -42,6 +42,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     { defaultValue: { ...seedFocusItemsStore } }
   );
 
+  /** Recents refreshed before Focus could save them, shown until the next refresh. */
+  private unsavedRecents?: IFocusItemsStore["recents"];
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
@@ -53,13 +55,15 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   loader(data: IFocusItemsStore | undefined) {
     if (!data) {
       this.isInitialized = false;
+      this.unsavedRecents = undefined;
       this._set({ items: [], removedItems: [] });
       return;
     }
     if (!data.items) data.items = [];
     if (!data.removedItems) data.removedItems = [];
     this.isInitialized = true;
-    this._set({ ...data });
+    const recents = this.unsavedRecents ?? data.recents;
+    this._set({ ...data, ...(recents && { recents }) });
   }
 
   async modify(
@@ -144,6 +148,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         (recent): recent is { id: string; item: any; startUnix: number } =>
           Boolean(recent && recent.id && recent.item)
       );
+    this.unsavedRecents = canSaveFocus(true) ? undefined : newRecents;
     this.modify({ recents: newRecents }, { isPersist: true, isQuiet: true });
   }
 
