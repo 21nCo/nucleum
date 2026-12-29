@@ -29,13 +29,14 @@ import {
   type IContextMenuItem
 } from "@21n/ui/elements/contextMenu/context-menu.type";
 import context from "@nucleum/client/runtime/context.store";
-import { get } from "svelte/store";
+import { get, readable } from "svelte/store";
+import { toSvelteStore } from "@datafn/svelte";
 import { resourceAction } from "@nucleum/datafn/resource.utils";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 
 import { Embed } from "@nucleum/client/runtime/context.type";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import view from "@21n/ui/environment/view.store";
 import type { IProperty } from "@nucleum/features/collections/properties/property.type";
 
@@ -174,6 +175,85 @@ export async function createDatafnCollection(input: {
 }
 
 export type IActiveCollectionStore = InstanceType<typeof ActiveCollectionStore>;
+
+const collectionItemSelects = {
+  [Resource.node]: ["*", "parent.*", "file.*", "propertyValues.*#"],
+  [Resource.objective]: ["*", "parent.*", "children.*", "tasks.*", "propertyValues.*#"]
+};
+
+const openCollectionItemLists = new Map<string, Set<() => Promise<void>>>();
+
+/** Reads a live item list and lets a committed server move update an open view. */
+export function collectionItemsStore(id: string, resource: Resource) {
+  if (resource !== Resource.node && resource !== Resource.objective) return;
+  const table = datafn.table(resource);
+  const query = {
+    filters: { collections: { $any: { id } } },
+    sort: ["-updatedAt"],
+    select: collectionItemSelects[resource]
+  };
+  const signalStore = toSvelteStore(table.signal(query), {
+    initialData: [] as ICollectionItem[]
+  });
+  return readable({ data: [] as ICollectionItem[], loading: true }, (set) => {
+    let revision = 0;
+    let published = 0;
+    let subscribed = true;
+    let readFresh = false;
+    const refresh = async () => {
+      readFresh = true;
+      const runtime = get(datafnRuntime);
+      const requestedRevision = ++revision;
+      const result = await table.query(query);
+      if (subscribed && requestedRevision > published && runtime === get(datafnRuntime)) {
+        published = requestedRevision;
+        set({ data: result.data as unknown as ICollectionItem[], loading: false });
+      }
+    };
+    const listeners = openCollectionItemLists.get(id) ?? new Set();
+    listeners.add(refresh);
+    openCollectionItemLists.set(id, listeners);
+    const unsubscribe = signalStore.subscribe((value) => {
+      if (readFresh) void refresh().catch(() => undefined);
+      else set(value);
+    });
+    return () => {
+      subscribed = false;
+      unsubscribe();
+      listeners.delete(refresh);
+      if (listeners.size === 0) openCollectionItemLists.delete(id);
+    };
+  });
+}
+
+async function refreshOpenLists(ids: string[]) {
+  await Promise.all(ids.flatMap((id) =>
+    [...(openCollectionItemLists.get(id) ?? [])].map((refresh) => refresh())
+  ));
+}
+
+const moveRefreshChannel = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
+  ? new BroadcastChannel("nucleum:collection-items")
+  : undefined;
+moveRefreshChannel?.addEventListener("message", ({ data }) => {
+  const runtime = get(datafnRuntime);
+  if (runtime && data?.namespace === runtime.namespace && Array.isArray(data.ids)) {
+    const refresh = () => {
+      if (get(datafnRuntime) === runtime)
+        void refreshOpenLists(data.ids).catch(() => setTimeout(refresh, 1000));
+    };
+    refresh();
+  }
+});
+
+/** Refreshes open item lists and tells other tabs in the account to read them. */
+export async function refreshCollectionItemLists(ids: IRecordId[]) {
+  const keys = ids.map(String);
+  const runtime = get(datafnRuntime);
+  await refreshOpenLists(keys);
+  if (runtime === get(datafnRuntime))
+    moveRefreshChannel?.postMessage({ namespace: runtime?.namespace, ids: keys });
+}
 
 export class ActiveCollectionStore extends ActiveResourceStore<
   ICollectionExpanded,
