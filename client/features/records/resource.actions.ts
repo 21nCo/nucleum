@@ -322,6 +322,7 @@ async function createDirectCopyClient(
       remote: remoteUrl,
       http: await createNucleumDatafnHttpOptions({ account: namespace }),
       offlinability: false,
+      crossTab: false,
       ws: false
     }
   });
