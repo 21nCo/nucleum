@@ -88,9 +88,11 @@
       await finishSession({ isClose: true });
       return;
     }
+    const account = datafn.currentNamespace();
     if (activeSession.get().isSessionRunning) {
       await finishSession({ isQuickStartSwitch: true });
-      if (activeSession.get().isSessionRunning) return;
+      if (account !== datafn.currentNamespace() || activeSession.get().isSessionRunning)
+        return;
     }
     await activeSession.quickStart(item.id);
   }

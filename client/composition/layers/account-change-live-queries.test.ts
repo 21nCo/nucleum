@@ -1,5 +1,6 @@
 import { TimeScale } from "@21n/shared-utils/datetime/period.type";
 import { toSvelteStore } from "@datafn/svelte";
+import { cleanup, render } from "@testing-library/svelte";
 import { derived, get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
@@ -15,7 +16,8 @@ import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
   activeSession,
   currentFocusItem,
-  focusItemsStore
+  focusItemsStore,
+  sessionStore
 } from "@nucleum/features/focus/session.store";
 import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
 import { markdownSettings } from "@nucleum/features/memory/markdown/markdown.settings";
@@ -35,6 +37,27 @@ import {
 } from "@nucleum/shell/topNav/contextZone/visible-signal";
 import { liveResource } from "@nucleum/shell/topNav/tabs/live-resource";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
+
+const focusList = vi.hoisted(() => ({
+  createObjective: vi.fn<(event: CustomEvent<string>) => Promise<void>>(),
+  createTask: vi.fn<(event: CustomEvent<{ label: string; objectiveId: string }>) => Promise<void>>()
+}));
+
+vi.mock("@nucleum/features/focus/elements/focusitem/AddFocusItem.svelte", () => ({
+  default: (_: unknown, props: { onCreateObjective: typeof focusList.createObjective }) => {
+    focusList.createObjective.mockImplementation(props.onCreateObjective);
+  }
+}));
+
+vi.mock("@nucleum/features/focus/elements/focusitem/FocusItem.svelte", () => ({
+  default: (_: unknown, props: { onCreateNew: typeof focusList.createTask }) => {
+    focusList.createTask.mockImplementation(props.onCreateNew);
+  }
+}));
+
+vi.mock("@nucleum/shared-state/resources/record-renderer", () => ({
+  requireRecordRenderer: () => () => {}
+}));
 
 const taskId = (label: string) => `task:${label}`;
 const nodeId = "node:account-change";
@@ -580,9 +603,10 @@ describe("account changes with live DataFn readers", () => {
     }
   );
 
-  it("keeps recents that were refreshed before the first reads, without a save or message", async () => {
+  it("retries a refused recents refresh quietly after the first reads", async () => {
     const read = hold();
     const saved = vi.fn();
+    const queried = vi.fn();
     cleanups.push(toasts.reset);
     await connect("previous");
     await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
@@ -591,18 +615,156 @@ describe("account changes with live DataFn readers", () => {
       values: { [Resource.sessionFocusItems]: { items: [{ id: taskId("current") }], removedItems: [] } },
       query: async ({ resource, filters }) => {
         if (kvId(filters) === `kv:${Resource.sessionFocusItems}`) await read.promise;
-        if (resource === "objective") return records([{ id: "objective:recent", label: "Recent" }]);
+        if (resource === "objective") {
+          queried();
+          return records([{ id: "objective:recent", label: `Recent ${queried.mock.calls.length}` }]);
+        }
       },
       mutation: saved
     });
     await focusItemsStore.refreshRecents([{ id: "objective:recent", startUnix: 1000 }]);
+    expect(saved).not.toHaveBeenCalled();
     read.release();
-    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(`kv:${Resource.sessionFocusItems}`, {
+      recents: [{ id: "objective:recent", item: { id: "objective:recent", label: "Recent 2" }, startUnix: 1000 }]
+    }));
 
     expect(focusItemsStore.get().items.map((item) => item.id)).toEqual([taskId("current")]);
-    expect(focusItemsStore.get().recents?.map((recent) => recent.id)).toEqual(["objective:recent"]);
-    expect(saved).not.toHaveBeenCalled();
+    expect(queried).toHaveBeenCalledTimes(2);
     expect(get(toasts)).toEqual([]);
+  });
+
+  it.each(focusReads)("retries the failed %s read on a refused press without switching context", async (resource) => {
+    let attempts = 0;
+    const key = `kv:${resource}`;
+    const saved = vi.fn();
+    cleanups.push(toasts.reset);
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      query: ({ filters }) => {
+        if (kvId(filters) === key && ++attempts === 1)
+          return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Test read refused" } }, { status: 403 });
+      },
+      mutation: saved
+    });
+    const signal = datafn.kv.signal(resource);
+    await vi.waitFor(() => expect(signal.error).toBeTruthy());
+    await focusItemsStore.addNewTask("Test refused task");
+    expect(get(toasts).map(({ id }) => id)).toEqual(["focus-save-refused"]);
+    expect(saved).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await pointronPreferences.modify({ extendDuration: 19 });
+    expect(saved).toHaveBeenCalledWith(`kv:${Resource.pointronPreferences}`, { extendDuration: 19 });
+  });
+
+  it.each(["objective", "task"] as const)("refuses creation of a %s in the Focus list with one message and no writes", async (kind) => {
+    const read = hold();
+    const saved = vi.fn();
+    cleanups.push(cleanup, toasts.reset);
+    focusList.createObjective.mockReset();
+    focusList.createTask.mockReset();
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      values: { [Resource.sessionFocusItems]: { items: [{ id: "objective:listed" }], removedItems: [] } },
+      query: async ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) await read.promise;
+      },
+      mutation: saved
+    });
+    await vi.waitFor(() => expect(focusItemsStore.isInitialized).toBe(true));
+    const { default: FocusItemList } = await import("@nucleum/features/focus/elements/focusitem/FocusItemList.svelte");
+    render(FocusItemList, { props: { isInEditMode: true } });
+    const create = kind === "objective" ? focusList.createObjective : focusList.createTask;
+    await vi.waitFor(() => expect(create.getMockImplementation()).toBeDefined());
+    if (kind === "objective")
+      await focusList.createObjective(new CustomEvent("createObjective", { detail: "Test objective" }));
+    else
+      await focusList.createTask(new CustomEvent("createNew", { detail: { label: "Test task", objectiveId: "objective:listed" } }));
+    expect(saved).not.toHaveBeenCalled();
+    expect(get(toasts).map(({ id }) => id)).toEqual(["focus-save-refused"]);
+  });
+
+  it("clears a refused focus item from the running session when the saved snapshot had none", async () => {
+    const read = hold();
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const snapshot = { ...settings("current", 11)[Resource.pointSessionSnapshotv2], currentFocusItem: undefined };
+    await connect("current", {
+      values: { [Resource.pointSessionSnapshotv2]: snapshot },
+      query: async ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) await read.promise;
+      }
+    });
+    cleanups.push(toasts.reset);
+    await vi.waitFor(() => expect(activeSession.get().currentSessionId).toBe(snapshot.currentSessionId));
+    await activeSession.startTask(taskId("refused"));
+    expect(activeSession.get().currentFocusItem?.id).toBe(taskId("refused"));
+    read.release();
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(activeSession.get().currentFocusItem).toBeUndefined();
+  });
+
+  it("discards recents when the account changes during their read", async () => {
+    const read = hold();
+    const requested = vi.fn();
+    const saved = vi.fn();
+    await connect("previous", {
+      query: async ({ resource }) => {
+        if (resource !== "objective") return;
+        requested();
+        await read.promise;
+        return records([{ id: "objective:previous", label: "Previous account" }]);
+      }
+    });
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const refreshing = focusItemsStore.refreshRecents([{ id: "objective:previous", startUnix: 1000 }]);
+    await vi.waitFor(() => expect(requested).toHaveBeenCalled());
+    await connect("current", { mutation: saved });
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    read.release();
+    await refreshing;
+    expect(focusItemsStore.get().recents).toBeUndefined();
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it.each(["abandoned", "pending"] as const)("scopes a %s Quick Focus switch to its initiating account", async (when) => {
+    const read = hold();
+    const finishing = vi.spyOn(sessionStore, "finishFocus").mockReturnValueOnce(read.promise).mockResolvedValue(undefined);
+    await connect("previous", { values: settings("previous", 11) });
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const finish = activeSession.finishSession({ isQuickStartSwitch: true });
+    await vi.waitFor(() => expect(finishing).toHaveBeenCalledOnce());
+    const switching = when === "pending" ? activeSession.quickStart("objective:previous-switch") : finish;
+    const incoming = settings("current", 11);
+    await connect("current", { values: incoming });
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    read.release();
+    await switching;
+    if (when === "pending") {
+      expect(finishing).toHaveBeenCalledOnce();
+      expect(activeSession.get().currentSessionId).toBe("session:current");
+    } else {
+      vi.stubGlobal("Notification", { permission: "granted" });
+      cleanups.push(() => vi.unstubAllGlobals());
+      await activeSession.quickStart("objective:current-switch");
+      expect(get(currentFocusItem)?.id).toBe("objective:current-switch");
+    }
+  });
+
+  it("gives each account its own empty Focus item lists", async () => {
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const defaultItems = focusItemsStore.get();
+    const source = datafn.kv.signal<typeof defaultItems>(Resource.sessionFocusItems);
+    await focusItemsStore.addObjective("objective:previous");
+    expect(defaultItems.items.map(({ id }) => id)).toEqual(["objective:previous"]);
+    await connect("current");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    expect(focusItemsStore.get().items).toEqual([]);
+    expect(focusItemsStore.get().removedItems).not.toBe(source.get()?.removedItems);
   });
 
   it("observes the timer tab from the incoming account after its own read", async () => {

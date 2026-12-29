@@ -152,7 +152,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
   private finishing?: Promise<unknown>;
-  private switchingAccount?: string;
   /** What the Custom editor starts from after a change of account. */
   readonly accountComposition = writable<SessionComposition | undefined>();
   private signal = datafn.kv.signal<IActiveSessionStore>(
@@ -786,6 +785,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify(
         {
           ...savedSessionStore,
+          currentFocusItem: savedSessionStore.currentFocusItem,
           timeElapsed: currentValue.timeElapsed,
           totalElapsed: currentValue.totalElapsed
         },
@@ -950,9 +950,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /** Finishes the session. Quick Focus waits until every running finish ended. */
   finishSession(params?: Parameters<typeof this.runFinish>[0]) {
     if (!canSaveFocus()) return Promise.resolve(this.get());
-    this.switchingAccount = params?.isQuickStartSwitch
-      ? datafn.currentNamespace()
-      : undefined;
     const finish = this.runFinish(params);
     this.finishing = Promise.allSettled([this.finishing, finish]);
     return finish;
@@ -1307,16 +1304,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
-    const account = this.switchingAccount ?? datafn.currentNamespace();
+    const account = datafn.currentNamespace();
     if (this.get().isSessionRunning && !canSaveFocus()) return;
     let finishing: Promise<unknown> | undefined;
     while (finishing !== this.finishing) {
       finishing = this.finishing;
       await finishing;
     }
+    if (account !== datafn.currentNamespace()) return;
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
-    this.switchingAccount = undefined;
     if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();

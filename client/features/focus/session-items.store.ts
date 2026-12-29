@@ -13,6 +13,7 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 import {
   canSaveFocus,
   loadFocusStore,
+  refreshRecentsAfterFocusReads,
   saveFocus
 } from "@nucleum/features/focus/preferences.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -42,11 +43,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     { defaultValue: { ...seedFocusItemsStore } }
   );
 
-  /** Recents refreshed before Focus could save them, shown until the next refresh. */
-  private unsavedRecents?: IFocusItemsStore["recents"];
+  private accountChanges = 0;
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
-    this._set({ ...seedFocusItemsStore });
+    this._set(structuredClone(seedFocusItemsStore));
     loadFocusStore(Resource.sessionFocusItems, this.signal, (value) =>
       this.loader(value)
     );
@@ -55,15 +55,16 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   loader(data: IFocusItemsStore | undefined) {
     if (!data) {
       this.isInitialized = false;
-      this.unsavedRecents = undefined;
+      this.accountChanges++;
       this._set({ items: [], removedItems: [] });
       return;
     }
-    if (!data.items) data.items = [];
-    if (!data.removedItems) data.removedItems = [];
     this.isInitialized = true;
-    const recents = this.unsavedRecents ?? data.recents;
-    this._set({ ...data, ...(recents && { recents }) });
+    this._set(structuredClone({
+      ...data,
+      items: data.items ?? [],
+      removedItems: data.removedItems ?? []
+    }));
   }
 
   async modify(
@@ -123,6 +124,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async refreshRecents(items: { id: IRecordId; startUnix: number }[]) {
+    const account = datafn.currentNamespace();
+    const accountChanges = this.accountChanges;
     const objectivesResult = await datafn.objective.query({
       select: ["*", "children.*", "tasks.*"],
       filters: {
@@ -132,6 +135,12 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         }
       }
     });
+    if (account !== datafn.currentNamespace() || accountChanges !== this.accountChanges)
+      return;
+    if (!canSaveFocus(true)) {
+      refreshRecentsAfterFocusReads(() => void this.refreshRecents(items));
+      return;
+    }
     const newRecents = items
       .map((x) => {
         const objective = (
@@ -148,7 +157,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         (recent): recent is { id: string; item: any; startUnix: number } =>
           Boolean(recent && recent.id && recent.item)
       );
-    this.unsavedRecents = canSaveFocus(true) ? undefined : newRecents;
     this.modify({ recents: newRecents }, { isPersist: true, isQuiet: true });
   }
 

@@ -25,11 +25,14 @@ let account = datafn.currentNamespace();
 let isReloadNeeded = false;
 const unread = new Set<Resource>();
 const reloads = new Map<Resource, () => void>();
+const retries = new Map<Resource, () => void>();
+let pendingRecentsRefresh: (() => void) | undefined;
 
 function followAccount() {
   const current = datafn.currentNamespace();
   if (current === account) return;
   unread.clear();
+  pendingRecentsRefresh = undefined;
   isReloadNeeded = false;
   if (account !== undefined) for (const key of reloads.keys()) unread.add(key);
   account = current;
@@ -47,7 +50,7 @@ export function loadFocusStore<T>(
 ) {
   let saved: T | undefined;
   reloads.set(key, () => load(structuredClone(saved), true));
-  signal.subscribe((value) => {
+  const receive = (value: T) => {
     followAccount();
     const isFresh = unread.has(key);
     if (isFresh && signal.error && !signal.loading) return;
@@ -55,10 +58,26 @@ export function loadFocusStore<T>(
     load(value, isFresh);
     if (!isFresh || signal.loading || value === undefined) return;
     unread.delete(key);
-    if (unread.size || !isReloadNeeded) return;
-    isReloadNeeded = false;
-    for (const reload of reloads.values()) reload();
+    if (unread.size) return;
+    if (isReloadNeeded) {
+      isReloadNeeded = false;
+      for (const reload of reloads.values()) reload();
+    }
+    const refresh = pendingRecentsRefresh;
+    pendingRecentsRefresh = undefined;
+    refresh?.();
+  };
+  let unsubscribe = signal.subscribe(receive);
+  retries.set(key, () => {
+    if (signal.loading || !signal.error) return;
+    unsubscribe();
+    unsubscribe = signal.subscribe(receive);
   });
+}
+
+/** Refreshes recents once the current account can save them. */
+export function refreshRecentsAfterFocusReads(refresh: () => void) {
+  pendingRecentsRefresh = refresh;
 }
 
 /** Whether Focus may save yet. Shows the message for a failed save if not, unless quiet. */
@@ -72,6 +91,7 @@ export function canSaveFocus(isQuiet = false) {
     message: ErrorMessage.DEFAULT,
     type: AlertType.ERROR
   });
+  for (const key of unread) retries.get(key)?.();
   return false;
 }
 
