@@ -1,3 +1,4 @@
+import { TimeScale } from "@21n/shared-utils/datetime/period.type";
 import { toSvelteStore } from "@datafn/svelte";
 import { derived, get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
 import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
-import { pointronPreferences, seedLocalPreferences } from "@nucleum/features/focus/preferences.store";
+import { isFocusWriteReady, pointronPreferences, seedLocalPreferences } from "@nucleum/features/focus/preferences.store";
 import { SessionType } from "@nucleum/features/focus/logs/log.type";
 import { SessionCompositionType } from "@nucleum/features/focus/sessionComposition.type";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
@@ -22,6 +23,7 @@ import { configureCommandHost } from "@nucleum/shared-state/commands/command-hos
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
+import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
 import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
@@ -519,11 +521,10 @@ describe("account changes with live DataFn readers", () => {
     };
     advancedCompositionDraft.set(composition);
     await activeSession.modify({ composition }, { isPersist: false });
-    const modify = vi.spyOn(activeSession, "modify");
-    activeSession.onComposeComplete();
+    activeSession.onComposeComplete(false);
 
     expect(activeSession.get().type).toBe(SessionType.COUNTUP);
-    expect(modify).toHaveBeenLastCalledWith(expect.anything(), { isPersist: false });
+    expect(saved).not.toHaveBeenCalled();
     read.release();
     await vi.waitFor(() => expect(activeSession.get().currentSessionId).toBe(snapshot.currentSessionId));
 
@@ -573,146 +574,157 @@ describe("account changes with live DataFn readers", () => {
     expect(activeSession.get().end).toEqual(end);
   });
 
-  it("adds Focus items against the incoming list and retains removed items and blocks", async () => {
-    await connect("previous");
-    const read = hold();
-    const saved = vi.fn();
-    const current = settings("current", 11);
-    const existing = { id: taskId("current"), blocks: [{ start: 1000, end: 2000 }] };
-    const removed = { id: taskId("archived"), blocks: [{ start: 3000, end: 4000 }] };
-    await connect("current", {
-      values: {
-        ...current,
-        [Resource.sessionFocusItems]: { items: [existing], removedItems: [removed] }
-      },
-      query: () => read.promise,
-      mutation: saved
-    });
+  const focusReads = [
+    Resource.pointSessionSnapshotv2,
+    Resource.sessionFocusItems,
+    Resource.pointronPreferences
+  ];
+  const composeScope = { scope: UIStateScope.DEVICE };
 
-    const objective = "objective:planned";
-    const task = taskId("planned");
-    const adding = Promise.all([
-      focusItemsStore.addObjective(objective),
-      focusItemsStore.addTask(task, objective)
-    ]);
-    expect(focusItemsStore.get()).toMatchObject({ items: [], removedItems: [] });
-    expect(saved).not.toHaveBeenCalled();
+  it.each(focusReads.flatMap((resource) => [false, true].map((failed) => ({ resource, failed }))))(
+    "refuses Focus actions with the $resource read pending or failed ($failed)",
+    async ({ resource, failed }) => {
+      await connect("previous");
+      await vi.waitFor(() => expect(isFocusWriteReady()).toBe(true));
+      const read = hold();
+      const requested = vi.fn();
+      const saved = vi.fn();
+      const refused = vi.spyOn(toasts, "error");
+      const success = vi.spyOn(toasts, "success");
+      vi.stubGlobal("Notification", { permission: "granted" });
+      cleanups.push(() => {
+        vi.unstubAllGlobals();
+        toasts.reset();
+        fullScreen.hide(false);
+        advancedCompositionDraft.set(undefined);
+      });
 
-    read.release();
-    await adding;
-    await vi.waitFor(() => {
-      expect(saved).toHaveBeenCalledWith(`kv:${Resource.sessionFocusItems}`, expect.objectContaining({
-        items: [
-          existing,
-          { id: objective, tasks: [task], blocks: [] },
-          { id: task, tasks: [], blocks: [] }
-        ]
-      }));
-      expect(saved).toHaveBeenCalledWith(`kv:${Resource.sessionFocusItems}`, expect.objectContaining({
-        removedItems: [removed]
-      }));
-    });
-  });
+      const preset = { ...seedLocalPreferences.presets[0], id: "test-preset", objectives: ["objective:preset"] };
+      const removable = { ...preset, id: "test-removable" };
+      const existing = { id: taskId("current"), blocks: [{ start: 1000, end: 2000 }] };
+      const removed = { id: taskId("archived"), blocks: [{ start: 3000, end: 4000 }] };
+      const snapshot = settings("current", 11)[Resource.pointSessionSnapshotv2];
+      if (resource === Resource.sessionFocusItems) {
+        Object.assign(snapshot, { state: SessionState.FINISHED, isSessionRunning: false });
+      }
+      const values = {
+        [Resource.pointSessionSnapshotv2]: snapshot,
+        [Resource.sessionFocusItems]: { items: [existing], removedItems: [removed] },
+        [Resource.pointronPreferences]: { extendDuration: 11, presets: [preset, removable] }
+      };
+      let rejectRead = failed;
+      const received = new Set<string>();
+      await connect("current", {
+        values,
+        query: async ({ resource: queryResource, filters }) => {
+          const id = typeof filters?.id === "string" ? filters.id : filters?.id?.eq;
+          if (queryResource !== "kv" || !id) return;
+          if (id === `kv:${resource}`) {
+            requested();
+            await read.promise;
+            if (rejectRead) return Response.json(
+              { ok: false, error: { code: "FORBIDDEN", message: "Test read refused" } },
+              { status: 403 }
+            );
+          }
+          received.add(id);
+        },
+        mutation: saved
+      });
+      await vi.waitFor(() => {
+        expect(requested).toHaveBeenCalled();
+        for (const settled of focusReads.filter((key) => key !== resource))
+          expect(received).toContain(`kv:${settled}`);
+      });
 
-  it("applies queued preset edits to the incoming presets instead of the samples", async () => {
-    await connect("previous");
-    const read = hold();
-    const saved = vi.fn();
-    const sample = seedLocalPreferences.presets[0];
-    const existing = { ...sample, id: "test-existing", name: "Existing preset" };
-    const keep = { ...sample, id: "test-keep", name: "Keep this preset" };
-    const removed = { ...sample, id: "test-remove" };
-    await connect("current", {
-      values: { [Resource.pointronPreferences]: { presets: [existing, keep, removed] } },
-      query: () => read.promise,
-      mutation: saved
-    });
-    const updated = { ...existing, name: "Updated preset" };
-    const adding = activeSession.saveCurrentCompositionAsPreset({ objectives: [], name: "New preset" });
-    const updating = pointronPreferences.updatePreset(updated);
-    const removing = pointronPreferences.removePreset(removed.id);
-    expect(pointronPreferences.get().presets).toEqual(seedLocalPreferences.presets);
-    expect(saved).not.toHaveBeenCalled();
+      const actions = [
+        ["start", () => activeSession.startSession(), Resource.pointSessionSnapshotv2],
+        ["choose a preset", () => activeSession.onPresetSelection(preset), Resource.pointSessionSnapshotv2],
+        ["add an objective", () => focusItemsStore.addObjective("objective:other"), Resource.sessionFocusItems],
+        ["add a task", () => focusItemsStore.addTask(taskId("other")), Resource.sessionFocusItems],
+        ["focus an objective", () => activeSession.focusObjective("objective:focus"), Resource.pointSessionSnapshotv2],
+        ["focus a task", () => activeSession.focusTask(taskId("focus")), Resource.pointSessionSnapshotv2],
+        ["save a preset", () => activeSession.saveCurrentCompositionAsPreset({ name: "New preset", objectives: [] }), Resource.pointronPreferences],
+        ["change a preset", () => pointronPreferences.updatePreset({ ...preset, name: "Updated" }), Resource.pointronPreferences],
+        ["remove a preset", () => pointronPreferences.removePreset(removable.id), Resource.pointronPreferences],
+        ["change a duration", () => pointronPreferences.updateManualEntryQuickDurations([10, 20]), Resource.pointronPreferences],
+        ["change a target", () => pointronPreferences.modify({ horizonTargets: [{ scale: TimeScale.DAYS, target: 90 }] }), Resource.pointronPreferences],
+        ["quick start", () => activeSession.quickStart("objective:quick"), Resource.sessionFocusItems]
+      ] as const;
 
-    read.release();
-    await Promise.all([adding, updating, removing]);
-    expect(saved).toHaveBeenLastCalledWith(`kv:${Resource.pointronPreferences}`, {
-      presets: [expect.objectContaining(updated), expect.objectContaining(keep),
-        expect.objectContaining({ name: "New preset" })]
-    });
-  });
+      async function expectRefusals() {
+        for (const [name, action] of actions) {
+          const before = structuredClone({
+            session: activeSession.get(),
+            items: focusItemsStore.get(),
+            preferences: pointronPreferences.get(),
+            draft: get(advancedCompositionDraft),
+            focus: get(currentFocusItem)
+          });
+          refused.mockClear();
+          await action();
+          expect(refused, name).toHaveBeenCalledTimes(1);
+          expect({
+            session: activeSession.get(),
+            items: focusItemsStore.get(),
+            preferences: pointronPreferences.get(),
+            draft: get(advancedCompositionDraft),
+            focus: get(currentFocusItem)
+          }, name).toEqual(before);
+        }
+        expect(saved).not.toHaveBeenCalled();
+        expect(success).not.toHaveBeenCalled();
+      }
 
-  it.each([true, false])("waits before starting Focus with a running incoming session: %s", async (running) => {
-    await connect("previous");
-    const read = hold();
-    const saved = vi.fn();
-    const show = vi.spyOn(fullScreen, "show");
-    vi.stubGlobal("Notification", { permission: "granted" });
-    cleanups.push(
-      () => { vi.unstubAllGlobals(); },
-      () => fullScreen.hide(false)
-    );
-    const snapshot = settings("current", 11)[Resource.pointSessionSnapshotv2];
-    await connect("current", {
-      values: running ? { [Resource.pointSessionSnapshotv2]: snapshot } : {},
-      query: () => read.promise,
-      mutation: saved
-    });
+      await expectRefusals();
+      if (failed) {
+        const signal = datafn.kv.signal(resource);
+        read.release();
+        await vi.waitFor(() => expect(signal.error).toBeTruthy());
+        await expectRefusals();
+        rejectRead = false;
+        await datafn.switchContext({ clientId: "current-reconnect" });
+      } else {
+        read.release();
+      }
 
-    const starting = activeSession.startSession();
-    expect(activeSession.get().currentSessionId).toBeUndefined();
-    expect(show).not.toHaveBeenCalled();
-    expect(saved).not.toHaveBeenCalled();
-
-    read.release();
-    await starting;
-    expect(activeSession.get().isSessionRunning).toBe(true);
-    if (running) {
-      expect(activeSession.get().currentSessionId).toBe(snapshot.currentSessionId);
+      await vi.waitFor(() => expect(isFocusWriteReady()).toBe(true));
       expect(saved).not.toHaveBeenCalled();
-    } else {
-      expect(activeSession.get().currentSessionId).toMatch(/^session:/);
-      expect(saved).toHaveBeenCalledWith(`kv:${Resource.pointSessionSnapshotv2}`, expect.objectContaining({
-        isSessionRunning: true
-      }));
-    }
-  });
+      expect(activeSession.get()).toMatchObject({
+        currentSessionId: snapshot.currentSessionId,
+        isSessionRunning: snapshot.isSessionRunning,
+        state: snapshot.state
+      });
+      expect(focusItemsStore.get()).toMatchObject({ items: [existing], removedItems: [removed] });
+      expect(pointronPreferences.get().presets).toMatchObject([preset, removable]);
 
-  it.each(["failed read", "another account"])("drops all waiting Focus writes after %s", async (outcome) => {
-    await connect("previous");
-    const read = hold();
-    const saved = vi.fn();
-    const refused = vi.spyOn(toasts, "error");
-    const success = vi.spyOn(toasts, "success");
-    vi.stubGlobal("Notification", { permission: "granted" });
-    cleanups.push(() => { vi.unstubAllGlobals(); toasts.reset(); });
-    const current = settings("current", 11);
-    await connect("current", {
-      values: current,
-      query: async () => {
-        await read.promise;
-        return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Test read refused" } }, { status: 403 });
-      },
-      mutation: saved
-    });
-    const pending = Promise.all([
-      focusItemsStore.addObjective("objective:discarded"),
-      focusItemsStore.addNewTask("Discarded task"),
-      activeSession.startSession(),
-      activeSession.saveCurrentCompositionAsPreset({ name: "Discarded preset", objectives: [] })
-    ]);
-    expect(focusItemsStore.get().items).toEqual([]);
-    if (outcome === "another account") {
-      await connect("next", { mutation: saved });
-    } else {
-      read.release();
+      refused.mockClear();
+      for (const [name, action, key] of actions) {
+        saved.mockClear();
+        await action();
+        await vi.waitFor(() => expect(saved, name).toHaveBeenCalledWith(
+          `kv:${key}`, expect.anything()
+        ));
+        expect(refused, name).not.toHaveBeenCalled();
+      }
     }
-    await pending;
+  );
+
+  it("observes the timer tab from the incoming account after its own read", async () => {
+    const read = hold();
+    const key = uiState.resolveKey(UIState.focusAdvancedComposeMode, composeScope);
+    const tab = uiState.observeState(UIState.focusAdvancedComposeMode, composeScope);
+    const seen = vi.fn();
+    cleanups.push(tab.subscribe(seen));
+    await connect("previous", { values: { [Resource.uiState]: { [key]: 0 } } });
+    await vi.waitFor(() => expect(seen).toHaveBeenLastCalledWith(0));
+    await connect("current", {
+      values: { [Resource.uiState]: { [key]: 1 } },
+      query: () => read.promise
+    });
+    expect(seen).toHaveBeenLastCalledWith(undefined);
     read.release();
-    expect(activeSession.get().isSessionRunning).toBe(false);
-    expect(saved).not.toHaveBeenCalled();
-    expect(success).not.toHaveBeenCalled();
-    expect(refused).toHaveBeenCalledTimes(4);
+    await vi.waitFor(() => expect(seen).toHaveBeenLastCalledWith(1));
   });
 
   it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {

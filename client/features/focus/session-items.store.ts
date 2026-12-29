@@ -272,8 +272,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     return this.modify({ items }, undefined, write);
   }
 
-  async removeFocusItem(id: IRecordId) {
-    const write = beginFocusWrite(focusItemSaveFailed);
+  async removeFocusItem(id: IRecordId, write = beginFocusWrite(focusItemSaveFailed)) {
     if (!write) return;
     let n = this.get();
     if (!n || n.items.length === 0) return;

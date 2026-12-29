@@ -19,7 +19,7 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import ComposeTotalsText from "@nucleum/features/focus/advanced/composition/ComposeTotalsText.svelte";
 
-  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+  import { beginFocusWrite, isFocusWriteReady } from "@nucleum/features/focus/preferences.store";
   import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
   import { deepCopy } from "@21n/shared-utils/obj.utils";
@@ -27,7 +27,9 @@
   import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
 
   let { parentBgIndex = 1 }: { parentBgIndex?: number } = $props();
-  let selectedMode = $state(refreshAdvancedModeState());
+  const selectedMode = uiState.observeState(UIState.focusAdvancedComposeMode, {
+    scope: UIStateScope.DEVICE
+  });
   let selectedDynamicDuration = $state(0);
   let isSliderVariant = $state(false);
   const { compositionReset } = activeSession;
@@ -44,29 +46,13 @@
     activeSession.onSliderDurationChange(selectedDynamicDuration);
   }
   function onModeSwitch(event: any) {
-    selectedMode = event.detail === "Presets" ? 0 : 1;
-    uiState.setState(UIState.focusAdvancedComposeMode, selectedMode, {
+    if (!beginFocusWrite()) return;
+    uiState.setState(UIState.focusAdvancedComposeMode, event.detail === "Presets" ? 0 : 1, {
       scope: UIStateScope.DEVICE
     });
   }
-  onMount(() => {
-    activeSession.initializeCompositionEditor();
-    const userPreferencesUnsub = userPreferences.subscribe(() => {
-      selectedMode = refreshAdvancedModeState();
-    });
 
-    return () => {
-      userPreferencesUnsub();
-    };
-  });
-
-  function refreshAdvancedModeState() {
-    return (
-      uiState.getState(UIState.focusAdvancedComposeMode, {
-        scope: UIStateScope.DEVICE
-      }) ?? 0
-    );
-  }
+  onMount(() => activeSession.initializeCompositionEditor());
 
   async function clearEndTimeComposition() {
     await activeSession.resetComposition();
@@ -106,12 +92,12 @@
           style={PanelSwitcherStyle.TRAIN}
           {parentBgIndex}
           items={["Presets", "Custom"]}
-          value={selectedMode === 0 ? "Presets" : "Custom"}
+          value={!$selectedMode ? "Presets" : "Custom"}
           onSwitch={onModeSwitch}
           activeItemStrength={PanelSwitcherActiveItemStrength.SUBTLE}
         />
       </div>
-      {#if selectedMode == 0}
+      {#if !$selectedMode}
         <PresetPicker parentBackgroundIndex={parentBgIndex} />
       {:else}
         {#key $compositionReset}
@@ -120,7 +106,9 @@
             composition={visibleComposition}
             startInConfig={$compositionReset?.startInConfig}
             isActiveSessionContext={true}
-            compositionChangeHandler={() => activeSession.onComposeComplete()}
+            compositionChangeHandler={() => {
+              if (isFocusWriteReady()) activeSession.onComposeComplete();
+            }}
             isShowSave={true}
           />
         {/key}
@@ -129,7 +117,7 @@
   {:else}
     <div class="flex flex-col px-4 gap-8">
       <div class="h-32">
-        {#if selectedMode == 0}
+        {#if !$selectedMode}
           <PresetPicker parentBackgroundIndex={parentBgIndex} />
         {:else}
           <div class="relative flex flex-col gap-2 max-w-[19rem]">
@@ -153,6 +141,6 @@
         {/if}
       </div>
     </div>
-    <AdvancedFocusModeSwitcher {selectedMode} onSwitch={onModeSwitch} />
+    <AdvancedFocusModeSwitcher selectedMode={$selectedMode ?? 0} onSwitch={onModeSwitch} />
   {/if}
 </div>

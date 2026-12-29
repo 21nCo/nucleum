@@ -1146,8 +1146,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   }
 
-  async stopCurrentFocusItem() {
-    const write = beginFocusWrite();
+  async stopCurrentFocusItem(write = beginFocusWrite()) {
     if (write) await this._stopCurrentFocusItem(write, { isPersist: true });
   }
 

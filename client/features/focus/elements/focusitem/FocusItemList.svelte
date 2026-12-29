@@ -21,7 +21,7 @@
     resourceInList
   } from "@nucleum/datafn/resource.utils";
   import type { ITaskThumb } from "@nucleum/features/focus/tasks/task.type";
-  import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import { beginFocusWrite } from "@nucleum/features/focus/preferences.store";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -111,12 +111,7 @@
   async function onCreateNewObjectiveTask(event: any) {
     try {
       const { label, objectiveId } = event.detail;
-      const result = await focusItemsStore.addNewTask(label, objectiveId);
-      if (isValidArrayWithData(result)) {
-        return;
-      } else {
-        toasts.error(ErrorMessage.DEFAULT);
-      }
+      await focusItemsStore.addNewTask(label, objectiveId);
     } catch (error) {
       toasts.error(ErrorMessage.DEFAULT);
     }
@@ -134,14 +129,18 @@
   }
 
   async function onRemove(event: any) {
+    const write = beginFocusWrite();
+    if (!write) return;
     const id = event.detail;
-    focusItemsStore.removeFocusItem(id);
+    focusItemsStore.removeFocusItem(id, write);
     if ($currentFocusItem && isSameResource($currentFocusItem, id)) {
-      await activeSession.stopCurrentFocusItem();
+      await activeSession.stopCurrentFocusItem(write);
     }
   }
 
   async function onCreateObjective(event: any) {
+    const write = beginFocusWrite();
+    if (!write) return;
     const label = event.detail;
     const objective = {
       id: generateResourceId(Resource.objective),
@@ -155,8 +154,9 @@
       id: objective.id,
       record: objective
     });
+    if (!write()) return;
     toasts.success("New objective created successfully");
-    await focusItemsStore.addObjective(objective.id);
+    await focusItemsStore.addObjective(objective.id, write);
   }
 
   async function onCreateStandaloneTask(event: any) {

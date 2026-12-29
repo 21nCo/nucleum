@@ -21,6 +21,7 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { isSameResource } from "@nucleum/datafn/resource.utils";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { time } from "@datafn/client";
+import { beginFocusWrite, type FocusWrite } from "../preferences.store";
 
 type IFocusLogAggregate = {
   objectiveId?: IRecordId;
@@ -65,6 +66,7 @@ export const analyticsConfigStore = {
     return get(analyticsConfigLocal);
   },
   reset() {
+    if (!beginFocusWrite()) return;
     const val = {
       ...seedAnalyticsConfig,
       pages: [generateAnalyticsSeedPage()]
@@ -74,6 +76,7 @@ export const analyticsConfigStore = {
   },
 
   loader(data: IAnalyticsConfigStore) {
+    if (!beginFocusWrite()) return;
     analyticsConfigLocal.set(resolveAnalyticsConfig(data));
     return datafn.kv.set(
       Resource.pointAnalyticsConfig,
@@ -82,16 +85,20 @@ export const analyticsConfigStore = {
   },
 
   updateCardConfig(pageId: string, config: IAnalyticsCard) {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     const page = (state.pages ?? []).find((p) => p.id === pageId);
     if (!page) return;
     const chart = (page.cards ?? []).find((c) => c.id === config.id);
     if (!chart) return;
     Object.assign(chart, config);
-    this.modify(state);
+    this.modify(state, write);
   },
 
   removeCard(pageId: string, chartId: string) {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     const page = (state.pages ?? []).find((p) => p.id === pageId);
     if (!page) return;
@@ -99,10 +106,12 @@ export const analyticsConfigStore = {
     if (index > -1) {
       page.cards.splice(index, 1);
     }
-    this.modify(state);
+    this.modify(state, write);
   },
 
   addCard(pageId: string) {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     const page = (state.pages ?? []).find((p) => p.id === pageId);
     if (!page) return;
@@ -122,18 +131,22 @@ export const analyticsConfigStore = {
         }
       }
     });
-    this.modify(state);
+    this.modify(state, write);
   },
 
   addPage() {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     const newPage = generateAnalyticsSeedPage();
     state.pages = state.pages ?? [];
     state.pages.push({ ...newPage, id: generateSimpleRandomId() });
-    this.modify(state);
+    this.modify(state, write);
   },
 
   editPageLabel(id: string, label: string) {
+    const write = beginFocusWrite();
+    if (!write) return;
     const state = this.get();
     const pages = (state.pages ?? []).map((page) =>
       page.id === id ? { ...page, label } : page
@@ -141,28 +154,33 @@ export const analyticsConfigStore = {
     this.modify({
       ...state,
       pages
-    });
+    }, write);
   },
 
   removePage(id: string) {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     const index = (state.pages ?? []).findIndex((p) => p.id === id);
     if (index > -1) {
       state.pages.splice(index, 1);
     }
-    this.modify(state);
+    this.modify(state, write);
   },
 
   rearrangePages(ids: string[]) {
+    const write = beginFocusWrite();
+    if (!write) return;
     let state = this.get();
     state.pages = state.pages ?? [];
     state.pages = ids
       .map((id) => state.pages.find((p) => p.id === id))
       .filter((page): page is AnalyticsPage => Boolean(page));
-    this.modify(state);
+    this.modify(state, write);
   },
 
-  modify(n: Partial<IAnalyticsConfigStore>) {
+  modify(n: Partial<IAnalyticsConfigStore>, write: FocusWrite | undefined = beginFocusWrite()) {
+    if (!write) return;
     analyticsConfigLocal.update((current) =>
       resolveAnalyticsConfig({ ...current, ...n })
     );

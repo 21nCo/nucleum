@@ -62,19 +62,15 @@
 
   async function saveHandler() {
     if (!composition) return false;
-    composition.objectives = selectedObjectives.map((g) => g.id);
-    if (id) {
-      pointronPreferences.updatePreset(composition);
-    } else {
-      pointronPreferences.addPreset(composition);
-    }
-    return true;
+    const preset = { ...composition, objectives: selectedObjectives.map((g) => g.id) };
+    return id
+      ? pointronPreferences.updatePreset(preset)
+      : pointronPreferences.addPreset(preset);
   }
 
   async function deleteHandler() {
     if (composition && composition.id)
-      pointronPreferences.removePreset(composition.id);
-    return true;
+      return pointronPreferences.removePreset(composition.id);
   }
 </script>
 
