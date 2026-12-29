@@ -1,3 +1,5 @@
+@custom-variant hover (&:hover);
+
 @theme {
   --color-gray-200: #e5e7eb;
   --color-gray-400: #9ca3af;
@@ -26,5 +28,10 @@
 
   dialog {
     margin: auto;
+  }
+
+  td,
+  th {
+    padding: 1px;
   }
 }

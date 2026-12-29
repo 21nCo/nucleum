@@ -926,7 +926,7 @@
   .left-overlay-slider {
     background-image: linear-gradient(
       to right,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2)) 0%,
       transparent 100%
     );
   }
@@ -934,7 +934,7 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2)) 100%
     );
   }
 </style>

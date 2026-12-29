@@ -21,6 +21,6 @@
   type="time"
   bind:value
   onchange={handleChange}
-  class="rounded-md outline-hidden p-2 bg-bgs2 focus:outline-solid focus:outline-aps1 portrait:w-24 portrait:min-w-24 w-40 min-w-40"
+  class="rounded-md outline-hidden p-2 bg-bgs2 focus:outline-solid focus:outline-2 focus:outline-offset-2 focus:outline-aps1 portrait:w-24 portrait:min-w-24 w-40 min-w-40"
   {placeholder}
 />

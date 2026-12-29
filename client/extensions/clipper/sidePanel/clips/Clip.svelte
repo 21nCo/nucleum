@@ -262,7 +262,7 @@
       <div
         class="flex flex-col gap-1 items-start justify-between flex-1 min-w-0"
       >
-        <div class="flex w-full truncate overflow-x-auto">
+        <div class="flex w-full truncate overflow-x-auto!">
           <NodeTitle
             node={clip}
             accessPoint={ResourceAccessPoint.CLIPPER}
@@ -280,7 +280,7 @@
   {/if}
   <div class="flex flex-col gap-2">
     {#if clip.contentType !== NodeType.YOUTUBE_BOOKMARK}
-      <div class="flex w-full truncate overflow-x-auto">
+      <div class="flex w-full truncate overflow-x-auto!">
         <NodeTitle
           node={clip}
           accessPoint={ResourceAccessPoint.CLIPPER}

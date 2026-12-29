@@ -126,7 +126,7 @@
         isFramedSidePanel &&
           !$view.isConstrainedWidth &&
           !isExpanded &&
-          "app-framed:mr-2 app-framed:mb-(--app-shell-gap) app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:bg-bgs1 app-framed:rounded-b-(--app-panel-radius) app-framed:rounded-tr-(--app-panel-radius) app-framed:overflow-y-auto",
+          "app-framed:mr-2 app-framed:mb-(--app-shell-gap) app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:bg-bgs1 app-framed:rounded-b-(--app-panel-radius) app-framed:rounded-tr-(--app-panel-radius) app-framed:overflow-y-auto-raw",
         !$view.isConstrainedWidth &&
           !isExpanded && {
             "w-[20rem] min-w-[20rem]": panelSize === Size.sm,

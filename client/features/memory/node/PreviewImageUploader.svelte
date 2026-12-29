@@ -177,7 +177,7 @@
         </div>
       {:else}
         <div class="flex flex-col items-center gap-2">
-          <Icon icon="ph:image" class="stroke-fgs3 w-12 h-12" />
+          <Icon icon="ph:image" class="stroke-fgs3" />
           <div class="text-fgs1">Drag and drop your image here</div>
           <div class="text-fgs3 text-b3">or</div>
           <Button

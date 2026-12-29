@@ -65,7 +65,7 @@
 </script>
 
 <div
-  class="flex w-full max-h-full h-full justify-between transition-all duration-250"
+  class="flex w-full max-h-full h-full justify-between transition-all"
 >
   {#if $captureStore.method === CaptureMethod.AUDIO}
     <div
