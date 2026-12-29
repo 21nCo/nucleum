@@ -357,7 +357,9 @@ async function duplicateNote(sourceId: IRecordId) {
     metadata: block.metadata,
     notes: block.notes,
     url: block.url,
-    file: typeof block.file === "string" ? block.file : block.file?.id,
+    file: typeof block.file === "string"
+      ? block.file
+      : (block.file as unknown as { id?: IRecordId } | undefined)?.id,
     cover: block.cover,
     avatar: block.avatar,
     config: block.config,

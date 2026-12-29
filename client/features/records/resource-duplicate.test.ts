@@ -270,7 +270,9 @@ describe("Duplicate resource", () => {
       expect(copy.links).toEqual([]);
       expect(copy.backlinks).toEqual([]);
       expect(copy.mdChildOrder).toHaveLength(1);
-      const heading = await datafn.node.select(copy.mdChildOrder[0]);
+      const [headingId] = copy.mdChildOrder ?? [];
+      if (typeof headingId !== "string") throw new Error("The copied heading is missing");
+      const heading = await datafn.node.select(headingId);
       expect(heading).toMatchObject({
         parent: copy.id,
         mdParent: [copy.id],
@@ -278,7 +280,7 @@ describe("Duplicate resource", () => {
       });
       expect(heading?.mdChildOrder).toHaveLength(2);
       const [list, embed] = await Promise.all(
-        heading!.mdChildOrder.map((id) => datafn.node.select(id))
+        (heading?.mdChildOrder ?? []).filter((id): id is string => typeof id === "string").map((id) => datafn.node.select(id))
       );
       expect(list).toMatchObject({
         parent: heading!.id,
@@ -387,7 +389,7 @@ describe("Duplicate resource", () => {
         vi.spyOn(storage, "upsertJoinRow").mockImplementation(
           async (store, row) => {
             await originalJoin(store, row);
-            joins.push({ store, from: row.from });
+            joins.push({ store, from: String(row.from) });
             if (
               (failure === "collection" && row.to === collection) ||
               (failure === "property" && row.to === property)
