@@ -18,7 +18,7 @@ import {
   getTotalsFromComposition,
   refreshPredefinedIntervalsStartTime
 } from "@nucleum/features/focus/composition.utils";
-import { get, writable } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
 import {
@@ -145,7 +145,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private accountResetDraft?: SessionComposition;
+  private readonly accountResetDraft = writable<SessionComposition>();
+  /** Changes when a mounted editor must reload the account's draft. */
+  readonly compositionReset = readonly(this.accountResetDraft);
   private finishing?: Promise<unknown>;
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
@@ -213,11 +215,28 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   /** Applies the account's reminder only while the reset draft is untouched. */
   private applyAccountDraftReminder(breakReminder: number) {
-    const draft = this.accountResetDraft;
-    if (!draft || get(advancedCompositionDraft) !== draft) return;
+    const draft = get(this.accountResetDraft);
+    const sharedDraft = get(advancedCompositionDraft);
+    const session = this.get();
+    if (!draft || (sharedDraft ?? session.composition) !== draft) return;
     if (draft.breakReminder === breakReminder) return;
-    this.accountResetDraft = { ...draft, breakReminder };
-    advancedCompositionDraft.set(this.accountResetDraft);
+    const composition = { ...draft, breakReminder };
+    if (session.composition === draft) {
+      this.modify({ composition }, { isPersist: false });
+    }
+    if (sharedDraft) advancedCompositionDraft.set(composition);
+    this.accountResetDraft.set(composition);
+  }
+
+  /** Opens the editor with the session draft, retaining an account reset in progress. */
+  initializeCompositionEditor() {
+    const composition = this.get().composition;
+    const resetDraft = get(this.accountResetDraft);
+    const sharedDraft = get(advancedCompositionDraft);
+    if (sharedDraft && sharedDraft === resetDraft) return;
+    advancedCompositionDraft.set(
+      composition === resetDraft ? composition : deepCopy(composition)
+    );
   }
 
   /**
@@ -752,16 +771,17 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this._set(emptySession);
       currentFocusItem.set(undefined);
       const previousDraft = get(advancedCompositionDraft);
-      this.accountResetDraft = previousDraft
-        ? deepCopy(emptySession.composition)
-        : undefined;
-      advancedCompositionDraft.set(this.accountResetDraft);
-      if (previousDraft) {
-        modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
-      }
+      advancedCompositionDraft.set(
+        previousDraft ? emptySession.composition : undefined
+      );
+      this.accountResetDraft.set(emptySession.composition);
+      modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
+      modalEvent.hide(PointronAction.COMPOSE_TIME_MODAL);
       return;
     }
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
+    const isFirstReadAfterReset =
+      !this.isInitialized && get(this.accountResetDraft) !== undefined;
     this.isInitialized = true;
     logger.log({ context: "session store loader", savedSessionStore });
     savedSessionStore = normalizeSavedSessionStore(savedSessionStore);
@@ -795,9 +815,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       requireCommandHost().runAction(PointronEvent.SESSION_FINISHED);
       this.modify(savedSessionStore, { isPersist: false });
     } else {
+      const draft = get(advancedCompositionDraft) ?? this.get().composition;
       savedSessionStore = this.reset();
+      if (isFirstReadAfterReset) savedSessionStore.composition = draft;
       this.modify(savedSessionStore, { isPersist: false });
-      this.applyAccountDraftReminder(savedSessionStore.composition.breakReminder);
+      this.applyAccountDraftReminder(get(pointronPreferences).breakReminder);
     }
     this.propagateMessageToParent(savedSessionStore);
   }

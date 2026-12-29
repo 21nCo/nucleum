@@ -34,11 +34,9 @@
   let selectedMode = $state(refreshAdvancedModeState());
   let selectedDynamicDuration = $state(0);
   let isSliderVariant = $state(false);
-  let compositionDraft = $state<SessionComposition>(
-    deepCopy($activeSession.composition)
-  );
+  const { compositionReset } = activeSession;
   const visibleComposition = $derived(
-    $advancedCompositionDraft ?? compositionDraft
+    $advancedCompositionDraft ?? $activeSession.composition
   );
   function onDynamicSliderChange(event: any) {
     if (
@@ -50,7 +48,7 @@
     activeSession.onSliderDurationChange(selectedDynamicDuration);
   }
   async function onCompositionChanges(event?: CustomEvent<SessionComposition>) {
-    compositionDraft = event?.detail ?? compositionDraft;
+    const compositionDraft = event?.detail ?? visibleComposition;
     advancedCompositionDraft.set(deepCopy(compositionDraft));
     logger.log({
       at: "onCompositionChanges",
@@ -69,7 +67,7 @@
     });
   }
   onMount(() => {
-    advancedCompositionDraft.set(deepCopy($activeSession.composition));
+    activeSession.initializeCompositionEditor();
     const userPreferencesUnsub = userPreferences.subscribe(() => {
       selectedMode = refreshAdvancedModeState();
     });
@@ -89,7 +87,6 @@
 
   async function clearEndTimeComposition() {
     await activeSession.resetComposition();
-    compositionDraft = deepCopy(activeSession.get().composition);
     advancedCompositionDraft.set(deepCopy(activeSession.get().composition));
   }
 </script>
@@ -134,13 +131,15 @@
       {#if selectedMode == 0}
         <PresetPicker parentBackgroundIndex={parentBgIndex} />
       {:else}
-        <ComposeDuration
-          {parentBgIndex}
-          composition={visibleComposition}
-          isActiveSessionContext={true}
-          compositionChangeHandler={onCompositionChanges}
-          isShowSave={true}
-        />
+        {#key $compositionReset}
+          <ComposeDuration
+            {parentBgIndex}
+            composition={visibleComposition}
+            isActiveSessionContext={true}
+            compositionChangeHandler={onCompositionChanges}
+            isShowSave={true}
+          />
+        {/key}
       {/if}
     {/if}
   {:else}

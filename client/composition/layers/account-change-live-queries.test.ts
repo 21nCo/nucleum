@@ -320,20 +320,47 @@ describe("account changes with live DataFn readers", () => {
     );
   });
 
+  it("dismisses the Focus composition modal before it has a shared draft", async () => {
+    const reads = hold();
+    await connect("previous");
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    expect(get(advancedCompositionDraft)).toBeUndefined();
+    modalEvent.notify({
+      path: PointronAction.COMPOSE_TIME_MODAL,
+      isShow: true
+    });
+    const onModal = vi.fn();
+    cleanups.push(modalEvent.subscribe(onModal), modalEvent.reset);
+
+    await connect("current", { query: () => reads.promise });
+
+    expect(onModal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: PointronAction.COMPOSE_TIME_MODAL,
+        isShow: false
+      })
+    );
+  });
+
   it.each([
-    { draftReminder: undefined, expectedReminder: 42 * 60 },
-    { draftReminder: 0, expectedReminder: 0 }
-  ])("starts Focus with reminder $expectedReminder after the new preferences settle", async ({
+    { editor: "open", draftReminder: undefined, expectedReminder: 42 * 60 },
+    { editor: "open", draftReminder: 0, expectedReminder: 0 },
+    { editor: "reopened", draftReminder: undefined, expectedReminder: 42 * 60 },
+    { editor: "closed", draftReminder: undefined, expectedReminder: 42 * 60 }
+  ])("starts Focus with reminder $expectedReminder after preferences settle with the editor $editor", async ({
+    editor,
     draftReminder,
     expectedReminder
   }) => {
     const preferenceRead = hold();
     await connect("previous");
     await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
-    advancedCompositionDraft.set({
-      ...defaultSession.composition,
-      breakReminder: 5 * 60
-    });
+    if (editor === "open") {
+      advancedCompositionDraft.set({
+        ...defaultSession.composition,
+        breakReminder: 5 * 60
+      });
+    }
     vi.stubGlobal("Notification", { permission: "granted" });
     cleanups.push(
       () => { vi.unstubAllGlobals(); },
@@ -353,6 +380,8 @@ describe("account changes with live DataFn readers", () => {
       }
     });
     await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    if (editor === "reopened") activeSession.initializeCompositionEditor();
+    const reset = get(activeSession.compositionReset);
     if (draftReminder !== undefined) {
       advancedCompositionDraft.set({
         ...activeSession.get().composition,
@@ -363,7 +392,18 @@ describe("account changes with live DataFn readers", () => {
     await vi.waitFor(() =>
       expect(pointronPreferences.get().breakReminder).toBe(42 * 60)
     );
-    expect(get(advancedCompositionDraft)?.breakReminder).toBe(expectedReminder);
+    if (editor === "closed") {
+      expect(get(advancedCompositionDraft)).toBeUndefined();
+    } else {
+      expect(get(advancedCompositionDraft)?.breakReminder).toBe(expectedReminder);
+    }
+    if (draftReminder === undefined) {
+      expect(get(activeSession.compositionReset)).not.toBe(reset);
+      expect(get(activeSession.compositionReset)?.breakReminder).toBe(expectedReminder);
+      expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
+    } else {
+      expect(get(activeSession.compositionReset)).toBe(reset);
+    }
 
     await activeSession.startSession();
 
