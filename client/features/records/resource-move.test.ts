@@ -606,7 +606,8 @@ describe("moving in a synced account", () => {
     }
   });
 
-  it("refreshes both lists after a pre-commit pull outlasts the old deadline", async () => {
+  /** Opens both lists and holds a pull that read the server before the move commits. */
+  async function openListsWithHeldPull(releaseAfterMs: number) {
     await connect(false);
     await seedMoveRecords();
     await connect(true);
@@ -623,7 +624,7 @@ describe("moving in a synced account", () => {
       if (req.url.endsWith("/transact")) {
         void datafn.sync.pullNow();
         await vi.waitFor(() => expect(isHeld).toBe(true));
-        setTimeout(releasePull, 3000);
+        setTimeout(releasePull, releaseAfterMs);
         return undefined;
       }
       if (!req.url.endsWith("/pull") || isHeld || transactions.length === 0) return undefined;
@@ -632,20 +633,58 @@ describe("moving in a synced account", () => {
       await held;
       return response;
     };
+    return {
+      sourceList,
+      targetList,
+      isHeld: () => isHeld,
+      close: () => {
+        releasePull();
+        unsubscribeSource();
+        unsubscribeTarget();
+      }
+    };
+  }
+
+  it("refreshes both lists after a pre-commit pull outlasts the old deadline", async () => {
+    const { sourceList, targetList, isHeld, close } = await openListsWithHeldPull(3000);
     try {
       await vi.waitFor(() => expect(get(sourceList).data).toMatchObject([{ id: noteId }]));
       await moveOutOfCollection(request, target);
 
-      expect(isHeld).toBe(true);
+      expect(isHeld()).toBe(true);
       await vi.waitFor(() => {
         expect(get(sourceList).data).toEqual([]);
         expect(get(targetList).data).toMatchObject([{ id: noteId }]);
       }, { timeout: 6500 });
       expect(await readCollections()).toEqual([kept, target]);
     } finally {
-      releasePull();
-      unsubscribeSource();
-      unsubscribeTarget();
+      close();
     }
+  });
+
+  it("shows the move in both lists when another pull is running at the commit", async () => {
+    const { sourceList, targetList, isHeld, close } = await openListsWithHeldPull(300);
+    try {
+      await vi.waitFor(() => expect(get(sourceList).data).toMatchObject([{ id: noteId }]));
+      await moveOutOfCollection(request, target);
+
+      expect(isHeld()).toBe(true);
+      expect(get(sourceList).data).toEqual([]);
+      expect(get(targetList).data).toMatchObject([{ id: noteId }]);
+      expect(await readCollections()).toEqual([kept, target]);
+    } finally {
+      close();
+    }
+  });
+
+  it("shows a move that follows another one at once", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await connect(true);
+
+    await moveOutOfCollection(request, target);
+    await moveOutOfCollection({ ...request, collectionId: target }, from);
+
+    expect(await readCollections()).toEqual([from, kept]);
   });
 });
