@@ -648,4 +648,56 @@ describe("moving in a synced account", () => {
       unsubscribeTarget();
     }
   });
+
+  it("shows the move in both lists when another pull is running at the commit", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await connect(true);
+    const sourceList = collectionItemsStore(from, Resource.node)!;
+    const targetList = collectionItemsStore(target, Resource.node)!;
+    const unsubscribeSource = sourceList.subscribe(() => {});
+    const unsubscribeTarget = targetList.subscribe(() => {});
+    let releasePull = () => {};
+    const held = new Promise<void>((resolve) => { releasePull = resolve; });
+    let isHeld = false;
+    intercept = async (req) => {
+      if (req.url.endsWith("/transact")) {
+        await vi.waitFor(() => {
+          void datafn.sync.pullNow();
+          expect(isHeld).toBe(true);
+        });
+        setTimeout(releasePull, 300);
+        return undefined;
+      }
+      if (!req.url.endsWith("/pull") || isHeld || transactions.length === 0) return undefined;
+      const response = await server.router.handle(req);
+      isHeld = true;
+      await held;
+      return response;
+    };
+    try {
+      await vi.waitFor(() => expect(get(sourceList).data).toMatchObject([{ id: noteId }]));
+      await moveOutOfCollection(request, target);
+
+      expect(isHeld).toBe(true);
+      expect(get(sourceList).data).toEqual([]);
+      expect(get(targetList).data).toMatchObject([{ id: noteId }]);
+      expect(await readCollections()).toEqual([kept, target]);
+    } finally {
+      releasePull();
+      unsubscribeSource();
+      unsubscribeTarget();
+    }
+  });
+
+  it("shows a move that follows another one at once", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await connect(true);
+
+    await moveOutOfCollection(request, target);
+    await moveOutOfCollection({ ...request, collectionId: target }, from);
+
+    expect(await readCollections()).toEqual([from, kept]);
+  });
 });

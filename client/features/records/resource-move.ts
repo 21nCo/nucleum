@@ -111,21 +111,41 @@ async function pullMoveChanges(runtime: NucleumDatafnRuntime) {
   }
 }
 
-const pendingRefreshes = new WeakMap<NucleumDatafnRuntime, Set<IRecordId>>();
+const pendingRefreshes = new WeakMap<
+  NucleumDatafnRuntime,
+  { pending: Set<IRecordId>; waiting: Set<() => void> }
+>();
 
-/** Coalesces retries of committed moves while the runtime owns the open lists. */
+/** Longest time a committed move waits for a retry to show it, in milliseconds. */
+const MOVE_REFRESH_WAIT_MS = 2000;
+
+/**
+ * Coalesces retries of committed moves while the runtime owns the open lists.
+ * Resolves once a pull sent after this call has reached the lists, or when the
+ * wait runs out, in which case the retries continue on their own.
+ */
 async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]) {
-  const pending = pendingRefreshes.get(runtime) ?? new Set<IRecordId>();
+  const active = pendingRefreshes.get(runtime);
+  const { pending, waiting } = active ?? { pending: new Set(), waiting: new Set() };
   ids.forEach((id) => pending.add(id));
-  if (pendingRefreshes.has(runtime)) return;
-  pendingRefreshes.set(runtime, pending);
+  const refreshed = new Promise<void>((resolve) => {
+    waiting.add(resolve);
+    setTimeout(resolve, MOVE_REFRESH_WAIT_MS);
+  });
+  if (active) return refreshed;
+  pendingRefreshes.set(runtime, { pending, waiting });
   const refresh = async (delay: number): Promise<void> => {
     if (get(datafnRuntime) !== runtime) return;
     const batch = [...pending];
+    const waiters = [...waiting];
     pending.clear();
     try {
       const advanced = await pullMoveChanges(runtime);
       if (advanced !== null && get(datafnRuntime) === runtime) await refreshCollectionItemLists(batch);
+      if (advanced !== null) waiters.forEach((resolve) => {
+        waiting.delete(resolve);
+        resolve();
+      });
       if (advanced !== false) batch.forEach((id) => pending.add(id));
     } catch (error) {
       if (delay === 100) logger.error({ at: "moveOutOfCollection.refresh", error });
@@ -135,6 +155,7 @@ async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]
     else pendingRefreshes.delete(runtime);
   };
   await refresh(100);
+  await refreshed;
 }
 
 /**
