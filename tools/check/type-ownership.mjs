@@ -273,6 +273,7 @@ const changedEnumContracts = new Map([
           MOBILEHOME: "mobilehome",
           CALENDAR: "calendar",
           BULK_LINK: "bulk-link",
+          MOVE_ITEM: "move-item",
           EDIT_TASK_OBJECTIVE: "edit-task-objective",
           CALENDAR_DAY: "calendar-day",
           HISTORY: "history",
