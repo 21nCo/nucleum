@@ -43,6 +43,7 @@ import {
 } from "@nucleum/datafn/datafn.store";
 import { createDatafnClient } from "@datafn/client";
 import { nucleumDatafnSchema } from "@nucleum/schema";
+import { getDapId } from "@nucleum/persistence/device-id";
 import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
 import {
   getCachedDatafnE2eeProvider,
@@ -312,6 +313,7 @@ async function createDirectCopyClient(
   if (e2eeKeyRef && !provider) throw new Error("The active account's encryption key is unavailable");
   return createDatafnClient({
     schema: nucleumDatafnSchema,
+    clientId: await getDapId(),
     namespace,
     e2ee: provider ? { enabled: true, provider } : undefined,
     temporal: { timezone: "user" },
