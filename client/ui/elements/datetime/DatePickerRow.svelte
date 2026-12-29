@@ -481,7 +481,7 @@
 
 <div class="flex w-full h-full">
   <div
-    class="grid grid-cols-[1fr,auto,1fr] w-full h-full"
+    class="grid grid-cols-[1fr_auto_1fr] w-full h-full"
     bind:clientWidth={containerWidth}
     bind:this={containerRef}
   >

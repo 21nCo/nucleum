@@ -98,7 +98,7 @@
     "flex gap-2 p--1 z-10",
     {
       "absolute top-0 right-0": !isInline,
-      "bg-gradient-to-r from-transparent via-bgs2/90 to-bgs2 rounded-md":
+      "bg-linear-to-r from-transparent via-bgs2/90 to-bgs2 rounded-md":
         $context.isTouchDevice,
       "h-full flex-col justify-center": arrangement === Arrangement.LIST
     },

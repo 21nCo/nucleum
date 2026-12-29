@@ -134,7 +134,7 @@
 
 <div
   class={cn("flex flex-col", {
-    "flex-grow": isExpandable,
+    "grow": isExpandable,
     "col-span-3": layout === CalendarColumnLayout.FULL,
     "border-l border-brs2": layout === CalendarColumnLayout.FULL && !surfaceClass,
     [surfaceClass ?? ""]: layout !== CalendarColumnLayout.TABS && !!surfaceClass,
@@ -186,7 +186,7 @@
       {/if}
     </div>
   {/if}
-  <div class="flex flex-col flex-grow">
+  <div class="flex flex-col grow">
     <div
       class={cn(
         "flex flex-col w-full border-b transition-all",
@@ -313,7 +313,7 @@
       </div>
     </div>
     {#if layout !== CalendarColumnLayout.FULL}
-      <div class="flex flex-col flex-grow">
+      <div class="flex flex-col grow">
         <DayTimeline {date} {layout} />
       </div>
     {/if}

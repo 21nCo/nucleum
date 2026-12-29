@@ -96,7 +96,7 @@
   </div>
 {:else}
   <div
-    class="relative flex flex-col gap-4 items-center w-full flex-grow overflow-y-auto"
+    class="relative flex flex-col gap-4 items-center w-full grow overflow-y-auto"
   >
     {#if context === "logs"}
       <div class="flex w-full justify-start items-center gap-8">
@@ -133,7 +133,7 @@
       <DaySummaryPart {summary} />
       <ScrollView
         class={{
-          "w-full flex flex-col gap-4 flex-grow": true,
+          "w-full flex flex-col gap-4 grow": true,
           "px-2": $view.isPortrait && context === "logs",
           "px-8": !$view.isPortrait && context === "logs"
         }}

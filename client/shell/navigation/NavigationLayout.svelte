@@ -151,7 +151,7 @@
 
 <div class="shell-frame flex flex-col w-full h-full">
   <div
-    class="flex w-full flex-grow app-framed:bg-frame-ground"
+    class="flex w-full grow app-framed:bg-frame-ground"
   >
     {#if $context.embed === Embed.HANDSET}
       <div class="contents" inert={isPanelSheetShown}>
@@ -162,7 +162,7 @@
       {#if !$view.isPortrait && !isOverlayFullScreen}
         {@render topNav()}
       {/if}
-      <div class="flex w-full flex-grow">
+      <div class="flex w-full grow">
         {#if isLeftNavShown}
           <div class="contents" inert={isPanelSheetShown}>
             {@render leftNav(!!pop || !!mainPath)}
@@ -170,9 +170,9 @@
         {/if}
         <div
           class={cn(
-            "shell-main min-w-0 flex-grow relative",
-            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-[var(--app-panel-radius)] app-framed:mr-[var(--app-shell-gap)] app-framed:mb-[var(--app-shell-gap)]",
-            { "app-framed:ml-[var(--app-shell-gap)]": !isLeftNavShown }
+            "shell-main min-w-0 grow relative",
+            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-(--app-panel-radius) app-framed:mr-(--app-shell-gap) app-framed:mb-(--app-shell-gap)",
+            { "app-framed:ml-(--app-shell-gap)": !isLeftNavShown }
           )}
           inert={isPanelSheetShown}
           aria-hidden={isPanelSheetShown ? "true" : undefined}

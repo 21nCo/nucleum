@@ -96,7 +96,7 @@
 
 <div
   class={cn(
-    "relative flex flex-col items-center rounded-lg w-full justify-start gap-4 flex-grow"
+    "relative flex flex-col items-center rounded-lg w-full justify-start gap-4 grow"
   )}
 >
   {#if !isSliderVariant}
@@ -149,7 +149,7 @@
         {#if selectedMode == 0}
           <PresetPicker parentBackgroundIndex={parentBgIndex} />
         {:else}
-          <div class="relative flex flex-col gap-2 max-w-[19rem]">
+          <div class="relative flex flex-col gap-2 max-w-76">
             <Slider
               parentBackgroundIndex={parentBgIndex}
               onTimeChange={onDynamicSliderChange}

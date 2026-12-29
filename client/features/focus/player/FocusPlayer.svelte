@@ -399,7 +399,7 @@
             !isPipShown && {
               "border-t border-bgs3 border-opacity-50": true,
               "w-full": $view.isPortrait,
-              "w-[26rem] rounded-md": !$view.isPortrait,
+              "w-104 rounded-md": !$view.isPortrait,
               "bg-ars1 text-abg": isBreakReminderMode,
               "bg-ccs1 text-cbg":
                 $activeSession.state === SessionState.FOCUS_RUNNING &&

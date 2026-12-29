@@ -88,7 +88,7 @@
     />
     <div
       data-testid="settings-subpage-scroll"
-      class="flex flex-col flex-grow basis-96"
+      class="flex flex-col grow basis-96"
     >
       <div class="grow shrink-0" style:padding-bottom={backClearance}>
         {@render children?.()}
@@ -153,7 +153,7 @@
                 content={selectedSettingLabel}
               />
             {/if}
-            <div class="w-full flex-grow">
+            <div class="w-full grow">
               {@render children?.()}
             </div>
           </div>

@@ -286,7 +286,7 @@
               {onSave}
             />
           {/if}
-          <main class="flex flex-col gap-6 w-full flex-grow">
+          <main class="flex flex-col gap-6 w-full grow">
             <div
               class={cn("w-full", {
                 "h-48 min-h-48": $captureStore.isEmpty,

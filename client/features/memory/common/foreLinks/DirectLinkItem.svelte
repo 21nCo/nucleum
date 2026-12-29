@@ -28,7 +28,7 @@
   {link.label}
   {#if isHovering && !(context === "nodethumbnail")}
     <div
-      class="absolute right-0 rounded-full bg-gradient-to-l from-bgs2 via-bgs2 to-transparent pr-2 pl-10 flex h-full items-center"
+      class="absolute right-0 rounded-full bg-linear-to-l from-bgs2 via-bgs2 to-transparent pr-2 pl-10 flex h-full items-center"
     >
       <Icon
         icon="cross"

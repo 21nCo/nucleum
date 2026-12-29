@@ -42,7 +42,7 @@
   <div class="absolute left-0 top-[10px] w-6 h-[2px] bg-bgs4" />
 
   <div
-    class="flex-1 flex flex-col items-start gap-3 p-4 rounded bg-bgs2 hover:bg-bgs3 transition-colors h-fit justify-between"
+    class="flex-1 flex flex-col items-start gap-3 p-4 rounded-sm bg-bgs2 hover:bg-bgs3 transition-colors h-fit justify-between"
   >
     <div class="text-b2 font-medium">
       {formatTime(new Date(session.startUnix))} - {formatTime(

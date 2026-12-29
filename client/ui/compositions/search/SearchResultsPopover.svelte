@@ -222,7 +222,7 @@
     }
     if (event.key === KeyboardKey.ESCAPE) {
       resetSearch();
-      const blurEvent = new CustomEvent<void>("blur");
+      const blurEvent = new CustomEvent<void>("blur-sm");
       if (typeof onBlur === "function") {
         onBlur(blurEvent);
       }

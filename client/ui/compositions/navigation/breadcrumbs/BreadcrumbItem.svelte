@@ -36,7 +36,7 @@
     "grid grid-cols-[minmax(min(2rem,var(--breadcrumb-label-floor)),max-content)_auto]":
       isShrinkable && !isLast && !isOverflowItem,
     "w-full": isOverflowItem,
-    "flex-shrink-0": !isLast && !isOverflowItem && !isShrinkable,
+    "shrink-0": !isLast && !isOverflowItem && !isShrinkable,
     "min-w-0 w-full": isLast && !isOverflowItem
   })}
   style:--breadcrumb-label-floor={isShrinkable
@@ -62,7 +62,7 @@
     {label}
   </button>
   {#if !isLast && !isOverflowItem}
-    <div class={cn("px-2 opacity-50 flex-shrink-0")}>/</div>
+    <div class={cn("px-2 opacity-50 shrink-0")}>/</div>
   {/if}
 </div>
 

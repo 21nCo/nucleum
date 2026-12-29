@@ -5,13 +5,13 @@
     <div></div>
     <div></div>
   </div>
-  <div class="flex-grow w-full">
+  <div class="grow w-full">
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="one"
-            class="w-full h-full outline-none text-h1 font-bold p-1"
+            class="w-full h-full outline-hidden text-h1 font-bold p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             Privacy policy
@@ -20,11 +20,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjbl61ulrwk"
-            class="w-full h-full outline-none font-medium p-2"
+            class="w-full h-full outline-hidden font-medium p-2"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             Updated: Oct 2024
@@ -34,11 +34,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjbl61ulrwk"
-            class="w-full h-full outline-none font-medium p-2"
+            class="w-full h-full outline-hidden font-medium p-2"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             "We", "Us" or "Our" in this Agreement refers to Phinative Soft
@@ -50,11 +50,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjc5quf8g5n"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <b><u>Introduction</u><span id="lqtjcf5kx1bx2">​</span></b><span
@@ -65,11 +65,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjb4htym13o"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="width: 100%; word-break: break-word;"
           >
             <p>
@@ -87,11 +87,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjc2qyn5e0h"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <b
@@ -103,11 +103,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjbgwn9bzrg"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             We collect the following types of information from and about users
@@ -117,16 +117,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa9vwerwe"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 By which you may be personally identified, such as name and
@@ -139,16 +139,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa9vwee"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 That is about you but individually does not identify you, such
@@ -160,22 +160,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkj4h9u39ko"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtjdatbzqa9v"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -193,11 +193,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkeiu84v2ho"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             We use information that we collect about you or that you provide to
@@ -207,16 +207,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa01"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 To enable cloud sync and to present our website and its contents
@@ -228,16 +228,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa02"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 To fulfill any other purpose for which you provide it;
@@ -248,16 +248,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa03"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 To notify you about changes to our Apps or any products or
@@ -269,16 +269,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa04"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 To allow you to participate in interactive features on our Apps;
@@ -289,16 +289,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa05"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 In any other way we may describe when you provide the
@@ -310,16 +310,16 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="flex gap-2">
           <div
-            class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full bg-fgs1 my-4 mx-2"
+            class="w-1.5 h-1.5 min-w-1.5 rounded-full bg-fgs1 my-4 mx-2"
           ></div>
           <div class="flex flex-col">
             <div class="relative">
               <div
                 id="lqtjdatbzqa06"
-                class="w-full h-full outline-none text-base p-1"
+                class="w-full h-full outline-hidden text-base p-1"
                 style="max-width: 100%; width: 100%;  word-break: break-word;"
               >
                 For any other purpose with your consent.
@@ -330,22 +330,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkj6fi00c6x"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtker7fq37jp"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -359,11 +359,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkf3o5l18kj"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -378,22 +378,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkizbh2k8db"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkf9c3sg2ji"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -408,11 +408,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkfnxxrosvq"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -426,22 +426,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkixrzzr09o"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkfvwhoszvk"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -452,11 +452,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkgelm34vr2"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -477,22 +477,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkivl9f6gg7"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkgqqowitrn"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -505,11 +505,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkgxy0cdxh3"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             It is our policy to post any changes We make to our privacy policy
@@ -527,22 +527,22 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkj13dzk51t"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           ></div>
         </div>
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkhar1wemyy"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <span style="font-size: 16.5727px;"
@@ -554,11 +554,11 @@
       </div>
     </div>
     <div class="flex items-center w-full">
-      <div class="relative flex-grow w-full">
+      <div class="relative grow w-full">
         <div class="relative">
           <div
             id="lqtkhnvoybo9x"
-            class="w-full h-full outline-none text-base p-1"
+            class="w-full h-full outline-hidden text-base p-1"
             style="max-width: 100%; width: 100%;  word-break: break-word;"
           >
             <p>

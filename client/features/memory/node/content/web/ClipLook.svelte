@@ -84,7 +84,7 @@
       class={cn(
         sizeClass,
         "shrink-0 object-cover",
-        isKindle ? "rounded-sm shadow" : "rounded"
+        isKindle ? "rounded-xs shadow-sm" : "rounded-sm"
       )}
     />
   {:else}
@@ -92,7 +92,7 @@
       class={cn(
         sizeClass,
         "flex items-center justify-center shrink-0 bg-bgs3 text-fgs3",
-        isKindle ? "rounded-sm" : "rounded"
+        isKindle ? "rounded-xs" : "rounded-sm"
       )}
     >
       <Icon icon={isKindle ? "ph:book-open" : "link"} size={Size.xs} />
@@ -102,7 +102,7 @@
 
   <article
     class={cn(
-      "flex flex-col w-full max-w-xl mx-8 bg-bgs1 border border-brs2 shadow-sm overflow-hidden",
+      "flex flex-col w-full max-w-xl mx-8 bg-bgs1 border border-brs2 shadow-xs overflow-hidden",
       cardRadiusClass($shape)
     )}
   >
@@ -112,7 +112,7 @@
         isExpandToFullWidth={true}
         isDisabled={!parentId}
         tooltip={parentId ? `Open ${sourceTitle}` : undefined}
-        class="!h-auto !justify-start gap-3 px-4 py-3 min-w-0"
+        class="h-auto! justify-start! gap-3 px-4 py-3 min-w-0"
         onclick={openParent}
       >
         <span class="flex items-center gap-3 min-w-0 text-left">

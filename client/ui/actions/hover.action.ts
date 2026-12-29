@@ -88,7 +88,7 @@ export function hoverable(node: HTMLElement, params: HoverableParams = {}) {
       node.removeEventListener("mouseover", toggleHoveringState);
       node.removeEventListener("mouseleave", toggleHoveringState);
       node.removeEventListener("focus", toggleHoveringState);
-      node.removeEventListener("blur", toggleHoveringState);
+      node.removeEventListener("blur-sm", toggleHoveringState);
       node.removeEventListener("click", handleClick);
       if (toolTipTimeout) clearTimeout(toolTipTimeout);
       if (toolTipRef) document.body.removeChild(toolTipRef);

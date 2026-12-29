@@ -173,7 +173,7 @@
 <div class="flex w-full h-full">
   <div
     data-testid="settings-sidebar"
-    class="flex flex-col gap-8 w-72 min-w-72 dp:w-[21rem] dp:min-w-[21rem] shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-12"
+    class="flex flex-col gap-8 w-72 min-w-72 dp:w-84 dp:min-w-84 shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-12"
   >
     <div class="pl-4">
       <BackButton
@@ -251,7 +251,7 @@
       {/if}
     </div>
   </div>
-  <div class="flex flex-col items-start flex-grow h-full p-4 otop:pt-12">
+  <div class="flex flex-col items-start grow h-full p-4 otop:pt-12">
     {#if pageAction}
       <div class="flex justify-start h-10">
         <Text
@@ -262,7 +262,7 @@
       </div>
       <div
         data-testid="settings-detail-scroll"
-        class="flex flex-col w-full flex-grow"
+        class="flex flex-col w-full grow"
       >
         <div
           class="flex w-full justify-start items-start {backClearance

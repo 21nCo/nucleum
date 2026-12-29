@@ -234,19 +234,19 @@
             {/if}
             <div
               class={cn("flex flex-col justify-center items-center h-full", {
-                "flex-grow": isWidened,
-                "flex-grow overflow-auto": !isWidened,
-                "max-w-[40rem]": readingWidth === ReadingWidth.Narrow,
-                "max-w-[50rem]": readingWidth === ReadingWidth.Wide,
-                "dp:min-w-[40rem]":
+                "grow": isWidened,
+                "grow overflow-auto": !isWidened,
+                "max-w-160": readingWidth === ReadingWidth.Narrow,
+                "max-w-200": readingWidth === ReadingWidth.Wide,
+                "dp:min-w-160":
                   readingWidth === ReadingWidth.Narrow &&
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
-                "dp:min-w-[50rem]":
+                "dp:min-w-200":
                   readingWidth === ReadingWidth.Wide &&
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
-                "min-w-[36rem] w-full justify-self-center":
+                "min-w-xl w-full justify-self-center":
                   isOverviewPanelShown && !isWidened
               })}
             >
@@ -405,11 +405,11 @@
               testId="node-right-panel"
               header={panelHeader}
             >
-              <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
+              <div class="flex flex-1 min-h-0 *:border-l-0">
                 {#if isRightPanelView($node.panel)}
                   <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />
                 {:else}
-                  <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">
+                  <aside class="flex shrink-0 w-md h-full overflow-y-auto">
                     <NodeDefaultRightPane {node} isBesideContent={true} />
                   </aside>
                 {/if}

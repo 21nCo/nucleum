@@ -84,10 +84,10 @@
   />
 {:else}
   <div
-    class="flex flex-col gap-6 flex-grow w-full max-w-3xl items-center userdata otop:pt-12"
+    class="flex flex-col gap-6 grow w-full max-w-3xl items-center userdata otop:pt-12"
   >
     <ModalContentPadded
-      class="flex flex-col gap-6 flex-grow w-full items-center"
+      class="flex flex-col gap-6 grow w-full items-center"
     >
       <div class="flex gap-4 w-full items-center justify-between">
         <Text content="Session details" style={TextStyle.PANEL_HEADING} />
@@ -126,7 +126,7 @@
           >
         </span>
       {/if}
-      <div class="flex flex-col gap-6 w-full flex-grow items-center">
+      <div class="flex flex-col gap-6 w-full grow items-center">
         <div>
           <PanelSwitcher
             items={["Summary", "Notes"]}
@@ -152,7 +152,7 @@
             subText="No notes taken during this session"
           />
         {:else}
-          <div class="flex flex-col gap-6 overflow-auto w-full flex-grow">
+          <div class="flex flex-col gap-6 overflow-auto w-full grow">
             <LogTotals log={currentLog} />
             <div class="flex flex-col items-start gap-2 w-full">
               <Text content="Focus items" style={TextStyle.SECTION_HEADING} />

@@ -80,7 +80,7 @@
 
 <div class="flex flex-col gap-6 justify-between w-full h-full">
   {#if composition}
-    <ModalContentPadded class="flex flex-col gap-4 flex-grow">
+    <ModalContentPadded class="flex flex-col gap-4 grow">
       <TextInput
         bind:value={composition.name}
         label={{ label: "Preset name", orientation: Orientation.Vertical }}

@@ -85,7 +85,7 @@
           style={ButtonStyle.GHOST}
           isBoxed={true}
           tooltip={item.label || `Seek to ${formatSeconds(item.timestamp, TimeFormat.CLOCK)}`}
-          class="!p-0 !h-auto"
+          class="p-0! h-auto!"
           onclick={() => onSeek(item.timestamp)}
         >
           <span
@@ -103,7 +103,7 @@
             {/if}
           </span>
           <span
-            class="absolute left-1 bottom-1 px-1.5 rounded bg-bgs1 text-b4 text-fgs1 tabular-nums"
+            class="absolute left-1 bottom-1 px-1.5 rounded-sm bg-bgs1 text-b4 text-fgs1 tabular-nums"
           >
             {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
           </span>

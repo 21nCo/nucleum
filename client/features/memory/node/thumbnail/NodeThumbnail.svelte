@@ -453,7 +453,7 @@
           {#if !filePreview && contentPreview && !socialProfileNodeTypeList.has(item.contentType)}
             <span
               class={cn(
-                "absolute top-0 left-0 w-full h-full bg-gradient-to-b from-transparent",
+                "absolute top-0 left-0 w-full h-full bg-linear-to-b from-transparent",
                 {
                   "via-bgs1/5 to-bgs1": !isApplyCustomColor,
                   "via-ccs5 to-ccs5": isApplyCustomColor

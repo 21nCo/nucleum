@@ -223,7 +223,7 @@
             <div
               use:reorderList={{
                 listId: `focus-tasks-${focusItem.id}`,
-                draggedOverClass: "outline outline-ass1",
+                draggedOverClass: "outline-solid outline-ass1",
                 dragImage: "dragimage",
                 onDrop: handleReorderTasks
               }}

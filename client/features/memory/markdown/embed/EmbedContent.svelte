@@ -474,9 +474,9 @@
       {#if isShowPreview}
         <div
           class={cn("flex w-full", {
-            // "min-h-[40rem] h-[40rem]": _mediaBlock.contentType === NodeType.PDF,
-            "flex-grow justify-center": isResizable,
-            "h-auto max-h-[20rem]":
+            // "min-h-160 h-160": _mediaBlock.contentType === NodeType.PDF,
+            "grow justify-center": isResizable,
+            "h-auto max-h-80":
               !isResizable &&
               ![NodeType.TWEET].includes(_mediaBlock?.contentType),
             "overflow-auto": [NodeType.GIST, NodeType.MASTODON_POST].includes(

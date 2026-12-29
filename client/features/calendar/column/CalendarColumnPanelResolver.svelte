@@ -22,7 +22,7 @@
 </script>
 
 <div
-  class={cn("flex-grow", {
+  class={cn("grow", {
     "p-3": selectedPanel !== CalendarColumnPanel.Notes,
     "p-2": selectedPanel === CalendarColumnPanel.Notes
   })}

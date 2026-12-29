@@ -475,7 +475,7 @@
     {@attach fromAction(tooltip, () => ({
       disabled: isDisableTooltip || isPopoverVisible,
       text: isNodularizable
-        ? "Click ring to zoom in"
+        ? "Click ring-3 to zoom in"
         : "Drag to rearrange / Click for options",
       direction: Placement.Bottom,
       delay: 500

@@ -49,11 +49,11 @@
   }
 </script>
 
-<div class="flex flex-col w-full flex-grow gap-2">
+<div class="flex flex-col w-full grow gap-2">
   <div
     class={cn("flex gap-2 items-center", {
-      "w-full flex-col flex-grow": isExpandedVariant,
-      "w-72 md:w-96 lg:w-[30rem]": !isExpandedVariant
+      "w-full flex-col grow": isExpandedVariant,
+      "w-72 md:w-96 lg:w-120": !isExpandedVariant
     })}
   >
     <Presets

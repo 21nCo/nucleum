@@ -25,7 +25,7 @@
   tabindex="0"
   onkeydown={(e) => e.key === "Enter" && handleClick()}
 >
-  <div class="flex-shrink-0">
+  <div class="shrink-0">
     {#if collection.type === CollectionType.TYPED && collection.avatar}
       <AvatarRenderer avatar={collection.avatar} size={Size.md} />
     {:else}
@@ -45,7 +45,7 @@
   </div>
 
   <div
-    class="flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+    class="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
   >
     <Icon icon="ph:caret-right" size={Size.sm} />
   </div>

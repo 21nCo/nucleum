@@ -85,7 +85,7 @@
       if (typeof onFocus === "function") {
         onFocus(customEvent);
       }
-    } else if (event === "blur") {
+    } else if (event === "blur-sm") {
       if (typeof onBlur === "function") {
         onBlur(customEvent);
       }
@@ -98,7 +98,7 @@
       resetSelection();
       focusedBlock = message.id;
       return;
-    } else if (message.event === "blur") {
+    } else if (message.event === "blur-sm") {
       if (focusedBlock === message.id) {
         focusedBlock = undefined;
       }
@@ -534,7 +534,7 @@
     class="grow w-full relative"
     use:reorderList={{
       listId: "markdown",
-      draggedOverClass: "!border-b-aps1 !rounded-none",
+      draggedOverClass: "border-b-aps1! rounded-none!",
       onDrop: onReorderBlocks,
       dragImage:
         bulkSelection.length > 0

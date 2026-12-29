@@ -77,7 +77,7 @@
 </script>
 
 <CustomColorPropagator
-  class="h-full min-w-[24rem] dp:min-w-[28rem] 2k:w-[30rem]"
+  class="h-full min-w-[24rem] dp:min-w-md 2k:w-120"
   color={group.color}
 >
   <div

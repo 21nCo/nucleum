@@ -126,13 +126,13 @@
         isFramedSidePanel &&
           !$view.isConstrainedWidth &&
           !isExpanded &&
-          "app-framed:mr-2 app-framed:mb-[var(--app-shell-gap)] app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:bg-bgs1 app-framed:rounded-b-[var(--app-panel-radius)] app-framed:rounded-tr-[var(--app-panel-radius)] app-framed:overflow-y-auto",
+          "app-framed:mr-2 app-framed:mb-(--app-shell-gap) app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:bg-bgs1 app-framed:rounded-b-(--app-panel-radius) app-framed:rounded-tr-(--app-panel-radius) app-framed:overflow-y-auto",
         !$view.isConstrainedWidth &&
           !isExpanded && {
             "w-[20rem] min-w-[20rem]": panelSize === Size.sm,
-            "w-[24rem] min-w-[24rem] 2k:w-[28rem] 2k:min-w-[28rem]":
+            "w-[24rem] min-w-[24rem] 2k:w-md 2k:min-w-md":
               panelSize === Size.md,
-            "w-[28rem] min-w-[28rem]": panelSize === Size.lg,
+            "w-md min-w-md": panelSize === Size.lg,
             "w-1/2 min-w-1/2": panelSize === Size.xl
           }
       )}
@@ -194,7 +194,7 @@
       {:else if isNavActivated && nav}
         {@render nav()}
       {:else}
-        <div class="px-4 flex-grow">
+        <div class="px-4 grow">
           {@render children?.()}
         </div>
       {/if}
@@ -223,14 +223,14 @@
       />
     {/if}
     <div
-      class={cn("relative flex flex-grow h-full", {
+      class={cn("relative flex grow h-full", {
         "max-w-6xl": extraLargeScreenComponent
       })}
     >
       {@render right?.()}
     </div>
     {#if isExtraLargeScreen && extraLargeScreenComponent}
-      <div class="flex h-full flex-grow">
+      <div class="flex h-full grow">
         <ComponentResolver path={extraLargeScreenComponent} />
       </div>
     {/if}

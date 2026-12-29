@@ -83,7 +83,7 @@
       />
     </div>
   </div>
-  <div class="flex flex-grow w-full">
+  <div class="flex grow w-full">
     {#if tab === CalendarHistoryTab.ALL}
       <CalendarAllActivityPanel {date} />
     {:else if tab === CalendarHistoryTab.FOCUS_SESSIONS}

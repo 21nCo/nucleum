@@ -229,7 +229,7 @@
       "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
       "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
       "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
-      "hover:bg-bgs3 app-framed:bg-bgs1 app-framed:hover:bg-bgs2": isInset,
+      "hover:bg-bgs3 app-framed:bg-bgs1 hover:app-framed:bg-bgs2": isInset,
       [bg(parentBgIndex)]:
         isHovering &&
         isIconOnlyButton &&

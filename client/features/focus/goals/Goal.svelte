@@ -225,7 +225,7 @@
     <ResourcePageSkeleton shape="columns" />
   {:then}
     <CustomColorPropagator
-      class={cn("h-full w-full bg-gradient-to-br from-bgs1 via-bgs1", {
+      class={cn("h-full w-full bg-linear-to-br from-bgs1 via-bgs1", {
         "to-ccs5/50": $appearance?.colorScheme?.isDark,
         "to-ccs5": !$appearance?.colorScheme?.isDark
       })}
@@ -238,7 +238,7 @@
         <div class="relative flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
             <aside
-              class="flex flex-col gap-4 w-96 2k:w-[35rem] border-r border-brs2"
+              class="flex flex-col gap-4 w-96 2k:w-140 border-r border-brs2"
             >
               <ObjectiveLeftPanel
                 {objective}
@@ -262,7 +262,7 @@
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
-                  "relative flex flex-col w-full overflow-auto gap-3 cw:bg-bgs2 otop:pt-12 shrink-0 border-b border-brs3 app-framed:border-transparent app-framed:!bg-transparent",
+                  "relative flex flex-col w-full overflow-auto gap-3 cw:bg-bgs2 otop:pt-12 shrink-0 border-b border-brs3 app-framed:border-transparent app-framed:bg-transparent!",
                   {
                     "bg-bgs2 py-2": isConstrainedWidth
                   }

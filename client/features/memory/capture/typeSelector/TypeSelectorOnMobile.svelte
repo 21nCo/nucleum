@@ -126,7 +126,7 @@
 <div class="flex--1">
   <div
     class={cn("grid grid-cols-3", {
-      "bg-bgs3 gap-[1px] py-[1px]": isBoxedLayout,
+      "bg-bgs3 gap-px py-px": isBoxedLayout,
       "gap-3": !isBoxedLayout
     })}
   >

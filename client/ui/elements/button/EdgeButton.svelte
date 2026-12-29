@@ -29,13 +29,13 @@
     {
       "w-full": edge === Placement.Bottom || edge === Placement.Top,
       "h-full": edge === Placement.Left || edge === Placement.Right,
-      "hover:bg-gradient-to-t from-bgs2 via-bgs2/50 to-bgs1 pb-4 2k:pb-6 pt-8":
+      "hover:bg-linear-to-t from-bgs2 via-bgs2/50 to-bgs1 pb-4 2k:pb-6 pt-8":
         edge === Placement.Bottom,
-      "hover:bg-gradient-to-b from-bgs2 via-bgs1 to-bgs1":
+      "hover:bg-linear-to-b from-bgs2 via-bgs1 to-bgs1":
         edge === Placement.Top,
-      "hover:bg-gradient-to-l from-bgs2 via-bgs1 to-bgs1":
+      "hover:bg-linear-to-l from-bgs2 via-bgs1 to-bgs1":
         edge === Placement.Left,
-      "hover:bg-gradient-to-r from-bgs2 via-bgs1 to-bgs1":
+      "hover:bg-linear-to-r from-bgs2 via-bgs1 to-bgs1":
         edge === Placement.Right
     }
   )}

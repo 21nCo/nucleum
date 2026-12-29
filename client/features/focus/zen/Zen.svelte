@@ -67,7 +67,7 @@
     }}
     class="flex flex-col w-full h-full px-4 py-8 glassthick bg-bgs1 otop:pt-12"
   >
-    <div class="flex flex-col gap-6 flex-grow w-full items-center">
+    <div class="flex flex-col gap-6 grow w-full items-center">
       {#if (isMobile && !$isInEditMode) || !isMobile}
         <IntervalBar />
         <div
@@ -87,7 +87,7 @@
           event.stopPropagation();
           startTouch(event);
         }}
-        class="flex flex-col flex-grow gap-2 p-2 w-full h-64 overflow-auto styledscroll rounded-md bg-bgs1 transition-all duration-300"
+        class="flex flex-col grow gap-2 p-2 w-full h-64 overflow-auto styledscroll rounded-md bg-bgs1 transition-all duration-300"
       >
         <FocusItemsHeading />
         <FocusItemList isInEditMode={$isInEditMode} />
@@ -114,7 +114,7 @@
     aria-roledescription="zen mode"
   >
     <div
-      class={cn("flex flex-col items-center justify-center flex-grow ", {
+      class={cn("flex flex-col items-center justify-center grow ", {
         "bg-bgs1": parentBgIndex === 1,
         "bg-bgs2": !isInline || $activeSession.isQuickStartOn
       })}

@@ -386,7 +386,7 @@
         {/if}
       </div>
     </div>
-    <div class="flex flex-col items-start gap-4 flex-grow py-4">
+    <div class="flex flex-col items-start gap-4 grow py-4">
       <Text content="Account Details" style={TextStyle.PANEL_HEADING} />
       <div class="flex flex-col gap-4 w-full items-start">
         <div class="flex flex-col gap-1 w-full items-start">

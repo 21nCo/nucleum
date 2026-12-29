@@ -65,7 +65,7 @@
       size={Size.sm}
       variant={ButtonVariant.PRIMARY}
       tooltip="Open link"
-      class="flex-1 min-w-0 !justify-start"
+      class="flex-1 min-w-0 justify-start!"
       onclick={openLink}
       children={urlText}
     />
@@ -81,7 +81,7 @@
       isBoxed={true}
       variant={ButtonVariant.PRIMARY}
       tooltip="Open link"
-      class="flex-1 min-w-0 !justify-start"
+      class="flex-1 min-w-0 justify-start!"
       onclick={openLink}
       children={urlText}
     />

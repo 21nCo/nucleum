@@ -333,7 +333,7 @@
     </div>
     {#if !isPropsExpanded}
       <div
-        class="flex w-full justify-center bg-bgs2 rounded-md px-2 py-1 flex-grow overflow-y-auto"
+        class="flex w-full justify-center bg-bgs2 rounded-md px-2 py-1 grow overflow-y-auto"
       >
         <!-- Fix placeholder color issue -->
         <InlineMarkdownTextInput

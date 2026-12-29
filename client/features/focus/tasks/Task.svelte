@@ -259,11 +259,11 @@
 <div
   data-first-view-pending={isLoading || (!task && $taskStore.data?.length) ? "" : undefined}
   class={cn(
-    "flex p-4 cw:w-full portrait:w-full cw:h-full otop:pt-12 h-[28rem]",
+    "flex p-4 cw:w-full portrait:w-full cw:h-full otop:pt-12 h-112",
     {
-      "landscape:w-[32rem]": !!accessMode,
+      "landscape:w-lg": !!accessMode,
       "w-full": !accessMode,
-      "w-full min-h-[28rem]": accessMode === AccessMode.SHEET
+      "w-full min-h-112": accessMode === AccessMode.SHEET
     }
   )}
 >

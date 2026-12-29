@@ -37,7 +37,7 @@
 >
   <UnstyledButton
     type="button"
-    class="absolute inset-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1"
+    class="absolute inset-0 rounded-md focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-aps1"
     aria-label={`Open ${label}`}
     data-testid="space-wall-page-open"
     onclick={onOpen}

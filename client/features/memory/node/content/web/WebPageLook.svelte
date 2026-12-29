@@ -64,7 +64,7 @@
       <div
         class={cn(
           className,
-          "flex items-center justify-center bg-gradient-to-br from-bgs2 to-bgs3"
+          "flex items-center justify-center bg-linear-to-br from-bgs2 to-bgs3"
         )}
       >
         <span class="text-h1 font-medium text-fgs3 lowercase">
@@ -82,7 +82,7 @@
     })}
   >
     {#if favicon}
-      <ImagePreview src={favicon} class="w-4 h-4 rounded-sm shrink-0" />
+      <ImagePreview src={favicon} class="w-4 h-4 rounded-xs shrink-0" />
     {:else}
         <Icon icon="link" size={Size.xs} class={isOnDark ? "stroke-bgs4" : ""} />
     {/if}
@@ -127,7 +127,7 @@
   {:else}
   {@render visual("absolute inset-0 w-full h-full")}
   <div
-    class="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-fgs1 to-transparent opacity-90"
+    class="absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-t from-fgs1 to-transparent opacity-90"
   ></div>
   <div
     class={cn("absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 pl-8 pt-24", {

@@ -146,7 +146,7 @@
       )) ||
     (selectedType !== "tasks" &&
       pdfAnnotations.some((trace) => trace.annotType !== AnnotationType.TASK))}
-  <div class="w-full flex flex-col flex-grow gap-2 overflow-y-scroll">
+  <div class="w-full flex flex-col grow gap-2 overflow-y-scroll">
     {#each pdfAnnotations as trace, index}
       {#if (selectedType == "tasks" && trace.annotType === AnnotationType.TASK) || (selectedType != "tasks" && trace.annotType !== AnnotationType.TASK)}
         {@const color =

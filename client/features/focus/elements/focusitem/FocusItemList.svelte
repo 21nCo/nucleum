@@ -198,7 +198,7 @@
     <div
       use:reorderList={{
         listId: "focusItems",
-        draggedOverClass: "outline outline-aps1",
+        draggedOverClass: "outline-solid outline-aps1",
         dragImage: "dragimage",
         onDrop: onReorderFocusItems
       }}
@@ -256,7 +256,7 @@
   {#if isInEditMode && !isRefreshing}
     <div class="flex flex-col gap-4 w-full pt-12">
       <div class="flex items-center gap-2">
-        <div class="flex-grow">
+        <div class="grow">
           <Text content="Pick from" style={TextStyle.PANEL_HEADING_SMALL} />
         </div>
         <PanelSwitcher

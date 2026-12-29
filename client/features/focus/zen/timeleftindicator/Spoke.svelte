@@ -76,7 +76,7 @@
             ? 'left-overlay-bgs1'
             : 'left-overlay-bgs2'}"
         />
-        <div class="bg-fgs1 rounded-sm px-4">
+        <div class="bg-fgs1 rounded-xs px-4">
           {formatSeconds(timeRemaining) + " left"}
         </div>
 

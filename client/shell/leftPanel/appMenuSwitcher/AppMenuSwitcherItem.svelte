@@ -238,7 +238,7 @@
         "border-transparent":
           isActive && dev_mixedPanel && $appStore.currentComponent?.panel,
         "rounded-r-md": dev_mixedPanel && $appStore.currentComponent?.panel,
-        "group/appmenu app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:justify-center": true
+        "group/appmenu app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:justify-center": true
       }
     )}
     onclick={(event) => {
@@ -269,7 +269,7 @@
           layoutContext === LayoutContext.THIN_WITH_LABEL &&
           isActive &&
           isShowLabel,
-        "app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:py-1":
+        "app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:py-1":
           layoutContext === LayoutContext.THIN_WITH_LABEL
       })}
     >
@@ -277,11 +277,11 @@
         <!-- <RiveAnimatedIcon icon={item.icon ?? ""} bind:this={rive} /> -->
         <div
           class={cn("w-6 flex flex-col gap-1 items-center justify-center", {
-            "app-framed:w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:transition-colors":
+            "app-framed:w-10 app-framed:h-10 app-framed:rounded-(--app-control-radius) app-framed:transition-colors":
               layoutContext === LayoutContext.THIN_WITH_LABEL,
             "app-framed:bg-aps3":
               layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,
-            "app-framed:group-hover/appmenu:bg-bgs3":
+            "group-hover/appmenu:app-framed:bg-bgs3":
               layoutContext === LayoutContext.THIN_WITH_LABEL && !isActive
           })}
           bind:this={buttonRef}
@@ -303,7 +303,7 @@
                 layoutContext === LayoutContext.THIN_WITH_LABEL) && {
                 "fill-aps1 app-framed:fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] app-framed:text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]":
                   isActive,
-                "!fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] !text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]": isActive && !isShowLabel,
+                "fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))]! text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]!": isActive && !isShowLabel,
                 "fill-fgs2":
                   !isActive &&
                   layoutContext === LayoutContext.THIN_WITH_LABEL &&

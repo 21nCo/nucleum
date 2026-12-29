@@ -138,7 +138,7 @@
     class="flex flex-col h-full gap-4 flex-1 items-center justify-between overflow-auto"
   >
     <ModalContentPadded
-      class="flex flex-col gap-8 w-full flex-grow overflow-auto mt-4"
+      class="flex flex-col gap-8 w-full grow overflow-auto mt-4"
     >
       <div class="flex items-center justify-between w-full gap-2">
         <Text content="Create collection" style={TextStyle.PANEL_HEADING} />

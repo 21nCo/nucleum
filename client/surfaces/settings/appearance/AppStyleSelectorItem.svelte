@@ -35,7 +35,7 @@
       "bg-bgs3": isActive,
       "bg-bgs2 hover:bg-bgs1": !isActive,
       "p-2 text-b3 gap-1.5 w-full min-w-0": size == Size.sm,
-      "p-3 mx-2 max-w-[8rem] text-b2 gap-2 grow": size == Size.md
+      "p-3 mx-2 max-w-32 text-b2 gap-2 grow": size == Size.md
     }
   )}
 >
@@ -67,7 +67,7 @@
       <div class="flex justify-end items-center flex-1 h-full pr-1">
         <div
           class={cn("h-1.5 w-3 bg-bgs4", {
-            "rounded-sm": !isRounded,
+            "rounded-xs": !isRounded,
             "rounded-full": isRounded
           })}
         ></div>
@@ -81,20 +81,20 @@
       >
         <div
           class={cn("w-2 h-1.5 bg-bgs4", {
-            "rounded-sm": !isRounded,
+            "rounded-xs": !isRounded,
             "rounded-full": isRounded
           })}
         ></div>
         <div
           class={cn("w-2 h-1.5 bg-bgs4", {
-            "rounded-sm": !isRounded,
+            "rounded-xs": !isRounded,
             "rounded-full": isRounded
           })}
         ></div>
       </div>
       <div
         class={cn("flex-1 bg-bgs1", {
-          "mr-1 mb-1 rounded-sm rounded-tl-none": isFramed && !isRounded,
+          "mr-1 mb-1 rounded-xs rounded-tl-none": isFramed && !isRounded,
           "mr-1 mb-1 rounded-md rounded-tl-none": isRounded
         })}
       ></div>

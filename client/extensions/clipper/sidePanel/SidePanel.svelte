@@ -527,7 +527,7 @@
             </div>
           {:else if mainPanel === "collections"}
             <div
-              class="flex flex-col w-full flex-grow items-center justify-center"
+              class="flex flex-col w-full grow items-center justify-center"
             >
               {#key collectionRefreshId}
                 <SidePanelCollections {currentUrl} />

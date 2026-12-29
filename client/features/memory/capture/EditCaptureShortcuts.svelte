@@ -68,7 +68,7 @@
       Selected collections will show as quick capture shortcuts on the capture
       screen.
     </div>
-    <div class="flex flex-col gap-2 w-full flex-grow">
+    <div class="flex flex-col gap-2 w-full grow">
       {#if collections.length === 0}
         <EmptyStatusView
           mainText="No collections found. Please create a new collection."

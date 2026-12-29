@@ -135,7 +135,7 @@
       "w-[72%]": variant === "v1" && !$view.isPortrait
     })}
   >
-    <div class="flex-grow flex flex-col items-start gap-2 overflow-y-auto">
+    <div class="grow flex flex-col items-start gap-2 overflow-y-auto">
       {#if variant === "v1"}
         <Text content="Objectives" style={TextStyle.SECTION_HEADING} />
       {/if}

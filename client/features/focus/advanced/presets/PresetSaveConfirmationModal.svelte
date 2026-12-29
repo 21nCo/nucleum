@@ -48,7 +48,7 @@
 </script>
 
 <div class="flex flex-col gap-6 justify-between w-full h-full">
-  <ModalContentPadded class="flex flex-col gap-6 flex-grow">
+  <ModalContentPadded class="flex flex-col gap-6 grow">
     <div class="flex justify-center">
       <PresetItem
         preset={{

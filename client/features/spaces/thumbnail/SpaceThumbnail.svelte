@@ -112,7 +112,7 @@
       onclick={onClick}
     >
       <SpaceLeadingTile {preview} {images} />
-      <div class="flex flex-col flex-grow gap-1 overflow-hidden">
+      <div class="flex flex-col grow gap-1 overflow-hidden">
         <div class="userdata flex items-center gap-2">
           {#if item?.avatar}
             <AvatarRenderer avatar={item.avatar} size={Size.sm} />

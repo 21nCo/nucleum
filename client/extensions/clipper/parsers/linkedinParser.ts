@@ -172,7 +172,7 @@ export function extractLinkedInProfile(): OmitForCapture<ILinkedInProfile> {
   const education = educationElement?.textContent?.trim() || "";
 
   const locationElement = document.querySelector(
-    ".text-body-small.inline.t-black--light.break-words"
+    ".text-body-small.inline.t-black--light.wrap-break-word"
   );
   const location = locationElement?.textContent?.trim() || "";
 

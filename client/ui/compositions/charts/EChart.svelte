@@ -426,7 +426,7 @@
         textStyle: {
           color: axisLabelColor
         },
-        axisPointer: { type: "shadow" },
+        axisPointer: { type: "shadow-sm" },
         borderColor: normalizeColor(currentColors?.brs2),
         backgroundColor: resolveTooltipBackground(),
         formatter: (params: any) => {
@@ -1306,7 +1306,7 @@
         },
         backgroundColor: resolveTooltipBackground(),
         axisPointer: {
-          type: "shadow"
+          type: "shadow-sm"
         },
         formatter: (params: any) => {
           if (!Array.isArray(params) || params.length === 0) return "";

@@ -346,7 +346,7 @@
         "h-7": trackSize === Size.sm,
         "h-8": trackSize === Size.md,
         "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
-        "bg-bgs1 shadow-sm": isSelected,
+        "bg-bgs1 shadow-xs": isSelected,
         "text-fgs1": isSelected && !isAccentColor,
         "text-aps1": isSelected && isAccentColor
       }

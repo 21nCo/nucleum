@@ -174,7 +174,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-5 p-6 min-w-[26rem] max-w-[36rem]">
+<div class="flex flex-col gap-5 p-6 min-w-104 max-w-xl">
   <div class="flex flex-col gap-3">
     <div class="grid grid-cols-2 gap-3">
       <OptionSelector

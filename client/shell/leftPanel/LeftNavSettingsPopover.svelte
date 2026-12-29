@@ -108,7 +108,7 @@
       >
         {#each resources as resource, index (resource.id)}
           <div
-            class="flex items-center gap-2 py-1 px-1 hover:bg-bgs2 rounded transition-colors"
+            class="flex items-center gap-2 py-1 px-1 hover:bg-bgs2 rounded-sm transition-colors"
             draggable="true"
             data-index={index}
             data-id={resource.id}

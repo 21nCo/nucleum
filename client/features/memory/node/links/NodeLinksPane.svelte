@@ -394,7 +394,7 @@
   }
 </script>
 
-<div class="relative flex flex-col gap-3 pt-1 flex-grow w-full">
+<div class="relative flex flex-col gap-3 pt-1 grow w-full">
   <div class="flex flex-col w-full">
     <LinkSearch
       accessPoint={ResourceAccessPoint.NODE_LINKS}
@@ -420,7 +420,7 @@
       />
     </div> -->
   </div>
-  <div class="flex flex-col gap-4 w-full flex-grow">
+  <div class="flex flex-col gap-4 w-full grow">
     {#if selectedLinkType}
       {@const config = resolveLinkTypeConfig(
         selectedLinkType.linkType,
@@ -451,7 +451,7 @@
       </div>
     {/if}
     {#if filtered.length > 0 && !isRefreshing}
-      <div class="flex flex-col flex-grow w-full">
+      <div class="flex flex-col grow w-full">
         <LinkThumbnailItems
           links={filtered}
           accessPointId={node.id}

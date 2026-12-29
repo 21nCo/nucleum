@@ -46,13 +46,13 @@
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Left
     ) {
-      return "border-l--2 border-l-bgs2 bg-gradient-to-l from-transparent to-aps3";
+      return "border-l--2 border-l-bgs2 bg-linear-to-l from-transparent to-aps3";
     }
     if (
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Right
     ) {
-      return "border-r--2 border-r-bgs2 bg-gradient-to-r from-transparent to-aps3";
+      return "border-r--2 border-r-bgs2 bg-linear-to-r from-transparent to-aps3";
     }
     if (
       style === VerticalSwitcherStyle.BAR_V2 &&
@@ -73,13 +73,13 @@
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Left
     ) {
-      return "border-l--2 border-l-bgs2 text-fgs3 hover:bg-gradient-to-l from-transparent to-bgs3";
+      return "border-l--2 border-l-bgs2 text-fgs3 hover:bg-linear-to-l from-transparent to-bgs3";
     }
     if (
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Right
     ) {
-      return "border-r--2 border-r-bgs2 text-fgs3 hover:bg-gradient-to-r from-transparent to-bgs3";
+      return "border-r--2 border-r-bgs2 text-fgs3 hover:bg-linear-to-r from-transparent to-bgs3";
     }
     if (
       style === VerticalSwitcherStyle.BAR_V2 &&

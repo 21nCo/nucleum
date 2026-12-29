@@ -160,8 +160,8 @@
   <div
     class={cn("flex items-center h-full right-0 pr-1 rounded-r-md", {
       "absolute pl-4": !isFocusing,
-      "bg-gradient-to-l to-bgs1/80 from-bgs1 via-bgs1": parentBgIndex === 1,
-      "bg-gradient-to-l to-bgs2/80 from-bgs2 via-bgs2": parentBgIndex === 2
+      "bg-linear-to-l to-bgs1/80 from-bgs1 via-bgs1": parentBgIndex === 1,
+      "bg-linear-to-l to-bgs2/80 from-bgs2 via-bgs2": parentBgIndex === 2
     })}
   >
     {#if isHovering || isFocusing || $context.os === OperatingSystem.IOS}

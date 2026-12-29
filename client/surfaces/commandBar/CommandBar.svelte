@@ -438,7 +438,7 @@
 {#snippet contextDismissButton()}
   <UnstyledButton
     type="button"
-    class="flex items-center justify-center w-5 h-5 shrink-0 rounded hover:bg-bgs3"
+    class="flex items-center justify-center w-5 h-5 shrink-0 rounded-sm hover:bg-bgs3"
     aria-label="Remove context"
     title="Remove context"
     onclick={() => {
@@ -452,8 +452,8 @@
 
 <div
   class={cn(
-    "flex flex-col cw:w-full cw:min-w-full w-[50rem] max-w-full overflow-auto",
-    "cw:h-full h-[30rem]"
+    "flex flex-col cw:w-full cw:min-w-full w-200 max-w-full overflow-auto",
+    "cw:h-full h-120"
   )}
 >
   {#if isPerformingSearchAction && searchAction}
@@ -525,7 +525,7 @@
       onfocus={() => {
         isFocusing = true;
       }}
-      class="h-[3.6rem] mo:h-20 mo:w-full bg-transparent px-4 grow focus:border-none focus:outline-none text-h5 transition-all duration-300"
+      class="h-[3.6rem] mo:h-20 mo:w-full bg-transparent px-4 grow focus:border-none focus:outline-hidden text-h5 transition-all duration-300"
       {placeholder}
     />
     {#if !$view.isConstrainedWidth && $context.embed !== Embed.HANDSET}
@@ -548,7 +548,7 @@
       </div>
     {/if}
   </div>
-  <div class="flex-grow">
+  <div class="grow">
     {#if isPerformingSearchAction}
       <!-- {#if value && value !== ""} -->
       <SearchActionResults
@@ -585,7 +585,7 @@
   {:else}
     <div
       class={cn(
-        "flex w-full h-8 min-h-[2rem] bg-bgs2 justify-between items-center text-b3 text-fgs3 px-4 rounded-b-md"
+        "flex w-full h-8 min-h-8 bg-bgs2 justify-between items-center text-b3 text-fgs3 px-4 rounded-b-md"
       )}
     >
       <span class="inline-flex items-center gap-1">

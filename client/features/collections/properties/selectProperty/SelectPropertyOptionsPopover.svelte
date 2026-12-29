@@ -217,7 +217,7 @@
 
 <div class="flex flex-col h--full w-full max-h-96 h-96 bg-bgs2">
   {#if isEditing && selectConfig && property.type !== PropertyType.UNIVERSAL}
-    <div class="flex w-full flex-grow">
+    <div class="flex w-full grow">
         <SelectOptionsEditor
           bind:config={selectConfig}
           parentBgIndex={2}
@@ -237,7 +237,7 @@
       />
       <!-- TODO - render config settings in popover -->
     </div>
-    <div class="flex flex-col gap-6 w-full flex-grow styledscroll">
+    <div class="flex flex-col gap-6 w-full grow styledscroll">
       {#key search}
         {#if isHighVolumeType && recentOptions.length > 0}
           <SelectPropertyOptionList

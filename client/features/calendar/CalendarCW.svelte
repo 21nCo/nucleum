@@ -32,7 +32,7 @@
 
 <main bind:this={rootRef} class="flex flex-col gap-6 w-full p-4 cw:pt-16">
   <!-- <Text style={TextStyle.PAGE_HEADING_SUBTLE} content="Calendar" /> -->
-  <div class="flex flex-grow w-full">
+  <div class="flex grow w-full">
     {#key selectedDate}
       <CalendarColumn
         scale={TimeScaleUnit.DAY}

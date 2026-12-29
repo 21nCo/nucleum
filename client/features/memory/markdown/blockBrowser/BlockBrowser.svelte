@@ -153,10 +153,10 @@
 
 <div
   class={cn(
-    "blockbrowser bg-bgs1 border border-brs2 backdrop-blur h-[30rem] rounded-md flex flex-col gap-6 overflow-auto styledscroll",
+    "blockbrowser bg-bgs1 border border-brs2 backdrop-blur-sm h-120 rounded-md flex flex-col gap-6 overflow-auto styledscroll",
     {
       "w-72": searchQueryString || isSingleColumnMode,
-      "w-[30rem]": !searchQueryString && !isSingleColumnMode,
+      "w-120": !searchQueryString && !isSingleColumnMode,
       "p-2 pb-10": variant === "v1" || searchQueryString || isSingleColumnMode
     }
   )}

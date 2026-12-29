@@ -176,7 +176,7 @@
       class="flex items-center justify-between border-b h-10 min-h-10 border-brs3 app-framed:h-16 app-framed:min-h-16 app-framed:px-2"
     >
       <div
-        class="flex items-center gap-2 hover:bg-bgs2-striped h-full app-framed:hover:bg-none"
+        class="flex items-center gap-2 hover:bg-bgs2-striped h-full hover:app-framed:bg-none"
       >
         {#if isCwContext && backPath}
           <Icon
@@ -212,7 +212,7 @@
     </div>
   {/if}
   <div
-    class={cn("w-full flex-grow", {
+    class={cn("w-full grow", {
       "grid grid-cols-10": layout === CalendarColumnLayout.FULL,
       flex: layout !== CalendarColumnLayout.FULL,
       "gap-2 p-2 bg-bgs2": isCards
@@ -223,7 +223,7 @@
         {#if viewScale === TimeScaleUnit.DAY}
           <div
             class={cn(
-              "flex flex-grow col-span-3",
+              "flex grow col-span-3",
               isCards && cardRadius
             )}
           >
@@ -244,7 +244,7 @@
           !$view.isPortrait && selectedPanel === CalendarColumnPanel.Notes}
         <div
           class={cn(
-            "flex flex-col flex-grow col-span-4",
+            "flex flex-col grow col-span-4",
             cardClass ?? "border-l border-brs2"
           )}
         >

@@ -151,7 +151,7 @@
     <EmptyStatusView isLoadingState={true} loadingText="Uploading image..." />
   {:else}
     <div
-      class="flex flex-col gap-4 w-full min-h-48 flex-grow justify-center items-center border border-dashed border-brs3 bg-bgs2/50 rounded-md p-4"
+      class="flex flex-col gap-4 w-full min-h-48 grow justify-center items-center border border-dashed border-brs3 bg-bgs2/50 rounded-md p-4"
       use:fileDrop={{
         accept: imageFileTypes.join(","),
         multiple: false,

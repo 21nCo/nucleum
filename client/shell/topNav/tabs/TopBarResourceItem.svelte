@@ -210,7 +210,7 @@
       {#if !isTrail && !isInterimTab && (isHovering || $context.isTouchDevice)}
         <div
           class={cn(
-            "absolute right-0 h-full rounded-r-md bg-gradient-to-l  to-transparent pl-10",
+            "absolute right-0 h-full rounded-r-md bg-linear-to-l  to-transparent pl-10",
             {
               "from-bgs3 via-bgs3": !isActive && !$context.isTouchDevice,
               "from-bgs2 via-bgs2": !isActive && $context.isTouchDevice,

@@ -278,11 +278,11 @@
   );
 </script>
 
-<div class="flex flex-col items-center flex-grow w-full my-2 gap-4">
+<div class="flex flex-col items-center grow w-full my-2 gap-4">
   {#if selectedMode === null}
     <div class="w-full text-b2 text-fgs2">Choose a focus mode</div>
     <div
-      class="flex flex-col w-full gap-3 flex-grow"
+      class="flex flex-col w-full gap-3 grow"
       data-testid="composition-mode-list"
     >
       {#each compositionModes as mode}
@@ -298,7 +298,7 @@
             <Icon icon={mode.icon} size={Size.md} />
           </span>
           <span class="flex flex-col gap-1 min-w-0 flex-1">
-            <span class="text-b1 text-fgs1 line-clamp-1 h-[1lh]"
+            <span class="text-b1 text-fgs1 line-clamp-1 h-lh"
               >{mode.label}</span
             >
             <span class="text-b3 text-fgs3 line-clamp-2 h-[2lh]"
@@ -329,7 +329,7 @@
       {/if}
     </div>
     <div
-      class="flex flex-col w-full flex-grow gap-8"
+      class="flex flex-col w-full grow gap-8"
       data-testid="composition-mode-config"
       data-composition-mode={selectedMode}
     >

@@ -181,8 +181,8 @@
       "fixed bottom-0 left-0 mx-6 flex flex-col justify-center w-full gap-4 z-raised-overlay",
       {
         "mb-24": !$isPortraitMiniPlayerDocked && !$isPlayerShownInPage,
-        "mb-[6.5rem]": $isPlayerShownInPage,
-        "mb-[10.5rem]": $isPortraitMiniPlayerDocked
+        "mb-26": $isPlayerShownInPage,
+        "mb-42": $isPortraitMiniPlayerDocked
       }
     )}
     transition:slide={{ duration: 200, axis: "x" }}
@@ -253,7 +253,7 @@
     data-testid="modal-raised-toasts"
   >
     <div
-      class="flex items-center h-12 min-w-0 max-w-[32rem] rounded-md bg-bgs2 border border-brs3 shadow-lg pointer-events-auto"
+      class="flex items-center h-12 min-w-0 max-w-lg rounded-md bg-bgs2 border border-brs3 shadow-lg pointer-events-auto"
     >
       <TopNavToasts isRaised={true} />
     </div>

@@ -42,7 +42,7 @@
   }
 </script>
 
-<div class="flex py-3 w-full flex-grow styledscroll">
+<div class="flex py-3 w-full grow styledscroll">
   {#if isRefreshing || events.length === 0}
     <EmptyStatusView
       isLoadingState={isRefreshing}

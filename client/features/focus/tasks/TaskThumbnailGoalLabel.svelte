@@ -50,7 +50,7 @@
   <CustomColorPropagator
     {color}
     type={accessPoint !== ResourceAccessPoint.OBJECTIVE ? "button" : "div"}
-    class={cn("flex items-center gap-1 text-ccs1 flex-grow min-w-0", {
+    class={cn("flex items-center gap-1 text-ccs1 grow min-w-0", {
       "text-b4 ": accessPoint !== ResourceAccessPoint.SELF,
       "notouch:hover:underline focus:underline":
         accessPoint !== ResourceAccessPoint.OBJECTIVE
@@ -64,7 +64,7 @@
         class="text-ccs1"
       />
     {/if}
-    <div class="flex items-center gap-1 text-left truncate flex-grow min-w-0">
+    <div class="flex items-center gap-1 text-left truncate grow min-w-0">
       <div class="truncate">
         {objective.label || "Untitled"}
       </div>
