@@ -28,7 +28,6 @@
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
-  import { debouncer } from "@21n/shared-utils/debounce";
   import { SessionUIContext } from "@nucleum/features/focus/session.type";
   import ControlBar from "@nucleum/features/focus/elements/controls/ControlBar.svelte";
   import FocusPlayerTimeText from "@nucleum/features/focus/player/FocusPlayerTimeText.svelte";
@@ -78,25 +77,25 @@
     activeSession.isCurrentFocusItem(objective.id, $currentFocusItem)
   );
 
+  let descriptionSave = 0;
   async function onDescriptionChange(e: CustomEvent) {
+    const desc = e.detail?.md;
+    if (!desc) return;
+    const save = ++descriptionSave;
     status = {
       message: "Saving...",
       type: AlertType.PROGRESS
     };
-    const desc = e.detail?.md;
-    if (!desc) return;
-    debouncedDescriptionPersist(desc);
+    try {
+      await objective.modify(
+        { description: desc },
+        { isDebounced: true, debounceKey: "description" }
+      );
+      if (save === descriptionSave) status = { message: "Description saved", type: AlertType.SUCCESS };
+    } catch {
+      if (save === descriptionSave) status = { message: "Couldn't save description", type: AlertType.ERROR };
+    }
   }
-
-  const debouncedDescriptionPersist = debouncer((desc: any) => {
-    objective.modify({
-      description: desc
-    });
-    status = {
-      message: "Description saved",
-      type: AlertType.SUCCESS
-    };
-  }, 1000);
   /** The right panel design the info column follows at a wide width. */
   const design = useRightPanelDesign();
 </script>

@@ -19,7 +19,7 @@ import {
   type IResourceMutationParams
 } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
-import { ResourceActions } from "@nucleum/features/records/resource.actions";
+import { ResourceActions, writeResourceCopy } from "@nucleum/features/records/resource.actions";
 import {
   ContextMenuType,
   type IContextMenu,
@@ -34,9 +34,11 @@ import { Embed } from "@nucleum/client/runtime/context.type";
 import view from "@21n/ui/environment/view.store";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { ICollectionExpanded } from "@nucleum/features/collections/collection.type";
-import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
+import { isTrashedResource, resolveResourceIcon } from "@nucleum/datafn/resource.utils";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { generateResourceId } from "@nucleum/datafn/id.utils";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 
 function pruneUndefined(input: Record<string, unknown>) {
   return Object.fromEntries(
@@ -352,6 +354,53 @@ export function resolvePanelOptions(
   return items;
 }
 
+/** Copies an objective's own fields and memberships, under its current parent. */
+async function duplicateObjective(sourceId: IRecordId) {
+  const namespace = datafn.currentNamespace();
+  await datafn.flushAll();
+  const source = (await datafn.objective.select(sourceId.toString(), {
+    select: ["*", "collections", "propertyValues.*#"],
+    metadata: { includeArchived: true, includeAncestorInactive: true }
+  })) as IObjective | undefined;
+  if (!source || isTrashedResource(source)) throw new Error("The objective is no longer available");
+  const id = generateResourceId(Resource.objective);
+  const {
+    label, description, type, status, startDate, endDate, spanScale, color,
+    subObjectivesLayout, parentId, parentPath, collections = [], propertyValues = []
+  } = source;
+  const table = datafn.objective;
+  const context = ResourceActionType.DUPLICATE;
+  if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
+  await writeResourceCopy([id], collections, propertyValues.map(({ id }) => id), async () => {
+    assertDatafnMutationSucceeded(await table.mutate({
+      operation: "insert",
+      id,
+      record: pruneUndefined({
+        id, label: `${label} (copy)`, description, type, status, startDate, endDate,
+        spanScale, color, subObjectivesLayout, parentId, parentPath
+      }),
+      context
+    }));
+    if (!collections.length && !propertyValues.length) return;
+    if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
+    assertDatafnMutationSucceeded(await table.mutate({
+      operation: "relate",
+      id,
+      relations: {
+        ...(collections.length && {
+          collections: collections.map(($ref) => ({ $ref, fromResource: Resource.objective }))
+        }),
+        ...(propertyValues.length && {
+          propertyValues: propertyValues.map(({ id: $ref, collectionId, value }) => ({
+            $ref, fromResource: Resource.objective, collectionId, value
+          }))
+        })
+      },
+      context
+    }));
+  });
+}
+
 export function resolveObjectiveContextMenu(
   objective: IObjectiveThumb,
   accessPoint: ResourceAccessPoint,
@@ -368,6 +417,7 @@ export function resolveObjectiveContextMenu(
     }
   );
   const objectiveActions = new ObjectiveActions(objective, accessPoint);
+  const duplicateItems = resourceActions.duplicate(() => duplicateObjective(objective.id));
 
   let primaryItems: IContextMenuItem[] = [];
 
@@ -388,6 +438,7 @@ export function resolveObjectiveContextMenu(
       resourceActions.select(accessPoint, params?.accessPointId),
       resourceActions.star(),
       resourceActions.edit(accessPoint),
+      ...duplicateItems,
       resourceActions.copyLink()
     ];
   } else {
@@ -399,6 +450,7 @@ export function resolveObjectiveContextMenu(
         ? resourceActions.moveTo(params?.collectionId)
         : []),
       resourceActions.edit(accessPoint),
+      ...duplicateItems,
       resourceActions.copyLink()
     ];
   }
@@ -447,6 +499,7 @@ export function resolveObjectiveContextMenu(
       edit: [
         resourceActions.edit(accessPoint),
         ...resourceActions.rename(),
+        ...duplicateItems,
         resourceActions.addToCollection(),
         resourceActions.link(),
         ...(isRootObjective

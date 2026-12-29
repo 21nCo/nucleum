@@ -1,0 +1,420 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { get } from "svelte/store";
+import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+import { Product } from "@nucleum/client/config/product.type";
+import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
+import {
+  datafn,
+  datafnRuntime,
+  destroyNucleumDatafn,
+  initializeNucleumDatafn
+} from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import { resolveCollectionContextMenu } from "@nucleum/features/collections/collection.store";
+import type { ICollection } from "@nucleum/features/collections/collection.type";
+import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
+import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
+import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
+import type { INode } from "@nucleum/features/memory/node/node.type";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+
+vi.hoisted(() => {
+  window.matchMedia ??= (() => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  })) as unknown as typeof window.matchMedia;
+});
+
+const note = {
+  id: "node:test-note",
+  label: "Draft",
+  contentType: NodeType.NODULAR_MARKDOWN,
+  body: "",
+  mdChildOrder: ["node:test-heading", "node:test-trashed"],
+  metaType: "CALENDAR_NOTES",
+  date: new Date("2026-12-01T00:00:00Z"),
+  isStarred: true,
+  isLocked: true,
+  isArchived: true,
+  notes: "A side note",
+  cover: "file:test-image",
+  config: { readingWidth: "full" }
+};
+const objective = {
+  id: "objective:test-child",
+  label: "Child",
+  parentId: "objective:test-parent",
+  parentPath: "objective:test-parent",
+  type: "DEFINITE",
+  status: "IN_PROGRESS",
+  description: {
+    blocks: [
+      {
+        id: "node:test-description",
+        contentType: NodeType.SIMPLE_TEXT,
+        body: "Start here"
+      }
+    ]
+  },
+  startDate: new Date("2026-12-01T00:00:00Z"),
+  endDate: new Date("2026-12-05T00:00:00Z"),
+  spanScale: "day",
+  color: 3,
+  subObjectivesLayout: "LIST",
+  isStarred: true,
+  isPinnedForQuickFocus: true
+};
+const collection = "collection:test-notes";
+const property = "property:test-mood";
+const sourceRelations = {
+  collections: [{ $ref: collection }],
+  propertyValues: [{ $ref: property, collectionId: collection, value: "calm" }]
+};
+
+function duplicateAction(menu: IContextMenu) {
+  return menu
+    .flatMap(({ items }) => items ?? [])
+    .find(({ value }) => value === "duplicate");
+}
+
+function noteAction(point = ResourceAccessPoint.SELF) {
+  return duplicateAction(resolveNodeContextMenu(note as INode, point));
+}
+
+async function seedNote() {
+  assertDatafnMutationSucceeded(
+    await datafn.node.mutate([
+      { operation: "insert", id: note.id, record: note },
+      {
+        operation: "insert",
+        id: "node:test-heading",
+        record: {
+          contentType: NodeType.HEADING1,
+          body: "Heading",
+          parent: note.id,
+          mdParent: [note.id],
+          mdChildOrder: ["node:test-list", "node:test-embed"]
+        }
+      },
+      {
+        operation: "insert",
+        id: "node:test-list",
+        record: {
+          contentType: NodeType.LIST,
+          body: { text: "Nested list", indent: 1 },
+          parent: "node:test-heading"
+        }
+      },
+      {
+        operation: "insert",
+        id: "node:test-embed",
+        record: {
+          contentType: NodeType.NODE_AS_EMBED,
+          body: { id: "node:test-image" },
+          parent: "node:test-heading"
+        }
+      },
+      {
+        operation: "insert",
+        id: "node:test-trashed",
+        record: {
+          contentType: NodeType.SIMPLE_TEXT,
+          body: "Trashed",
+          parent: note.id
+        }
+      },
+      { operation: "trash", id: "node:test-trashed" },
+      {
+        operation: "insert",
+        id: "node:test-image",
+        record: { contentType: NodeType.IMAGE }
+      }
+    ])
+  );
+  assertDatafnMutationSucceeded(
+    await datafn.collection.mutate({
+      operation: "insert",
+      id: collection,
+      record: { label: "Notes", resource: "node" }
+    })
+  );
+  assertDatafnMutationSucceeded(
+    await datafn.property.mutate({
+      operation: "insert",
+      id: property,
+      record: { label: "Mood", type: "text" }
+    })
+  );
+  assertDatafnMutationSucceeded(
+    await datafn.node.mutate({
+      operation: "relate",
+      id: note.id,
+      relations: sourceRelations
+    })
+  );
+}
+
+const copyFields = [
+  "*",
+  "collections",
+  "propertyValues.*#",
+  "links",
+  "backlinks"
+];
+const noteMetadata = {
+  includeTrashed: true,
+  includeArchived: true,
+  includeAncestorInactive: true
+};
+
+describe("Duplicate resource", () => {
+  it.each([ResourceAccessPoint.SELF, ResourceAccessPoint.LIBRARY])(
+    "offers Duplicate in the %s menu",
+    (point) => {
+      expect(noteAction(point)?.label).toBe("Duplicate");
+      expect(
+        duplicateAction(
+          resolveObjectiveContextMenu(objective as IObjectiveThumb, point)
+        )?.label
+      ).toBe("Duplicate");
+      for (const unavailable of [
+        { ...note, contentType: NodeType.IMAGE },
+        { ...note, trashedAt: new Date() }
+      ]) {
+        expect(
+          duplicateAction(resolveNodeContextMenu(unavailable as INode, point))
+        ).toBeUndefined();
+      }
+      expect(
+        duplicateAction(
+          resolveObjectiveContextMenu(
+            {
+              ...objective,
+              trashedAt: new Date()
+            } as IObjectiveThumb,
+            point
+          )
+        )
+      ).toBeUndefined();
+      expect(
+        duplicateAction(
+          resolveCollectionContextMenu(
+            {
+              id: collection,
+              label: "Notes",
+              resource: "node"
+            } as ICollection,
+            point
+          )
+        )
+      ).toBeUndefined();
+    }
+  );
+
+  describe("with local DataFn storage", () => {
+    beforeEach(async () => {
+      await initializeNucleumDatafn({
+        product: Product.NUCLEUM,
+        account: {
+          dataMode: UserDataMode.LOCAL,
+          userId: "test-resource-duplicate"
+        },
+        dapId: "test-resource-duplicate-device",
+        env: `test-${crypto.randomUUID()}`
+      });
+      vi.spyOn(toasts, "success");
+      vi.spyOn(toasts, "error");
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await destroyNucleumDatafn();
+    });
+
+    it("copies an ordered block tree, contents and collections with fresh record IDs", async () => {
+      await seedNote();
+      const pending = datafn.node.mutate({
+        operation: "merge",
+        id: "node:test-list",
+        record: { body: { text: "Just typed", indent: 1 } },
+        debounceMs: 30_000,
+        debounceKey: "body"
+      });
+      await noteAction()?.callback?.();
+      await pending;
+      const {
+        data: [copy]
+      } = await datafn.node.query({
+        filters: { label: "Draft (copy)" },
+        select: copyFields
+      });
+      expect(toasts.success).toHaveBeenCalledWith("Copy created");
+      expect(copy).toMatchObject({
+        label: "Draft (copy)",
+        notes: note.notes,
+        cover: note.cover,
+        config: note.config,
+        collections: [collection],
+        propertyValues: [
+          expect.objectContaining({ id: property, value: "calm" })
+        ]
+      });
+      expect(copy).not.toMatchObject({ metaType: note.metaType });
+      expect(copy.isArchived).toBeFalsy();
+      expect(copy.isStarred).toBeFalsy();
+      expect(copy.isLocked).toBeFalsy();
+      expect(copy.links).toEqual([]);
+      expect(copy.backlinks).toEqual([]);
+      expect(copy.mdChildOrder).toHaveLength(1);
+      const heading = await datafn.node.select(copy.mdChildOrder[0]);
+      expect(heading).toMatchObject({
+        parent: copy.id,
+        mdParent: [copy.id],
+        body: "Heading"
+      });
+      expect(heading?.mdChildOrder).toHaveLength(2);
+      const [list, embed] = await Promise.all(
+        heading!.mdChildOrder.map((id) => datafn.node.select(id))
+      );
+      expect(list).toMatchObject({
+        parent: heading!.id,
+        mdParent: [copy.id, heading!.id],
+        body: { text: "Just typed", indent: 1 }
+      });
+      expect(embed?.body).toEqual({ id: "node:test-image" });
+      for (const id of [copy.id, heading?.id, list?.id, embed?.id])
+        expect(id).not.toMatch(/^node:test-/);
+    });
+
+    it("copies a sub objective under the same parent without its descendants or pin", async () => {
+      for (const record of [
+        {
+          id: objective.parentId,
+          label: "Parent",
+          type: "INDEFINITE",
+          status: "NOT_STARTED"
+        },
+        objective,
+        {
+          id: "objective:test-grandchild",
+          label: "Grandchild",
+          type: "INDEFINITE",
+          status: "NOT_STARTED",
+          parentId: objective.id
+        }
+      ]) {
+        assertDatafnMutationSucceeded(
+          await datafn.objective.mutate({
+            operation: "insert",
+            id: record.id,
+            record
+          })
+        );
+      }
+      await duplicateAction(
+        resolveObjectiveContextMenu(
+          objective as IObjectiveThumb,
+          ResourceAccessPoint.SELF
+        )
+      )?.callback?.();
+      const {
+        data: [copy]
+      } = await datafn.objective.query({
+        filters: { label: "Child (copy)" },
+        select: ["*", "children"]
+      });
+      expect(toasts.success).toHaveBeenCalledWith("Copy created");
+      const {
+        parentId,
+        parentPath,
+        type,
+        status,
+        description,
+        color,
+        spanScale,
+        subObjectivesLayout
+      } = objective;
+      expect(copy).toMatchObject({
+        parentId,
+        parentPath,
+        type,
+        status,
+        description,
+        color,
+        spanScale,
+        subObjectivesLayout,
+        children: []
+      });
+      expect(copy.startDate).toEqual(objective.startDate);
+      expect(copy.endDate).toEqual(objective.endDate);
+      expect(copy.isStarred).toBeFalsy();
+      expect(copy.isPinnedForQuickFocus).toBeFalsy();
+    });
+
+    it.each(["block", "collection", "property"] as const)(
+      "undoes partial records and joins when writing a %s fails",
+      async (failure) => {
+        await seedNote();
+        const storage = get(datafnRuntime)?.storage;
+        if (!storage) throw new Error("The local DataFn adapter did not start");
+        const originalRows = (
+          await datafn.node.query({
+            select: copyFields,
+            metadata: noteMetadata
+          })
+        ).data;
+        const originalRecord = storage.upsertRecord.bind(storage);
+        const originalJoin = storage.upsertJoinRow.bind(storage);
+        const joins: { store: string; from: string }[] = [];
+        const writtenIds = new Set<string>();
+        vi.spyOn(storage, "upsertRecord").mockImplementation(
+          async (resource, record) => {
+            await originalRecord(resource, record);
+            if (
+              resource !== "node" ||
+              String(record.id).startsWith("node:test-")
+            )
+              return;
+            writtenIds.add(String(record.id));
+            if (failure === "block" && record.contentType === NodeType.LIST)
+              throw new Error("Test block write failed");
+          }
+        );
+        vi.spyOn(storage, "upsertJoinRow").mockImplementation(
+          async (store, row) => {
+            await originalJoin(store, row);
+            joins.push({ store, from: row.from });
+            if (
+              (failure === "collection" && row.to === collection) ||
+              (failure === "property" && row.to === property)
+            ) {
+              throw new Error("Test join write failed");
+            }
+          }
+        );
+        await noteAction()?.callback?.();
+        expect(writtenIds.size).toBeGreaterThan(1);
+        expect(toasts.error).toHaveBeenCalledWith(
+          "Couldn't duplicate this item"
+        );
+        expect(toasts.success).not.toHaveBeenCalled();
+        for (const id of writtenIds)
+          expect(await storage.getRecord("node", id)).toBeFalsy();
+        for (const { store, from } of joins)
+          expect(await storage.getJoinRows(store, from)).toEqual([]);
+        expect(
+          (
+            await datafn.node.query({
+              select: copyFields,
+              metadata: noteMetadata
+            })
+          ).data
+        ).toEqual(originalRows);
+      }
+    );
+  });
+});

@@ -1,0 +1,107 @@
+import path from "node:path";
+import { expect, test } from "../../fixtures/e2e-test";
+import { DatafnSeedTransport } from "../../fixtures/datafn-seed";
+import { ensureInAppOnHome } from "../../utils/helpers";
+import {
+  getResourceContextMenuTrigger,
+  getResourceRecordContextMenuTrigger,
+  getResourceThumbnail,
+  openResourceBrowser,
+  openResourceRecord
+} from "../../utils/resource-matrix";
+
+test("duplicates a note with independent blocks and a working shared attachment", async ({
+  page,
+  seed
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await ensureInAppOnHome(page);
+  const source = await seed.memory.node({
+    prefix: "Duplicate note",
+    content: "Original paragraph"
+  });
+  const collection = await seed.collections.collection({
+    resource: "node",
+    prefix: "Duplicate notes"
+  });
+  await seed.collections.addNodes(collection.id, [source.id]);
+  const transport = new DatafnSeedTransport(page, testInfo);
+  const imageId = transport.createId("node");
+  await transport.mutate("node", {
+    operation: "insert",
+    id: imageId,
+    record: { label: "Image only", contentType: "IMAGE" }
+  });
+  const duplicate = page
+    .locator('[data-context-menu-item-id="duplicate"]')
+    .filter({ visible: true });
+  await openResourceBrowser(page, testInfo.project.name, "node");
+  for (const [id, count] of [
+    [imageId, 0],
+    [source.id, 1]
+  ] as const) {
+    const thumbnail = getResourceThumbnail(page, id);
+    await thumbnail.hover();
+    await getResourceContextMenuTrigger(thumbnail).click();
+    await expect(
+      page
+        .locator('[data-context-menu-item-id="star"]')
+        .filter({ visible: true })
+    ).toBeVisible();
+    await expect(duplicate).toHaveCount(count);
+    await page.keyboard.press("Escape");
+  }
+
+  await openResourceRecord(page, testInfo.project.name, "node", {
+    id: source.id
+  });
+  const editor = page.locator('#mdContent [contenteditable="true"]');
+  await expect(editor.first()).toHaveText("Original paragraph");
+  await editor.first().press("End");
+  await editor.first().press("Enter");
+  await editor.last().pressSequentially("/image");
+  await page
+    .getByText("Image", { exact: true })
+    .filter({ visible: true })
+    .last()
+    .click();
+  const originalImage = page.locator("#mdContent img").first();
+  await page
+    .locator('#mdContent input[type="file"]')
+    .first()
+    .setInputFiles(
+      path.resolve(__dirname, "../../../../../nucleus-git-banner.png")
+    );
+  await expect(originalImage).toBeVisible();
+  await editor.first().fill("Just typed before copying");
+  const url = page.url();
+  await getResourceRecordContextMenuTrigger(page).click();
+  await duplicate.click();
+  await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url);
+
+  await openResourceRecord(page, testInfo.project.name, "node", {
+    label: `${source.label} (copy)`
+  });
+  await expect(editor.first()).toHaveText("Just typed before copying");
+  await expect(originalImage).toBeVisible();
+  await expect(
+    page.getByText(collection.label, { exact: true }).first()
+  ).toBeVisible();
+  await editor.first().fill("Only in the copy");
+  await expect(editor.first()).toHaveText("Only in the copy");
+  await openResourceRecord(page, testInfo.project.name, "node", {
+    id: source.id
+  });
+  await expect(editor.first()).toHaveText("Just typed before copying");
+  await transport.mutate("node", { operation: "delete", id: source.id });
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await openResourceRecord(page, testInfo.project.name, "node", {
+    label: `${source.label} (copy)`
+  });
+  await expect(editor.first()).toHaveText("Only in the copy");
+  await expect(originalImage).toBeVisible();
+  await expect(originalImage).toHaveJSProperty("complete", true);
+  await expect(originalImage).not.toHaveJSProperty("naturalWidth", 0);
+});

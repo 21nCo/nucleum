@@ -43,6 +43,7 @@ import {
 } from "@nucleum/features/records/title-rename";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 
 type IActionableResource = IResource &
   Partial<
@@ -165,6 +166,48 @@ export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
   return datafn.table(determineResourceType(id)).mutate(
     collectionUnlinkMutation(id, collectionId)
   );
+}
+
+/** Stores a copy, undoing each possible write if any of its writes fail. */
+export async function writeResourceCopy(
+  ids: IRecordId[],
+  collections: IRecordId[],
+  propertyIds: IRecordId[],
+  write: () => Promise<void>
+) {
+  const [id] = ids;
+  const namespace = datafn.currentNamespace();
+  const table = datafn.table(determineResourceType(id));
+  type Mutation = Parameters<typeof table.mutate>[0];
+  try {
+    await write();
+  } catch (error) {
+    const undo: Mutation[] = [
+      ...collections.map((collection) => collectionUnlinkMutation(id, collection)),
+      ...propertyIds.map((propertyId) => ({
+        operation: "unrelate",
+        id,
+        relations: { propertyValues: [propertyId] }
+      })),
+      ...[...ids].reverse().map((id) => ({ operation: "delete", id }))
+    ];
+    const failures: unknown[] = [error];
+    for (const mutation of undo) {
+      if (datafn.currentNamespace() !== namespace) {
+        failures.push(new Error("The active account changed during copy cleanup"));
+        break;
+      }
+      try {
+        assertDatafnMutationSucceeded(await table.mutate(mutation));
+      } catch (cleanupError) {
+        failures.push(cleanupError);
+      }
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(failures, "The copy could not be fully removed");
+    }
+    throw error;
+  }
 }
 
 export class ResourceActions<T extends IActionableResource> {
@@ -451,6 +494,26 @@ export class ResourceActions<T extends IActionableResource> {
         focus();
       }
     };
+  }
+  /** Duplicate action supplied by the resource that owns the copy operation. */
+  duplicate(copy: () => Promise<unknown>): IContextMenuItem[] {
+    if (isTrashedResource(this.resource)) return [];
+    return [
+      {
+        label: "Duplicate",
+        value: ResourceActionType.DUPLICATE,
+        icon: resolveResourceActionIcon(ResourceActionType.DUPLICATE),
+        callback: async () => {
+          try {
+            await copy();
+            toasts.success("Copy created");
+          } catch (error) {
+            logger.error({ at: "ResourceActions.duplicate", error });
+            toasts.error("Couldn't duplicate this item");
+          }
+        }
+      }
+    ];
   }
   /**
    * Rename item of an open resource, or none while its title is read-only:
