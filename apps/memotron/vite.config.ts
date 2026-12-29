@@ -3,7 +3,7 @@ import { productVitePlugins } from "../product-vite-plugins.mjs";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
-import { treeshakeOptions } from "../../tools/treeshake-options.mjs";
+import { productViteBuild } from "../product-vite-build.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 process.env.VITE_PRODUCT ||= "memotron";
@@ -28,43 +28,7 @@ export default defineConfig({
       deny: devServerFsDeny
     }
   },
-  build: {
-    target: "esnext",
-    rollupOptions: {
-      output: {
-        manualChunks: (id) => {
-          // Group G6 graph library to prevent tree-shaking issues
-          if (id.includes("@antv/g6")) {
-            return "g6";
-          }
-          // Group monaco editor related files
-          if (id.includes("monaco-editor")) {
-            return "monaco";
-          }
-          // Group major UI libraries
-          if (id.includes("@carbon/charts-svelte")) {
-            return "charts";
-          }
-          // Group visualization libraries
-          if (id.includes("/highlight.js/") && id.endsWith("/core.js")) {
-            return "syntax";
-          }
-          // Group map related code
-          if (id.includes("maplibre-gl")) {
-            return "maps";
-          }
-        }
-      },
-      external: (id) => {
-        // Prevent G6 from being tree-shaken too aggressively
-        if (id.includes("@antv/g6")) {
-          return false; // Keep G6 internal
-        }
-      },
-      treeshake: treeshakeOptions
-    },
-    chunkSizeWarningLimit: 1000
-  },
+  build: productViteBuild,
   optimizeDeps: {
     exclude: ["@surrealdb/wasm", "surrealql.wasm"],
     include: [
