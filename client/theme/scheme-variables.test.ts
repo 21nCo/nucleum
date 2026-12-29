@@ -109,9 +109,13 @@ describe("Generated colour scheme stylesheet", () => {
   it("compiles dark-mode fill and stroke class overrides for product logos", async () => {
     const rules = await compileAppClassRules();
     for (const property of ["fill", "stroke"]) {
-      expect(rules.get(`dark:${property}-logo-light`)).toContainEqual(
+      const overrides = rules.get(`dark:${property}-logo-light`) ?? [];
+      expect(overrides).toContainEqual(
         expect.objectContaining({ prop: property })
       );
+      for (const { selector } of overrides) {
+        expect(selector).toMatch(/:where\(\.dark,\s*\.dark \*\)$/);
+      }
     }
   }, 20_000);
 
