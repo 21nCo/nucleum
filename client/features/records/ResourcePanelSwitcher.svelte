@@ -333,7 +333,7 @@
   :global(#contextMenuPopoverSecondaryScreen > div:has([data-context-menu-item-id="duplicate"])) {
     max-height: calc(100dvh - 12px);
     overflow-y: auto;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: none;
   }
 
   :global(#resourcePanelContextMenu.cw-modal > div) {
