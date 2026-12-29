@@ -167,6 +167,14 @@ layer(base);
   background-image: linear-gradient(90deg, rgb(209 208 208 / 0.18) 0%, #d1d0d0 50.5%, rgb(209 208 208 / 0.16) 100%);
 }
 
+@utility bg-preview-fade {
+  background-image: linear-gradient(
+    transparent,
+    rgb(var(--colors-bgs1) / 0.05),
+    rgb(var(--colors-bgs1))
+  );
+}
+
 @utility z-app-loading { z-index: 200; }
 @utility z-raised-overlay { z-index: 100; }
 @utility z-raised-toast { z-index: 55; }
