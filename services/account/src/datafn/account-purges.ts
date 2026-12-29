@@ -80,9 +80,12 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, clears its pending file deletions, deletes its
- * diagnostic reports and discount tier and tombstones its identity placement. It is
- * finished only when a DataFn erase and an owner-scoped FileFn read both
+ * completed upload sessions without a publication, clears its pending file
+ * deletions, deletes its diagnostic reports and discount tier and tombstones
+ * its identity placement. Completed and refused upload sessions with a
+ * publication are kept for FileFn's cleanup, with the uploader's details
+ * cleared (user, file name, metadata, tenant, request keys and tokens).
+ * The purge is finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
  * next run without counting a failure; any failure is

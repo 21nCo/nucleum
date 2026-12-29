@@ -286,9 +286,11 @@ purge whose account still exists a day later is dropped. A purge erases
 the account's DataFn namespace without change-log tombstones (records,
 change log, revisions, grants and public links, and their search entries),
 deletes every FileFn file the account owns with its stored objects and its
-completed upload sessions, clears its pending file deletions, and deletes its
-row in `billing_discount_tiers` (a database without that table has nothing to
-delete). Open
+completed upload sessions without a publication, clears its pending file
+deletions, and deletes its row in `billing_discount_tiers` (a database without
+that table has nothing to delete). Completed and refused upload sessions with
+a publication are kept for FileFn's cleanup, with the uploader's details
+cleared (user, file name, metadata, tenant, request keys and tokens). Open
 upload sessions are left to FileFn's expiry sweep. The purge stays queued
 while an upload is completing or publishing so that it can remove any file
 the upload publishes. A purge that fails
