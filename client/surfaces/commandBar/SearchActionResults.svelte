@@ -53,29 +53,33 @@
     results = [];
     selectedIndex = 0;
   }
+  let latestSearch = 0;
   const debouncedSearch = debouncer(searchResources, 500);
   $effect(() => {
     search;
     action;
     componentParams;
-    debouncedSearch();
+    resetSearch();
+    isSearchInProgress = Boolean(action.searchActionParams?.searchCallback);
+    debouncedSearch(++latestSearch);
+    return debouncedSearch.cancel;
   });
-  async function searchResources() {
+  async function searchResources(searchId: number) {
     try {
-      resetSearch();
       if (!action.searchActionParams?.searchCallback) return;
-      isSearchInProgress = true;
-      selectedIndex = 0;
       if (action.searchActionParams?.searchCallback) {
         const searchResults = await action.searchActionParams.searchCallback(
           search,
           componentParams
         );
+        if (searchId !== latestSearch) return;
+        selectedIndex = 0;
         results = Array.isArray(searchResults) ? searchResults : [];
       }
-      isSearchInProgress = false;
     } catch (e) {
       logger.error({ at: "Cmd bar - SearchActionResults", error: e });
+    } finally {
+      if (searchId === latestSearch) isSearchInProgress = false;
     }
   }
   export async function select() {
