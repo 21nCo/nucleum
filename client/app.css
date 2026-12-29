@@ -5,6 +5,9 @@ layer(base);
 @import "./theme/generated/schemes.css" layer(base);
 
 @source "./";
+@source not "./**/*.test.*";
+@source not "./**/*.spec.*";
+@source not "./**/tests/**";
 @source inline("border-{brs1,brs2,brs3,aps1,ccs1} bg-ccs{1..5} bg-bgs{2,3}-striped styledscroll cursor-{col,row}-resize text-abg");
 
 @theme {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 
 import colorSchemes from "@21n/theme/colorschemes.json";
@@ -8,37 +10,18 @@ import {
   splitFramePalette,
   toRgbTriplet
 } from "@21n/theme/frame-palette.js";
-import tailwindConfig from "@21n/theme/tidigit.tailwind.js";
 
-type Rules = Record<string, Record<string, string>>;
-type ThemePlugin = {
-  config?: { theme?: { extend?: { colors?: Record<string, unknown> } } };
-};
-
-/** Runs Tailwind plugins and merges the base styles they add, by selector. */
-function collectBaseStyles(plugins: readonly unknown[]): Rules {
-  const rules: Rules = {};
-  const api = {
-    addBase(added: Rules) {
-      for (const [selectors, declarations] of Object.entries(added)) {
-        for (const selector of selectors.split(", ")) {
-          rules[selector] = { ...rules[selector], ...declarations };
-        }
-      }
-    },
-    addVariant() {},
-    e: (name: string) => name
-  };
-  for (const plugin of plugins) {
-    const run = (
-      typeof plugin === "function"
-        ? plugin
-        : (plugin as { handler: unknown }).handler
-    ) as (pluginApi: typeof api) => void;
-    run(api);
-  }
-  return rules;
-}
+const css = postcss.parse(
+  readFileSync(new URL("./generated/schemes.css", import.meta.url), "utf8")
+);
+const rules: Record<string, Record<string, string>> = {};
+css.walkRules((rule) => {
+  const declarations: Record<string, string> = {};
+  rule.walkDecls(({ prop, value }) => {
+    declarations[prop] = value;
+  });
+  for (const selector of rule.selectors) rules[selector] = declarations;
+});
 
 function pickFrameVariables(declarations: Record<string, string> = {}) {
   return Object.fromEntries(
@@ -57,8 +40,6 @@ function colorVariables(colors: Record<string, string>) {
     ])
   );
 }
-
-const rules = collectBaseStyles(tailwindConfig.plugins);
 
 const framePalettes = colorSchemes.flatMap((scheme) => {
   const darkSource = resolveDarkFrameSource(scheme, colorSchemes);
@@ -107,14 +88,15 @@ describe("Tailwind frame palette variables", () => {
   );
 
   it("stay out of the Tailwind colours", () => {
-    const colors = Object.assign(
-      {},
-      ...(tailwindConfig.plugins as ThemePlugin[]).map(
-        (plugin) => plugin.config?.theme?.extend?.colors
-      )
-    );
-    expect(colors).toHaveProperty("bgs1");
-    expect(FRAME_PALETTE_TOKENS.filter((token) => token in colors)).toEqual([]);
+    const colors = new Set<string>();
+    css.walkAtRules("theme", (theme) => {
+      if (theme.params !== "inline") return;
+      theme.walkDecls(/^--color-/, ({ prop }) => {
+        colors.add(prop.slice("--color-".length));
+      });
+    });
+    expect(colors.has("bgs1")).toBe(true);
+    expect(FRAME_PALETTE_TOKENS.filter((token) => colors.has(token))).toEqual([]);
   });
 });
 

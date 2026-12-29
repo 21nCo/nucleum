@@ -1,9 +1,7 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
-import autoprefixer from "autoprefixer";
-import { createJiti } from "jiti";
-import tailwindcss from "tailwindcss";
+import tailwindcss from "@tailwindcss/vite";
 import {
   buildViteAliases,
   loadAliasMap
@@ -98,14 +96,8 @@ mount(Fixture, { target: document.getElementById("app") });
 `
 };
 
-/**
- * Builds the real panel, modal and full-screen layers with the app's stylesheet.
- * The theme lists its sources under `purge`, which Tailwind prefers to `content`.
- */
+/** Builds the real panel, modal and full-screen layers with the app's stylesheet. */
 export async function buildShellFixture() {
-  const { default: theme } = await createJiti(import.meta.url).import(
-    "@21n/theme/tidigit.tailwind.js"
-  );
   return buildBrowserFixture("shell", files, (root) => ({
     logLevel: "error",
     define: { __HIGHLIGHT_GRAMMAR_ALIASES__: "{}" },
@@ -124,24 +116,8 @@ export async function buildShellFixture() {
         )
       ]
     },
-    css: {
-      postcss: {
-        plugins: [
-          tailwindcss({
-            presets: [theme],
-            purge: {
-              ...theme.purge,
-              content: [
-                join(repoRoot, "client/{shell,ui,theme}/**/*.{js,svelte,ts}"),
-                join(root, "index.html")
-              ]
-            }
-          }),
-          autoprefixer()
-        ]
-      }
-    },
     plugins: [
+      tailwindcss(),
       svelte({
         configFile: false,
         preprocess: vitePreprocess({ script: true }),
