@@ -28,7 +28,7 @@
       <Icon icon="combination" size={Size.md} class="stroke-fgs2" />
     </div>
   {:else}
-    <div class="absolute left-0 top-1 w-5 h-2 rounded-t-sm bg-bgs4"></div>
+    <div class="absolute left-0 top-1 w-5 h-2 rounded-t-xs bg-bgs4"></div>
     <div class="absolute inset-x-0 bottom-0 top-2.5 rounded-md bg-bgs4"></div>
     <div
       class="userdata absolute left-2 right-2 top-3.5 h-6 flex items-center justify-center overflow-hidden rounded-xs border border-brs2 bg-bgs3"

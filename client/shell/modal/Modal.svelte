@@ -419,7 +419,7 @@
               "mo:rounded-none": size !== Size.full && size !== Size.xs,
               "mo:w-9/10": size === Size.xs,
               "mo:w-full mo:h-full": size !== Size.xs,
-              "portrait:w-full": size !== Size.xs && size !== Size.sm
+              "portrait:w-full!": size !== Size.xs && size !== Size.sm
             },
             !$view.isConstrainedWidth && {
               "shadow-xl cw:border-none dark:border-none border border-brs3":

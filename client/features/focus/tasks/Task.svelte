@@ -259,7 +259,7 @@
 <div
   data-first-view-pending={isLoading || (!task && $taskStore.data?.length) ? "" : undefined}
   class={cn(
-    "flex p-4 cw:w-full portrait:w-full cw:h-full otop:pt-12 h-112",
+    "flex p-4 portrait:w-full cw:h-full otop:pt-12 h-112",
     {
       "landscape:w-lg": !!accessMode,
       "w-full": !accessMode,
