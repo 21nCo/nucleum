@@ -116,7 +116,7 @@
 
 <div
   class={cn(
-    "flex flex-col flex-1 max-h-[48rem] p-6 rounded-lg border relative default-typeface",
+    "flex flex-col flex-1 max-h-192 p-6 rounded-lg border relative default-typeface",
     {
       "border-2 border-aps1 hover:bg-aps3/30": plan.isPopular,
       "border-brs3 hover:bg-bgs2": !plan.isPopular,

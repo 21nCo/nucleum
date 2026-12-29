@@ -57,7 +57,7 @@
     value = "";
   }
   let inputClasses: string =
-    "text-input bg-transparent focus:outline-none focus:border-none";
+    "text-input bg-transparent focus:outline-hidden focus:border-none";
 
   function stopPropagation(event: Event) {
     event.stopPropagation();

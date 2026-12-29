@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { RIGHT_DRAWER_CLASSES } from "@21n/theme/right-drawer.js";
-import tidigitTailwind from "@21n/theme/tidigit.tailwind.js";
+import { compileAppClassRules } from "../../../tests/utils/app-tailwind-css.mjs";
+
+let rules: Awaited<ReturnType<typeof compileAppClassRules>>;
+
+beforeAll(async () => {
+  rules = await compileAppClassRules();
+}, 20_000);
 
 describe("RIGHT_DRAWER_CLASSES", () => {
   it("keeps the classes of the normal, 2k and framed layouts", () => {
@@ -21,9 +27,9 @@ describe("RIGHT_DRAWER_CLASSES", () => {
   it.each(Object.entries(RIGHT_DRAWER_CLASSES))(
     "has Tailwind generate every %s class",
     (_, classes) => {
-      expect(tidigitTailwind.purge.options.safelist).toEqual(
-        expect.arrayContaining(classes.split(" "))
-      );
+      for (const className of classes.split(" ")) {
+        expect(rules.has(className), className).toBe(true);
+      }
     }
   );
 });

@@ -166,7 +166,7 @@
   {/if}
   {#if $captureStore.isProcessingClipboard}
     <div
-      class="flex w-full items-center justify-center gap-2 bg-gradient-to-r from-transparent via-bgs2 to-transparent p-2"
+      class="flex w-full items-center justify-center gap-2 bg-linear-to-r/srgb from-transparent via-bgs2 to-transparent p-2"
     >
       <Icon
         icon="svg-spinners:3-dots-fade"

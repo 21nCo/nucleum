@@ -90,7 +90,7 @@
       "fixed left-0 bottom-0 z-50 ml-3 flex h-11 w-11 rounded-full border border-brs3 bg-bgs2 shadow-md active:bg-bgs3",
       {
         "mb-8": !$isPortraitMiniPlayerDocked,
-        "mb-[6.5rem]": $isPortraitMiniPlayerDocked
+        "mb-26": $isPortraitMiniPlayerDocked
       }
     )}
   >

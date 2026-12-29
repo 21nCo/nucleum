@@ -185,7 +185,7 @@
   );
   const inputClasses = $derived.by(() => {
     let classes =
-      "text-input w-full bg-transparent focus:outline-none focus:border-none";
+      "text-input w-full bg-transparent focus:outline-hidden focus:border-none";
     if (style != InputStyle.PLAIN) {
       classes += " text-fgs2";
     }
@@ -434,7 +434,7 @@
     {width}
     {isPlainContainer}
     size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
-    class={cn(resolvedHeight, { "!rounded-full": isRounded })}
+    class={cn(resolvedHeight, { "rounded-full!": isRounded })}
   >
     {#if type === "password"}
       <input

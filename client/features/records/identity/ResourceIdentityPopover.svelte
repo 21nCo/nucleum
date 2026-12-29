@@ -270,7 +270,7 @@
   role="dialog"
   aria-label={label}
   tabindex="-1"
-  class="flex flex-col gap-0.5 w-72 p-1.5 rounded-xl border border-brs2 bg-bgs1 shadow-lg outline-none"
+  class="flex flex-col gap-0.5 w-72 p-1.5 rounded-xl border border-brs2 bg-bgs1 shadow-lg outline-hidden"
   data-testid="resource-identity-popover"
 >
   {#if isAdding}

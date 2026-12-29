@@ -89,8 +89,8 @@
         (style === InputStyle.BORDERED || style === InputStyle.FILLED),
       [bg(parentBgIndex)]: style === InputStyle.FILLED,
       "border border-bgs2 ": style === InputStyle.FILLED && !isActive,
-      "h-full !rounded-none !border-y-0": isCell,
-      "!border-r-0": isCell && cellEdges === "start"
+      "h-full rounded-none! border-y-0!": isCell,
+      "border-r-0!": isCell && cellEdges === "start"
     })
   );
 </script>

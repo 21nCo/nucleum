@@ -149,7 +149,7 @@
         {#if selectedMode == 0}
           <PresetPicker parentBackgroundIndex={parentBgIndex} />
         {:else}
-          <div class="relative flex flex-col gap-2 max-w-[19rem]">
+          <div class="relative flex flex-col gap-2 max-w-76">
             <Slider
               parentBackgroundIndex={parentBgIndex}
               onTimeChange={onDynamicSliderChange}

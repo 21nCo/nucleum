@@ -41,7 +41,7 @@
         {#if preset.additional && preset.additional.length > 0}
           <div
             class={cn(
-              "flex items-center text-b4 rounded-sm px-1 text-aps1",
+              "flex items-center text-b4 rounded-xs px-1 text-aps1",
               bg(parentBackgroundIndex)
             )}
           >

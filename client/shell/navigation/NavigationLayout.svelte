@@ -171,8 +171,8 @@
         <div
           class={cn(
             "shell-main min-w-0 flex-grow relative",
-            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-[var(--app-panel-radius)] app-framed:mr-[var(--app-shell-gap)] app-framed:mb-[var(--app-shell-gap)]",
-            { "app-framed:ml-[var(--app-shell-gap)]": !isLeftNavShown }
+            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-(--app-panel-radius) app-framed:mr-(--app-shell-gap) app-framed:mb-(--app-shell-gap)",
+            { "app-framed:ml-(--app-shell-gap)": !isLeftNavShown }
           )}
           inert={isPanelSheetShown}
           aria-hidden={isPanelSheetShown ? "true" : undefined}

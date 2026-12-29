@@ -108,7 +108,7 @@
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <button
-  class="flex flex-col items-center gap-4 bg-bgs1 p-4 cw:w-full w-96 cw:h-[30rem] h-96 min-h-fit"
+  class="flex flex-col items-center gap-4 bg-bgs1 p-4 cw:w-full w-96 cw:h-120 h-96 min-h-fit"
   onclick={(event) => event.stopPropagation()}
 >
   <PanelSwitcher

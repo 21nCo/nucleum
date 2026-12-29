@@ -298,7 +298,7 @@
             <Icon icon={mode.icon} size={Size.md} />
           </span>
           <span class="flex flex-col gap-1 min-w-0 flex-1">
-            <span class="text-b1 text-fgs1 line-clamp-1 h-[1lh]"
+            <span class="text-b1 text-fgs1 line-clamp-1 h-lh"
               >{mode.label}</span
             >
             <span class="text-b3 text-fgs3 line-clamp-2 h-[2lh]"

@@ -38,7 +38,7 @@
   <Button
     style={ButtonStyle.PLAIN}
     isPreventMinWidth={true}
-    class="!justify-start min-w-0 py-1 !text-b2 text-fgs1"
+    class="justify-start! min-w-0 py-1 text-b2! text-fgs1"
     {onclick}
   >
     <span class="truncate text-left">{text}</span>

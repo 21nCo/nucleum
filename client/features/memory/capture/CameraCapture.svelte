@@ -260,7 +260,7 @@
       <div class="col-span-1"></div>
       <div class="col-span-1 flex justify-center">
         <UnstyledButton
-          class="self-center w-16 h-16 rounded-full bg-aps1 border-none outline-none cursor-pointer relative"
+          class="self-center w-16 h-16 rounded-full bg-aps1 border-none outline-hidden cursor-pointer relative"
           onclick={capturePhoto}
         >
           <div class="absolute inset-1 rounded-full border-4 border-bgs1"></div>

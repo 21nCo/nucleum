@@ -27,7 +27,7 @@
   <div
     class={cn("text-left text-b2 rounded-md p-4 text-wrap", {
       "h-48 text-fgs2": $view.isConstrainedWidth,
-      "bg-fgs2 text-bgs1 shadow-md min-w-[25rem] max-w-sm":
+      "bg-fgs2 text-bgs1 shadow-md min-w-100 max-w-sm":
         !$view.isConstrainedWidth
     })}
   >

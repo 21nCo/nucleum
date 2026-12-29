@@ -41,7 +41,7 @@
   <span class="flex items-center min-w-0" data-testid="space-top-bar-host-title">
     <UnstyledButton
       type="button"
-      class="flex items-center gap-2.5 min-w-0 h-4 pl-1 pr-1.5 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+      class="flex items-center gap-2.5 min-w-0 h-4 pl-1 pr-1.5 rounded-sm text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
       data-testid="space-top-bar-space"
       {@attach fromAction(tooltip, () => ({
         text: `Show ${$store?.label || "Untitled space"}`,
