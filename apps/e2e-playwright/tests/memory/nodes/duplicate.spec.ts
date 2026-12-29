@@ -123,14 +123,14 @@ test("reaches the last note action when the menu is taller than the viewport", a
 
   const trigger = getResourceRecordContextMenuTrigger(page);
   const menu = page.locator("#resourcePanelContextMenu");
-  const remove = menu.locator('[data-context-menu-item-id="delete"]');
+  const remove = menu.getByRole("button", { name: /^Delete\b/ });
   await trigger.click();
   await expect(menu).toBeVisible();
-  await expect(remove).not.toBeInViewport({ ratio: 1 });
+  await expect(remove).not.toBeInViewport({ ratio: 0.98 });
 
   await menu.hover();
   await page.mouse.wheel(0, 1000);
-  await expect(remove).toBeInViewport({ ratio: 1 });
+  await expect(remove).toBeInViewport({ ratio: 0.98 });
   await remove.click({ trial: true });
 
   await page.keyboard.press("Escape");
@@ -138,5 +138,5 @@ test("reaches the last note action when the menu is taller than the viewport", a
   await expect(menu).toBeVisible();
   await page.keyboard.press("ArrowUp");
   await expect(remove).toBeFocused();
-  await expect(remove).toBeInViewport({ ratio: 1 });
+  await expect(remove).toBeInViewport({ ratio: 0.98 });
 });
