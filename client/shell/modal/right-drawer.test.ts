@@ -27,9 +27,9 @@ describe("RIGHT_DRAWER_CLASSES", () => {
   it.each(Object.entries(RIGHT_DRAWER_CLASSES))(
     "has Tailwind generate every %s class",
     (_, classes) => {
-      expect([...rules.keys()]).toEqual(
-        expect.arrayContaining(classes.split(" "))
-      );
+      for (const className of classes.split(" ")) {
+        expect(rules.has(className), className).toBe(true);
+      }
     }
   );
 });

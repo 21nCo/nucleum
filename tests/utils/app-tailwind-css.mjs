@@ -35,16 +35,16 @@ if (process.argv[1] === script) {
 
   const rules = new Map();
   postcss.parse(css.source.toString()).walkRules((rule) => {
-    const match = /^\.((?:\\(?:[\da-f]{1,6}\s?|.)|[\w-])+)/i.exec(rule.selector);
-    if (!match) return;
-    const name = match[1].replace(/\\(?:([\da-f]{1,6})\s?|(.))/gi, (_, hex, character) =>
-      hex ? String.fromCodePoint(parseInt(hex, 16)) : character
-    );
-    const declarations = rules.get(name) ?? [];
-    rule.walkDecls(({ prop, value }) => {
-      declarations.push({ prop, value });
-    });
-    rules.set(name, declarations);
+    for (const match of rule.selector.matchAll(/\.((?:\\(?:[\da-f]{1,6}\s?|.)|[\w-])+)/gi)) {
+      const name = match[1].replace(/\\(?:([\da-f]{1,6})\s?|(.))/gi, (_, hex, character) =>
+        hex ? String.fromCodePoint(parseInt(hex, 16)) : character
+      );
+      const declarations = rules.get(name) ?? [];
+      rule.walkDecls(({ prop, value }) => {
+        declarations.push({ prop, value });
+      });
+      rules.set(name, declarations);
+    }
   });
   process.stdout.write(JSON.stringify([...rules]));
 }

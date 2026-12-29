@@ -3,6 +3,7 @@
     to have very consistent behaviors.
     See https://tailwindcss.com/docs/preflight for more info.
 */
+@layer base {
 *,
 ::before,
 ::after {
@@ -223,6 +224,7 @@ video {
   height: auto;
 }
 
+}
 /*---------------------END OF TAILWIND RESET-------------------*/
 
 .textLayer {
