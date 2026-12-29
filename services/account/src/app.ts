@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Hono } from "hono";
+import { verifyOAuthAccessToken } from "@authfn/oauth-provider";
 import {
   wrapWithRowLevelNamespace,
   wrapWithSchema,
@@ -83,7 +84,7 @@ import {
 } from "./support/diagnostics-routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
-import type { InterfaceApiServices } from "./api/router.js";
+import { authorizedAppOAuthWrite, type InterfaceApiServices } from "./api/router.js";
 import {
   registerInterfaceRouting,
   type AccountInterfaceRouting
@@ -157,6 +158,7 @@ export interface AccountIntegrations {
     Record<"google" | "apple", AuthFnSocialProviderConfig | undefined>
   >;
   oauthPlugin?: Omit<SocialOAuthPluginRuntimeConfig, "providers">;
+  oauthProvider?: CreateAccountAuthInput["oauthProvider"];
   /** Supplies TOTP encryption key material through the runtime integration. */
   twoFactorKeyResolver?: CreateAccountAuthInput["twoFactorKeyResolver"];
   authRateLimit?: false | AuthFnRateLimitConfig;
@@ -375,6 +377,7 @@ export function buildAccountServices(
     regionLookupStore: deployment.regionLookupStore,
     oauthProviders: integrations.oauthProviders,
     oauthPlugin: integrations.oauthPlugin,
+    oauthProvider: integrations.oauthProvider,
     twoFactorKeyResolver: integrations.twoFactorKeyResolver,
     rateLimit: authRateLimit,
     observability,
@@ -473,7 +476,7 @@ export function buildAccountServices(
         return createSyncServer({
           auth: {
             authenticate: (request) => auth.provider.authenticate(request),
-            authorizeMutation: (request) => auth.authorizeMutation(request)
+            authorizeMutation: async (request) => authorizedAppOAuthWrite(request) ?? auth.authorizeMutation(request)
           },
           database: withSyncWriteChecks(syncDatabase),
           stores: infra.stores,
@@ -644,8 +647,13 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   });
   registerAccountFileRoutes({ app, getFileFn });
   registerAccountBillingRoutes(app, getBillFn);
+  const oauthStore = {
+    database: wrapWithSchema(services.infra.database, auth.getSchema()),
+    namespace: resolveAccountAuthNamespace()
+  };
   const interfaceServices: InterfaceApiServices = {
     authenticate: (request) => auth.provider.authenticate(request),
+    verifyOAuthAccess: (token, resource) => verifyOAuthAccessToken(oauthStore, token, { resource }),
     getSyncServer,
     regionId,
     idempotencyStore: services.infra.stores.atomicKv,

@@ -141,6 +141,7 @@
     })}
     data-testid="overlay-layer"
     data-overlay={path}
+    data-layer-covered={popId && !isPageCovered ? "" : undefined}
   >
     <ContextZonePaneScope id="overlay" layer={ContextZoneLayer.OVERLAY}>
       <ComponentResolver {path} params={{ isInline: true }} />
@@ -186,6 +187,7 @@
               data-full-screen={isPageFullScreen ? "true" : undefined}
               inert={isPageCovered}
               aria-hidden={isPageCovered ? "true" : undefined}
+              data-layer-covered={isPageCovered ? "" : undefined}
             >
               <div
                 use:pageScroll={popId}
@@ -214,6 +216,7 @@
             class="w-full h-full"
             inert={isBaseCovered}
             aria-hidden={isBaseCovered ? "true" : undefined}
+            data-layer-covered={isBaseCovered ? "" : undefined}
             data-testid="base-page-layer"
             data-layout-ready={isLayoutReady}
           >

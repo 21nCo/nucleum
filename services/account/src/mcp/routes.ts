@@ -1,20 +1,28 @@
 import type { Hono } from 'hono';
 import { createRouteContext, PayloadTooLargeError, type Router } from '@superfunctions/http';
 import { McpFnError, type McpFnRequestExtra } from '@mcpfn/core';
+import { createAuthFnTokenAuthority } from '@mcpfn/auth';
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { isJsonContentType } from '@modelcontextprotocol/sdk/shared/mediaType.js';
 import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
-  authenticateAppToken,
   bodyTooLargeProblem,
   createInterfaceApiRouter,
   createRecordSet,
   invalidJsonProblem,
+  reauthorizeAppOAuthToken,
+  requireAppBearer,
+  requireAppScopes,
+  resolveAppToken,
   toProblem,
   updateKv,
+  unauthenticatedAppToken,
+  type AppToken,
   type InterfaceApiServices
 } from '../api/router.js';
 import { MAX_BODY_BYTES } from '../api/limits.js';
 import { ApiProblem } from '../api/problem.js';
+import { appOAuthResource } from '../oauth/provider.js';
 import { createInterfaceMcpServer, type McpCaller } from './tools.js';
 import { readCurrentFocusSession } from './tools/current-focus-session.js';
 
@@ -41,9 +49,8 @@ interface McpAuthInfo {
 
 /**
  * Serves each app's MCP server at `/mcp/<app>` over stateless Streamable
- * HTTP, answering with JSON. Every request must carry a personal access
- * token as a Bearer token that holds the app's read scope (a `nucleum`
- * token covers every app); tools/list then shows the tools the token's
+ * HTTP, answering with JSON. The AuthFn token authority requires a bearer
+ * credential with the app's read scope. Tools/list then shows the tools the token's
  * scopes allow. Only POST is served: a stateless server never sends on a
  * standalone SSE stream and keeps no session to delete, so GET, DELETE and
  * every other method answer 405 before any token check or server is built.
@@ -52,7 +59,7 @@ interface McpAuthInfo {
  * the transport parses it, whether or not it declares a `Content-Length`,
  * and a body that fails while it is read answers the v1 400 `invalid_json`.
  * Resource tools call the app's v1 API through a router reused after its
- * first call. The focus tool reads through the authenticated DataFn route.
+ * first call. The focus tool uses DataFn with the caller's scoped authorization.
  * A failure outside
  * a tool answers with the problem the v1 API would give, and only its class
  * is logged, never its message, which can quote stored content.
@@ -97,7 +104,26 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
     }
     if (c.req.method !== 'POST') return methodNotAllowed();
     try {
-      const authInfo = await authenticate(app, c.req.raw, input.services, (request) => routerFor(app).handle(request));
+      const request = c.req.raw;
+      const bearer = requireAppBearer(app, request);
+      const resource = appOAuthResource(app);
+      let token!: AppToken;
+      const authority = createAuthFnTokenAuthority({
+        issuer: new URL(request.url).origin,
+        verifyAccessToken: async (value) => {
+          token = await resolveAppToken(app, value, request, input.services);
+          return {
+            resource,
+            clientId: token.clientId,
+            userId: token.session.actorId,
+            scopes: requireAppScopes(app, 'read', token.session),
+            expiresAt: token.session.expiresAt ?? new Date(8.64e15)
+          };
+        }
+      });
+      const verified = await authority.verifier(resource, { invalidTokenError: InvalidTokenError }).verifyAccessToken(bearer);
+      const caller = buildCaller(app, token, verified.scopes, request, input.services, (apiRequest) => routerFor(app).handle(apiRequest));
+      const authInfo = { ...verified, extra: { subject: token.session.actorId, caller } };
       const refusal = refuseHeaders(c.req.raw, allowedOrigins);
       if (refusal) return refusal;
       const body = await readMcpBody(c.req.raw);
@@ -109,6 +135,9 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
       }
       return await (await handlerFor(app))(c.req.raw, { authInfo, parsedBody });
     } catch (error) {
+      if (error instanceof InvalidTokenError) {
+        return unauthenticatedAppToken(app).toResponse();
+      }
       return toProblem(error, input.services, `MCP ${app} request failed`).toResponse();
     }
   });
@@ -177,21 +206,20 @@ async function readMcpBody(request: Request): Promise<string> {
 }
 
 /**
- * Authenticates the bearer token as the v1 API does and requires the app's
- * read scope. Returns the transport's auth info, which carries the scopes
- * the token holds for the app and a v1 API client acting as it, whose
- * record-set writes authenticate the same token again with the write scope.
+ * Builds tool operations for the verified caller. REST and record-set calls
+ * enforce their own scopes with the caller's bearer credential.
  */
-async function authenticate(
+function buildCaller(
   app: InterfaceApp,
+  token: AppToken,
+  scopes: string[],
   request: Request,
   services: InterfaceApiServices,
   dispatch: (request: Request) => Promise<Response>
-): Promise<McpAuthInfo> {
-  const { session, scopes } = await authenticateAppToken(app, 'read', request, services);
-  const authorization = request.headers.get('authorization')?.trim() ?? '';
+): McpCaller {
+  const authorization = token.tokenRequest.headers.get('authorization') ?? '';
   const origin = new URL(request.url).origin;
-  const caller: McpCaller = {
+  return {
     app,
     scopes,
     callApi: ({ method, path, query, body, idempotencyKey }) => {
@@ -209,13 +237,18 @@ async function authenticate(
     },
     createRecordSet: (write) => createRecordSet(app, services, request, write),
     updateKv: (update) => updateKv(app, services, request, update),
-    readFocusSession: () => readCurrentFocusSession(request, services)
-  };
-  return {
-    token: authorization.replace(/^bearer\s+/i, ''),
-    clientId: session.id,
-    scopes,
-    extra: { subject: session.actorId, caller }
+    readFocusSession: () => readCurrentFocusSession(request, services, token.kind === 'oauth'
+      ? {
+          request: token.tokenRequest,
+          session: { ...token.session, scopes },
+          publicLink: null,
+          regionId: services.regionId,
+          authorizeQuery: async () => {
+            await reauthorizeAppOAuthToken(app, 'read', token, services);
+            return true;
+          }
+        }
+      : undefined)
   };
 }
 

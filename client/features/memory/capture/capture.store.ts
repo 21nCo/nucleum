@@ -86,6 +86,7 @@ import { getDeviceInfo } from "@21n/shared-utils/browser-platform";
 import {
   extractRootStructure,
   extractStructureForChildren,
+  headingTextFromHtml,
   isEmptyMd,
   resolveDefaultBodyForBlock,
   textToMdBlocks
@@ -105,6 +106,7 @@ import { debouncer } from "@21n/shared-utils/debounce";
 import { openPasteConfirmationModalFromClipboard } from "@nucleum/features/memory/capture/paste.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import {
   resolveClipboardBlockType,
   isMediaGridBlock
@@ -294,6 +296,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Logs the cause as its own field, since the debug sink drops it from errors. */
   private logDraftFailure(at: string, error: unknown) {
+    if (isAccountMismatch(error)) return;
     const cause = error instanceof Error ? error.cause : undefined;
     logger.error({
       at: `CaptureStore.${at}`,
@@ -458,7 +461,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }));
       void this.persistContent();
     } catch (e) {
-      logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      if (!isAccountMismatch(e)) {
+        logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      }
       if (e instanceof NoteNotStoredError) {
         toasts.error("Failed to paste. Please try again.");
       }
@@ -477,6 +482,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * save is shown even when an earlier failure was. A recording that was not
    * saved yet is shown again, so it can still be saved, also when the stored
    * draft is older than the embed it was made in or has its block as text.
+   * A pending file note reopens in Upload when there is no body content or recording to recover.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
@@ -484,11 +490,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const body = this.offerTurnedEmbedRecordings(
       this.keepHeldEmbedBlocks(loaded.body)
     );
+    const blocks = body && "blocks" in body ? body.blocks : [];
+    const block = blocks?.length === 1 ? blocks[0] : undefined;
+    const headingText = block?.label ?? block?.body ?? "";
+    const emptyText = block && block.contentType === NodeType.SIMPLE_TEXT && block.body === "";
+    const emptyHeading = block && headingNodeTypes.includes(block.contentType) &&
+      typeof headingText === "string" && !headingTextFromHtml(headingText).trim();
+    const offerFiles = (blocks?.length === 0 || emptyText || emptyHeading) &&
+      loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
+      !this.resolveEmbedRecordingHold();
     this.update((store) => {
       return {
         ...store,
         ...draft,
         body,
+        ...(offerFiles && { method: CaptureMethod.UPLOAD }),
         ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
         isAvoidSaveLeaks: false,
@@ -691,8 +707,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
-   * Shows and logs that the note was not stored. Returns false, without doing
-   * either, for any other error.
+   * Shows that the note was not stored and logs unexpected causes.
+   * Returns false for errors unrelated to storing the note.
    */
   reportNoteNotStored(
     error: unknown,

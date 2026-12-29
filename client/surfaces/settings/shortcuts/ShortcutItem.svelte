@@ -1,7 +1,7 @@
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { fromAction } from "svelte/attachments";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
@@ -22,6 +22,7 @@
     resolveModifiers
   } from "@21n/ui/elements/keyboard/shortcut.utils";
   import { tooltip } from "@21n/ui/actions/popover.action";
+  import { elementShortcutState } from "@21n/ui/hosts/shortcut-host";
   let {
     action,
     shortcut,
@@ -38,9 +39,16 @@
   let modifiers = $state<ModifierKey[]>([]);
   let inputRef = $state<TextInput>();
   let triggerRef = $state<HTMLButtonElement>();
-  let savedShortcut = $derived(shortcut);
+  const initialShortcutRevision = untrack(() => $elementShortcutState.revision);
+  let savedShortcut = $derived(
+    $elementShortcutState.revision === initialShortcutRevision
+      ? shortcut
+      : keyboardShortcuts.resolveShortcutForAction(action)
+  );
   const savedShortcutText = $derived(
-    resolveShortcutText({ ...savedShortcut, os: $context.os })
+    savedShortcut?.key
+      ? resolveShortcutText({ ...savedShortcut, os: $context.os })
+      : ""
   );
   const actionDetails = $derived(requireCommandHost().resolveAction(action));
   const systemShortcuts = $derived.by(() => resolveSystemShortcuts());
@@ -165,24 +173,47 @@
     void stopRecording();
   }
 
-  /** Keeps focus navigation and native button activation inside the recorder. */
+  /** Cancels a draft when focus moves out without moving focus back. */
+  function onRecorderFocusOut(
+    event: FocusEvent & { currentTarget: HTMLDivElement }
+  ) {
+    if (!event.relatedTarget && !event.currentTarget.ownerDocument.hasFocus()) {
+      return;
+    }
+    if (
+      isConfigurationInProgress &&
+      !(
+        event.relatedTarget instanceof Node &&
+        event.currentTarget.parentElement?.contains(event.relatedTarget)
+      )
+    ) {
+      isConfigurationInProgress = false;
+    }
+  }
+
+  /** Keeps recorder keys local while preserving native button behavior. */
   function onControlKeydown(event: KeyboardEvent) {
     if (event.key === KeyboardKey.ESCAPE) {
       cancelRecordingOnEscape(event);
       return;
     }
-    if (
-      event.key === KeyboardKey.TAB ||
-      event.key === KeyboardKey.ENTER ||
-      event.key === " "
-    ) {
-      event.stopPropagation();
-    }
+    event.stopPropagation();
+    if (event.altKey || event.ctrlKey || event.metaKey) event.preventDefault();
+  }
+
+  /** Keeps pointer focus in the recorder even when native buttons do not take it. */
+  function onControlMouseDown(event: MouseEvent) {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (!button) return;
+    event.preventDefault();
+    button.focus();
   }
 
   async function accept() {
     if (isSaving || !isValidConfiguration()) return;
     const nextShortcut = { key, modifiers: [...modifiers] };
+    const shortcutRevision = $elementShortcutState.revision;
     isSaving = true;
     void stopRecording();
     let saved: boolean;
@@ -194,7 +225,9 @@
       isSaving = false;
     }
     if (saved) {
-      savedShortcut = nextShortcut;
+      if ($elementShortcutState.revision === shortcutRevision) {
+        savedShortcut = nextShortcut;
+      }
     } else {
       onError?.(
         new CustomEvent<string>("error", {
@@ -233,7 +266,11 @@
           {@attach fromAction(tooltip, () => ({ text: "Record shortcut" }))}
         />
       {/if}
-      <div class="w-32 min-w-0" inert={!isConfigurationInProgress}>
+      <div
+        class="w-32 min-w-0"
+        inert={!isConfigurationInProgress}
+        onfocusout={onRecorderFocusOut}
+      >
         <TextInput
           bind:this={inputRef}
           bind:value
@@ -252,7 +289,9 @@
         <div
           class="flex shrink-0 gap-1"
           role="presentation"
+          onfocusout={onRecorderFocusOut}
           onkeydowncapture={onControlKeydown}
+          onmousedown={onControlMouseDown}
         >
           <Button
             ariaLabel="Clear"

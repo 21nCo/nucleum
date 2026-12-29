@@ -7,7 +7,11 @@ import {
   resolveDarkAppStyle,
   resolveModeAppStyle
 } from "@nucleum/shared-state/appearance/appearance-mode";
-import { type AppearanceStore } from "@nucleum/shared-state/appearance/appearance.type";
+import type {
+  AppearanceStore,
+  PendingTypeface,
+  TypefacePreference
+} from "@nucleum/shared-state/appearance/appearance.type";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
 import { dispatchCustomEvent } from "@21n/shared-utils/dom-events";
@@ -65,7 +69,10 @@ function initAppearanceStore() {
   const { subscribe, set, update } = writable<AppearanceState>(defaultData);
 
   const cache = (store: AppearanceState) => {
-    persistLocally(Resource.appearance, store as unknown as JsonValue);
+    persistLocally(Resource.appearance, {
+      ...store,
+      pendingTypefaces: undefined
+    } as unknown as JsonValue);
   };
 
   const persist = (store: AppearanceState) => {
@@ -235,6 +242,14 @@ function initAppearanceStore() {
         persist(modified);
         return modified;
       });
+    },
+
+    /** Replaces the font pick that waits to be confirmed; without a pick, cancels it. */
+    setPendingTypeface: (preference: TypefacePreference, pick?: PendingTypeface) => {
+      update((a) => ({
+        ...a,
+        pendingTypefaces: { ...a.pendingTypefaces, [preference]: pick }
+      }));
     },
 
     /** Changes the shape of the application chrome and syncs it to the account. */

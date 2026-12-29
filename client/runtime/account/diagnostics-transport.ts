@@ -1,4 +1,5 @@
 import { createAuthFnClient } from "@authfn/client";
+import { resolveAccountRegion } from "@nucleum/client/runtime/account/account-storage";
 import account from "@nucleum/client/runtime/account/account.store";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
@@ -9,8 +10,6 @@ import {
 import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { determineIfOffline } from "@nucleum/client/runtime/connectivity";
 import { logger } from "@nucleum/client/runtime/logging/logger";
-import { clientStorage } from "@nucleum/persistence/client-storage";
-import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 
 /** The longest note the account service accepts, in JavaScript string length. */
 export const MAX_DIAGNOSTICS_NOTE_LENGTH = 2_000;
@@ -35,15 +34,15 @@ export type DiagnosticSendResult =
   | "failed";
 
 /**
- * Posts a diagnostic report once to the account service of the user's region.
- * It works with and without a session, and only the service links the report to
- * an account. Bearer sessions send only their token, without cookies; cookie
- * sessions keep the original CSRF token, which AuthFn checks against the
- * session at receipt. A report begun signed in says so, without naming the
- * account, and the service refuses it when the session has ended by then. A
- * report begun in local mode asks for no session, which could clear cookies
- * shared with other apps. The draft owner stays local. Logs hold only the
- * outcome.
+ * Posts a diagnostic report once to the account service of the user's region,
+ * resolved once for the whole send. It works with and without a session, and
+ * only the service links the report to an account. Bearer sessions send only
+ * their token, without cookies; cookie sessions keep the original CSRF token,
+ * which AuthFn checks against the session at receipt. A report begun signed in
+ * says so, without naming the account, and the service refuses it when the
+ * session has ended by then. A report begun in local mode asks for no session,
+ * which could clear cookies shared with other apps. The draft owner stays
+ * local. Logs hold only the outcome.
  */
 export async function sendDiagnosticReport(
   { note, ...submission }: DiagnosticSubmission,
@@ -60,8 +59,7 @@ export async function sendDiagnosticReport(
   try {
     const isLocal = isLocalSubmission();
     if (await determineIfOffline()) return "offline";
-    const region =
-      (await clientStorage.get(ClientStorageKey.REGION)) ?? "insouth";
+    const region = await resolveAccountRegion();
     const { credentials, getRequestHeaders } =
       await createAccountSessionRequestPolicy(region);
     const request = {

@@ -12,6 +12,11 @@ import type { HttpTransportAuthProvider } from "@superfunctions/http";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import {
+  resolveAccountRegion,
+  resolveStoredUserInformation
+} from "@nucleum/client/runtime/account/account-storage";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
   resolveAccountBaseUrl,
   resolveAccountCookiePrefix
 } from "@nucleum/client/runtime/account/network";
@@ -36,18 +41,22 @@ let sessionVersion = 0;
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
- * Shares a client while its region and cookie prefix apply. Isolated
- * operations get a client of their own.
+ * Shares one client while its region and cookie prefix apply. The region
+ * defaults to the account's (see `resolveAccountRegion`); another region
+ * replaces the shared client. Isolated operations get a client of their own,
+ * which stores no region and moves no account once `signal` has aborted.
  */
-export const authClient = async (params?: {
-  region?: string;
-  isIsolated?: boolean;
-}): Promise<NucleumAuthClient> => {
-  const region =
-    params?.region ??
-    (await clientStorage.get(ClientStorageKey.REGION)) ??
-    "insouth";
-  if (params?.isIsolated) return createRegionalAuthClient(region);
+export const authClient = async (
+  params?:
+    | { region?: string; isIsolated?: false }
+    | { region?: string; isIsolated: true; signal?: AbortSignal }
+): Promise<NucleumAuthClient> => {
+  const region = params?.region ?? (await resolveAccountRegion());
+  if (params?.isIsolated) {
+    return createRegionalAuthClient(region, {
+      canStoreRegion: () => !params.signal?.aborted
+    });
+  }
   if (sharedClient?.region !== region) {
     if (sharedClient) invalidateAccountIdentity();
     sharedClient = {
@@ -118,11 +127,58 @@ function createRegionalAuthClient(
     },
     onRegionChanged: async (event) => {
       if (!canStoreRegion()) return;
-      await clientStorage.set(ClientStorageKey.REGION, event.toRegionId);
+      await Promise.all([
+        clientStorage.set(ClientStorageKey.REGION, event.toRegionId),
+        moveConfirmedRegion(event, canStoreRegion)
+      ]);
     }
   });
   client.setCurrentRegionId(region);
   return client;
+}
+
+/**
+ * Moves the signed-in account to the region the service reports for its email,
+ * also in the account kept for the next load unless another tab has since signed
+ * out or switched. Lookups of other emails, such as in a sign-in form, leave it
+ * as it is, and so does a sign-out, or `canStoreRegion` no longer holding, while
+ * the stored account is read or written. The loaded account moves only once the
+ * stored one has. A sign-out in another tab between that read and the write is
+ * not noticed.
+ */
+async function moveConfirmedRegion(
+  event: { identifier: string; toRegionId: string },
+  canStoreRegion: () => boolean
+) {
+  const current = account.get()?.userInfo;
+  if (
+    !current?.email ||
+    current.region === event.toRegionId ||
+    normalizeIdentifier(current.email) !== event.identifier
+  ) {
+    return;
+  }
+  const canMove = () =>
+    canStoreRegion() && account.get()?.userInfo?.id === current.id;
+  try {
+    const stored = resolveStoredUserInformation(
+      await clientStorage.get(ClientStorageKey.USER_INFO)
+    );
+    if (!canMove()) return;
+    if (stored?.id === current.id) {
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...stored,
+        region: event.toRegionId
+      });
+    }
+    if (!canMove()) return;
+    account.update((value) => ({
+      ...value,
+      userInfo: { ...(value.userInfo ?? current), region: event.toRegionId }
+    }));
+  } catch (error) {
+    logger.error({ at: "authClient.moveConfirmedRegion", error });
+  }
 }
 
 export function resolveAuthFnBaseUrl(region: string) {
@@ -491,11 +547,17 @@ async function resolveAuthSessionAttempt(options?: {
     if (!session.data.session) {
       return resolveMissingAuthSession(storedState);
     }
-    const activeSession = session.data.session;
+    let activeSession = session.data.session;
     if (activeSession.primaryEmail) {
-      await createRegionalAuthClient(region, {
+      const identifier = activeSession.primaryEmail;
+      const lookupClient = createRegionalAuthClient(region, {
         canStoreRegion: isCurrent
-      }).resolveRegion({ identifier: activeSession.primaryEmail });
+      });
+      let home = await lookupClient.resolveRegion({ identifier });
+      if (home && home.regionId !== activeSession.regionId && isCurrent()) {
+        home = await lookupClient.resolveRegion({ identifier, forceRefresh: true });
+      }
+      if (home) activeSession = { ...activeSession, regionId: home.regionId };
       if (!isCurrent()) {
         return superseded();
       }

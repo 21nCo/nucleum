@@ -36,17 +36,24 @@ export function usesTypefaceForGridNumbers(typeface: string) {
   return !fontsWithNoisyGridNumbers.includes(typeface);
 }
 
-/** Groups laid-out text by the style and weight it will use with the new family. */
-export function collectTypefaceSamples(root: HTMLElement, typeface: string) {
+/**
+ * Groups laid-out text by the style and weight it will use with the new family.
+ * `leavesOutCovered` skips text in layers that the shell draws another layer over.
+ */
+export function collectTypefaceSamples(
+  root: HTMLElement,
+  typeface: string,
+  leavesOutCovered = false
+) {
   const weight = adjustedWeights[typeface] ??
     (root.classList.contains(`font-[${getComputedStyle(root).fontWeight}]`) ? "400" : undefined);
-  if (!weight) return measureSamples(root, typeface);
+  if (!weight) return measureSamples(root, typeface, leavesOutCovered);
 
   const previous = root.style.getPropertyValue("font-weight");
   const priority = root.style.getPropertyPriority("font-weight");
   root.style.setProperty("font-weight", weight);
   try {
-    return measureSamples(root, typeface);
+    return measureSamples(root, typeface, leavesOutCovered);
   } finally {
     root.style.setProperty("font-weight", previous, priority);
   }
@@ -78,7 +85,7 @@ function usesSelectedFamily(
   return style.fontFamily === rootStyle.fontFamily;
 }
 
-function measureSamples(root: HTMLElement, typeface: string) {
+function measureSamples(root: HTMLElement, typeface: string, leavesOutCovered: boolean) {
   const rootStyle = getComputedStyle(root);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -88,7 +95,8 @@ function measureSamples(root: HTMLElement, typeface: string) {
   function formatFor(element: Element) {
     if (!formats.has(element)) {
       const style = getComputedStyle(element);
-      const format = style.visibility === rootStyle.visibility &&
+      const format = !(leavesOutCovered && element.closest("[data-layer-covered]")) &&
+        style.visibility === rootStyle.visibility &&
         usesSelectedFamily(element, style, root, rootStyle, typeface)
         ? `${style.fontStyle || "normal"} ${style.fontWeight || "400"}`
         : undefined;

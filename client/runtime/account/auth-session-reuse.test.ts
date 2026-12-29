@@ -2,6 +2,11 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../../tests/fixtures/match-media";
 import EmptyStub from "../../../tests/fixtures/components/EmptyStub.svelte";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
+  UserDataMode,
+  UserSessionType
+} from "@nucleum/client/runtime/account/account.type";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import { accountSession } from "@nucleum/surfaces/account/account-session";
@@ -302,5 +307,153 @@ describe("shared account session checks", () => {
     await expect(checked).resolves.toMatchObject({ status: "signed-out" });
     expect(await clientStorage.get(ClientStorageKey.REGION)).toBeNull();
     expect(await clientStorage.get(ClientStorageKey.USER_REGION_MAP)).toBeNull();
+  });
+});
+
+describe("a region change while an account is signed in", () => {
+  const originalAccount = account.get();
+  const email = "first@example.test";
+  const userInfo = {
+    id: firstAccount.actorId,
+    email,
+    nickName: "Test person",
+    joinDate: new Date(0),
+    lastLogin: new Date(0),
+    region: "insouth"
+  };
+  const storedAccount = async () =>
+    JSON.parse((await clientStorage.get(ClientStorageKey.USER_INFO)) ?? "null");
+
+  async function signInFirstAccount() {
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo);
+    account.set({
+      userId: "first",
+      userInfo,
+      dataMode: UserDataMode.CLOUD,
+      sessionType: UserSessionType.RETURNING
+    });
+  }
+
+  /** Starts a check, runs `change` while the service holds its answer, then lets it answer. */
+  async function checkDuring(change: () => Promise<unknown>, answer: typeof firstAccount | null) {
+    const gate = waitForResponse();
+    serveSession.mockReturnValueOnce(gate.pending);
+    const checked = resolveAuthSession();
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+    await change();
+    gate.respond(sessionResponse(answer));
+    return checked;
+  }
+
+  const confirmOtherRegion = async () => {
+    await (await authClient()).resolveRegion({ identifier: email });
+    await vi.waitFor(() => expect(account.get().userInfo?.region).toBe("useast"));
+    await authClient();
+  };
+
+  beforeEach(signInFirstAccount);
+
+  afterEach(() => {
+    account.set(originalAccount);
+  });
+
+  it.each([
+    {
+      name: "a sign-in form asks for another region",
+      change: () => authClient({ region: "euwest" }),
+      region: "insouth"
+    },
+    {
+      name: "the region of the account is confirmed as another one",
+      change: confirmOtherRegion,
+      region: "useast"
+    }
+  ].flatMap((row) => [firstAccount, null].map((answer) => ({ ...row, answer }))))(
+    "checks once more when $name and the first answer is $answer",
+    async ({ change, region, answer }) => {
+      await expect(checkDuring(change, answer)).resolves.toMatchObject({
+        status: "authenticated",
+        session: firstAccount
+      });
+      expect(serveSession).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenLastCalledWith(
+        `https://account-${region}.example.test/auth/session`,
+        expect.anything()
+      );
+      expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId, region });
+    }
+  );
+
+  it("keeps the account signed in at whichever step another region is asked for", async () => {
+    for (let step = 0; step < 30; step += 1) {
+      await clearStoredCloudAuthState();
+      await signInFirstAccount();
+      await authClient();
+      const checked = resolveAuthSession();
+      for (let tick = 0; tick < step; tick += 1) await Promise.resolve();
+      await authClient({ region: "euwest" });
+      expect((await checked).status, `step ${step}`).toBe("authenticated");
+    }
+  });
+
+  it("ends a running check when another tab has switched to an account in another region", async () => {
+    const switchAccount = async () => {
+      serveSession.mockImplementation(() => sessionResponse(secondAccount));
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...userInfo,
+        id: secondAccount.actorId,
+        region: "useast"
+      });
+      await authClient();
+    };
+    await expect(checkDuring(switchAccount, firstAccount)).resolves.toMatchObject({
+      status: "signed-out"
+    });
+    expect(serveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the server at every path change when two regions take turns", async () => {
+    for (let step = 0; step < 10; step += 1) {
+      await resolveAuthSession();
+      await authClient({ region: "euwest" });
+    }
+    expect(serveSession).toHaveBeenCalledTimes(10);
+  });
+
+  it("moves no account when its check is aborted while the stored account is read", async () => {
+    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
+    const { get } = clientStorage;
+    const held = waitForResponse();
+    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+      const value = await get.call(clientStorage, key);
+      const isRegionConfirmed = serveRegion.mock.calls.length > 0;
+      if (key === ClientStorageKey.USER_INFO && isRegionConfirmed) await held.pending;
+      return value;
+    });
+    const controller = new AbortController();
+    await expect(resolveAuthSession({ signal: controller.signal })).resolves.toMatchObject({
+      status: "authenticated"
+    });
+    controller.abort();
+    held.respond(new Response());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await storedAccount()).region).toBe("insouth");
+    expect(account.get().userInfo?.region).toBe("insouth");
+  });
+
+  it("leaves the loaded account alone when its check is aborted while the stored one is written", async () => {
+    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
+    const controller = new AbortController();
+    const { set } = clientStorage;
+    vi.spyOn(clientStorage, "set").mockImplementation(async (key, value) => {
+      const result = await set.call(clientStorage, key, value);
+      if (key === ClientStorageKey.USER_INFO) controller.abort();
+      return result;
+    });
+    await expect(resolveAuthSession({ signal: controller.signal })).resolves.toMatchObject({
+      status: "signed-out"
+    });
+    expect((await storedAccount()).region).toBe("useast");
+    expect(account.get().userInfo?.region).toBe("insouth");
   });
 });

@@ -75,6 +75,7 @@
     "gap-6": size !== Size.sm,
     "gap-3": size === Size.sm
   })}
+  aria-busy={isLoadingState ? "true" : undefined}
 >
   {#if isLoadingState && loadingAnimation === LoadingAnimationType.SPINNER}
     <div class="text-fgs3 text-b3 flex flex-col gap-4 items-center">

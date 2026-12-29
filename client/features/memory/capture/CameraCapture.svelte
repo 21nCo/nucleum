@@ -14,6 +14,7 @@
 
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import type { IActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import { isAccountMismatch } from "@nucleum/datafn/resource-error";
   import { resourceAction } from "@nucleum/datafn/resource.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -153,7 +154,9 @@
       savedResource = node.id;
     } catch (e) {
       error = ErrorMessage.DEFAULT;
-      logger.error({ at: "CameraCapture.savePhoto", error: e });
+      if (!isAccountMismatch(e)) {
+        logger.error({ at: "CameraCapture.savePhoto", error: e });
+      }
       isSaving = false;
     }
   }

@@ -5,28 +5,23 @@ import {
 import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
-import { Resource } from "@nucleum/datafn/resource.enum";
 
-const PAGE_LIST_ID = `kv:${Resource.navigatorHistory}`;
+const datafnWritePath = /\/datafn\/(mutation|transact|seed|push|reconcile)$/;
 
-/** Whether a request changes the page list, on its own or together with other records. */
-function isPageListSave(input: RequestInfo | URL, body: unknown) {
-  if (
-    !/\/(mutation|push)$/.test(String(input)) ||
-    typeof body !== "string" ||
-    !body.includes(PAGE_LIST_ID)
-  )
-    return false;
-  const sent = JSON.parse(body);
-  const changes: { id?: string }[] = sent.mutations ?? [sent].flat();
-  return changes.some(({ id }) => id === PAGE_LIST_ID);
+/** Lets the DataFn client queue a refused mutation through its fetch-error fallback. */
+function refusedMutationFetchError(cause: unknown) {
+  return Object.assign(new TypeError("DataFn fetch refused the account", { cause }), {
+    code: "ACCOUNT_MISMATCH"
+  });
 }
 
-/** Sends DataFn requests, a save of the page list with `account` in its header. */
+/** Attaches the connection's account to DataFn writes. */
 function createAccountFetch(account: string): typeof fetch {
   return (input, init) => {
-    if (!isPageListSave(input, init?.body)) return fetch(input, init);
-    const headers = new Headers(init?.headers);
+    const request = input instanceof Request ? input : undefined;
+    const pathname = new URL(request?.url ?? String(input)).pathname;
+    if (!datafnWritePath.test(pathname)) return fetch(input, init);
+    const headers = new Headers(init?.headers ?? request?.headers);
     headers.set("x-nucleum-account", account);
     return fetch(input, { ...init, headers });
   };
@@ -40,6 +35,7 @@ export async function createNucleumDatafnHttpOptions(
   input: {
     publicLinkToken?: string;
     account?: string;
+    queueRefusedMutations?: boolean;
   } = {}
 ): Promise<DatafnHttpTransportOptions> {
   return {
@@ -50,8 +46,13 @@ export async function createNucleumDatafnHttpOptions(
     }),
     ...(input.account && { fetch: createAccountFetch(input.account) }),
     onError: ({ endpoint, status, result }) => {
-      if (isAccountMismatch((result as { error?: unknown } | null)?.error))
+      const error = (result as { error?: unknown } | null)?.error;
+      if (isAccountMismatch(error)) {
+        if (input.queueRefusedMutations && endpoint === "mutation") {
+          throw refusedMutationFetchError(error);
+        }
         return;
+      }
       logger.error({
         at: "datafn.remote.error",
         endpoint,

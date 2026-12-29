@@ -22,14 +22,9 @@ const providerTables = Object.values(authfnTables)
   .map((table) => getTableConfig(table as PgTable))
   .filter((table) => table.name.startsWith(TABLE_PREFIX));
 
-/** Every route the provider can register, under AuthFn's base path. */
+/** The provider routes held until the browser flow is available. */
 const providerRoutes = [
   ['GET', OAUTH_METADATA_PATH],
-  ['GET', OAUTH_AUTHORIZE_PATH],
-  ['POST', OAUTH_AUTHORIZE_PATH],
-  ['POST', OAUTH_TOKEN_PATH],
-  ['POST', OAUTH_REVOCATION_PATH],
-  ['POST', OAUTH_INTROSPECTION_PATH],
   ['POST', OAUTH_REGISTRATION_PATH],
   ['POST', OAUTH_DEVICE_AUTHORIZATION_PATH],
   ['GET', OAUTH_DEVICE_VERIFICATION_PATH],
@@ -95,14 +90,23 @@ describe('OAuth provider tables', () => {
 });
 
 describe('OAuth provider routes', () => {
-  it('leaves the provider out of the running plugin set', () => {
-    expect(createAccountAuthPlugins().map((plugin) => plugin.name)).not.toContain(provider.name);
+  it('registers the provider once in the running plugin set', () => {
+    expect(createAccountAuthPlugins().filter((plugin) => plugin.name === provider.name)).toHaveLength(1);
   });
 
-  it('registers no handler for them in the AuthFn router', () => {
+  it('registers the provider routes except discovery, registration and device sign-in', () => {
     harness = createAccountTestHarness({ enableRateLimit: false });
     const { router } = harness.services.auth;
     expect(router.match('POST', '/auth/sign-in/password')).not.toBeNull();
+    for (const [method, path] of [
+      ['GET', OAUTH_AUTHORIZE_PATH],
+      ['POST', OAUTH_AUTHORIZE_PATH],
+      ['POST', OAUTH_TOKEN_PATH],
+      ['POST', OAUTH_REVOCATION_PATH],
+      ['POST', OAUTH_INTROSPECTION_PATH]
+    ]) {
+      expect(router.match(method, `/auth${path}`), `${method} ${path}`).not.toBeNull();
+    }
     for (const [method, path] of providerRoutes) {
       expect(router.match(method, `/auth${path}`), `${method} ${path}`).toBeNull();
     }

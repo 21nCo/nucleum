@@ -2,6 +2,7 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { Arrangement } from "@21n/ui/elements/direction.enum";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import CollectionThumbnail from "@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte";
   import SpaceThumbnail from "@nucleum/features/spaces/thumbnail/SpaceThumbnail.svelte";
@@ -466,7 +467,7 @@
             onClick={(e) => handleClick(e, item)}
           />
         {:else if resource === Resource.file}
-          <button
+          <UnstyledButton
             id={resourceIdToElementId("thumbnail", item.id, accessPoint)}
             data-id={item.id}
             class="relative h-40"
@@ -478,7 +479,7 @@
               isUseThumbnailIfAvailable={true}
               class={cn("h-full w-full rounded-md object-cover", {})}
             />
-          </button>
+          </UnstyledButton>
         {:else if resource === Resource.event}
           <EventThumbnail
             item={asEvent(item)}
