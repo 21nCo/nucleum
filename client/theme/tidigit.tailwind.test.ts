@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 
@@ -11,8 +13,9 @@ import {
   toRgbTriplet
 } from "@21n/theme/frame-palette.js";
 
+const themeDirectory = dirname(fileURLToPath(import.meta.url));
 const css = postcss.parse(
-  readFileSync(new URL("./generated/schemes.css", import.meta.url), "utf8")
+  readFileSync(join(themeDirectory, "generated/schemes.css"), "utf8")
 );
 const rules: Record<string, Record<string, string>> = {};
 css.walkRules((rule) => {

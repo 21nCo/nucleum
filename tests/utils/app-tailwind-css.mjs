@@ -1,16 +1,30 @@
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import tailwindcss from "@tailwindcss/vite";
-import postcss from "postcss";
-import { buildBrowserFixture } from "./browser-fixture.mjs";
+import { promisify } from "node:util";
 
-const stylesheet = fileURLToPath(new URL("../../client/app.css", import.meta.url));
-const files = {
-  "index.html": '<script type="module" src="/main.js"></script>',
-  "main.js": 'import "@app-tailwind-css";'
-};
+const script = fileURLToPath(import.meta.url);
 
-/** Builds the app stylesheet with its own sources and indexes rules by class. */
+/**
+ * Builds the app stylesheet in Node so Vite uses Node's built-ins. Returns
+ * the CSS declarations indexed by the unescaped utility class name.
+ * @returns {Promise<Map<string, Array<{ prop: string, value: string }>>>}
+ */
 export async function compileAppClassRules() {
+  const { stdout } = await promisify(execFile)(process.execPath, [script], {
+    timeout: 15_000
+  });
+  return new Map(JSON.parse(stdout));
+}
+
+if (process.argv[1] === script) {
+  const { default: tailwindcss } = await import("@tailwindcss/vite");
+  const { default: postcss } = await import("postcss");
+  const { buildBrowserFixture } = await import("./browser-fixture.mjs");
+  const stylesheet = fileURLToPath(new URL("../../client/app.css", import.meta.url));
+  const files = {
+    "index.html": '<script type="module" src="/main.js"></script>',
+    "main.js": 'import "@app-tailwind-css";'
+  };
   const output = await buildBrowserFixture("app-css", files, () => ({
     logLevel: "error",
     resolve: { alias: { "@app-tailwind-css": stylesheet } },
@@ -26,7 +40,11 @@ export async function compileAppClassRules() {
     const name = match[1].replace(/\\(?:([\da-f]{1,6})\s?|(.))/gi, (_, hex, character) =>
       hex ? String.fromCodePoint(parseInt(hex, 16)) : character
     );
-    rules.set(name, [...(rules.get(name) ?? []), rule]);
+    const declarations = rules.get(name) ?? [];
+    rule.walkDecls(({ prop, value }) => {
+      declarations.push({ prop, value });
+    });
+    rules.set(name, declarations);
   });
-  return rules;
+  process.stdout.write(JSON.stringify([...rules]));
 }

@@ -6,7 +6,7 @@ let rules: Awaited<ReturnType<typeof compileAppClassRules>>;
 
 beforeAll(async () => {
   rules = await compileAppClassRules();
-});
+}, 20_000);
 
 describe("RIGHT_DRAWER_CLASSES", () => {
   it("keeps the classes of the normal, 2k and framed layouts", () => {

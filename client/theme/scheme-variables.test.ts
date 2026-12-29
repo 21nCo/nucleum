@@ -88,22 +88,23 @@ describe("Generated colour scheme stylesheet", () => {
     }
   });
 
-  it("compiles the background at half opacity from the scheme variable", async () => {
-    const rules = await compileAppClassRules();
-    const values: string[] = [];
-    for (const rule of rules.get("bg-bgs2/50") ?? []) {
-      rule.walkDecls("background-color", ({ value }) => {
-        values.push(value);
-      });
-    }
-    expect(values).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(
-          /^color-mix\(in oklab,\s*rgb\(var\(--colors-bgs2\)\) 50%,\s*transparent\)$/
-        )
-      ])
-    );
-  });
+  it(
+    "compiles the background at half opacity from the scheme variable",
+    async () => {
+      const rules = await compileAppClassRules();
+      const values = (rules.get("bg-bgs2/50") ?? [])
+        .filter(({ prop }) => prop === "background-color")
+        .map(({ value }) => value);
+      expect(values).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /^color-mix\(in oklab,\s*rgb\(var\(--colors-bgs2\)\) 50%,\s*(?:transparent|#0000)\)$/
+          )
+        ])
+      );
+    },
+    20_000
+  );
 
   it("separates the channels of every colour with spaces", () => {
     for (const [selector, declarations] of variables) {
