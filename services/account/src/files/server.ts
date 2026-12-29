@@ -71,11 +71,7 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
       async canWrite(file, ctx) {
         if (!(await authorizer.canWrite(file, ctx))) return false;
         if (file.ownerId === ctx.principalId) return true;
-        try {
-          return Boolean(ctx.principalId && await input.accountExists?.(ctx.principalId));
-        } catch {
-          return false;
-        }
+        return Boolean(ctx.principalId && await input.accountExists?.(ctx.principalId));
       }
     },
     policies: createNucleusPolicies().map((policy) => ({
@@ -138,7 +134,7 @@ export interface AccountOwnedFiles {
 interface SettledUpload {
   uploadSessionId: string;
   completionClaim?: string | null;
-  completionPublication?: { fileDeleted?: boolean; fileDeletedAt?: string } | null;
+  completionPublication?: object | null;
 }
 
 /**
@@ -193,10 +189,9 @@ export function createAccountOwnedFiles(database: Adapter): AccountOwnedFiles {
         ],
         limit: limit - completed.length
       }) : [];
-      const fences = new Set(refused.map(({ uploadSessionId }) => uploadSessionId));
       for (const { uploadSessionId, completionClaim, completionPublication } of [...completed, ...refused]) {
         const bySession = [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }];
-        if (fences.has(uploadSessionId) || completionPublication?.fileDeleted || completionPublication?.fileDeletedAt) {
+        if (completionPublication) {
           await files.update({
             model: "uploadSessions", where: bySession, namespace: FILEFN_NAMESPACE,
             data: {
