@@ -19,6 +19,7 @@ import {
 import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
 import { markdownSettings } from "@nucleum/features/memory/markdown/markdown.settings";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
 import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
@@ -128,9 +129,9 @@ type Query = {
 async function connect(
   label: string,
   options: {
-    values?: ReturnType<typeof settings>;
+    values?: Record<string, unknown>;
     query?: (query: Query) => void | Response | Promise<void | Response>;
-    mutation?: (id: string) => void | Response | Promise<void | Response>;
+    mutation?: (id: string, value: unknown) => void | Response | Promise<void | Response>;
   } = {}
 ) {
   const disconnect = await connectDatafnRemote(
@@ -138,8 +139,8 @@ async function connect(
     async (request) => {
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/mutation")) {
-        const { id } = await request.json();
-        return options.mutation?.(id);
+        const { id, record } = await request.json();
+        return options.mutation?.(id, record?.value);
       }
       if (!pathname.endsWith("/query")) return;
       const query: Query = await request.json();
@@ -148,8 +149,7 @@ async function connect(
       const { resource, filters, limit, offset = 0 } = query;
       if (resource === "kv") {
         const id = typeof filters.id === "string" ? filters.id : filters.id?.eq;
-        const key = id?.slice(3) as keyof ReturnType<typeof settings>;
-        const value = options.values?.[key];
+        const value = id && options.values?.[id.slice(3)];
         if (value !== undefined) return records([{ id, value }]);
       }
       if (resource === "node") {
@@ -571,6 +571,148 @@ describe("account changes with live DataFn readers", () => {
     await activeSession.startSession();
     expect(activeSession.get().type).toBe(SessionType.COUNTDOWN);
     expect(activeSession.get().end).toEqual(end);
+  });
+
+  it("adds Focus items against the incoming list and retains removed items and blocks", async () => {
+    await connect("previous");
+    const read = hold();
+    const saved = vi.fn();
+    const current = settings("current", 11);
+    const existing = { id: taskId("current"), blocks: [{ start: 1000, end: 2000 }] };
+    const removed = { id: taskId("archived"), blocks: [{ start: 3000, end: 4000 }] };
+    await connect("current", {
+      values: {
+        ...current,
+        [Resource.sessionFocusItems]: { items: [existing], removedItems: [removed] }
+      },
+      query: () => read.promise,
+      mutation: saved
+    });
+
+    const objective = "objective:planned";
+    const task = taskId("planned");
+    const adding = Promise.all([
+      focusItemsStore.addObjective(objective),
+      focusItemsStore.addTask(task, objective)
+    ]);
+    expect(focusItemsStore.get()).toMatchObject({ items: [], removedItems: [] });
+    expect(saved).not.toHaveBeenCalled();
+
+    read.release();
+    await adding;
+    await vi.waitFor(() => {
+      expect(saved).toHaveBeenCalledWith(`kv:${Resource.sessionFocusItems}`, expect.objectContaining({
+        items: [
+          existing,
+          { id: objective, tasks: [task], blocks: [] },
+          { id: task, tasks: [], blocks: [] }
+        ]
+      }));
+      expect(saved).toHaveBeenCalledWith(`kv:${Resource.sessionFocusItems}`, expect.objectContaining({
+        removedItems: [removed]
+      }));
+    });
+  });
+
+  it("applies queued preset edits to the incoming presets instead of the samples", async () => {
+    await connect("previous");
+    const read = hold();
+    const saved = vi.fn();
+    const sample = seedLocalPreferences.presets[0];
+    const existing = { ...sample, id: "test-existing", name: "Existing preset" };
+    const keep = { ...sample, id: "test-keep", name: "Keep this preset" };
+    const removed = { ...sample, id: "test-remove" };
+    await connect("current", {
+      values: { [Resource.pointronPreferences]: { presets: [existing, keep, removed] } },
+      query: () => read.promise,
+      mutation: saved
+    });
+    const updated = { ...existing, name: "Updated preset" };
+    const adding = activeSession.saveCurrentCompositionAsPreset({ objectives: [], name: "New preset" });
+    const updating = pointronPreferences.updatePreset(updated);
+    const removing = pointronPreferences.removePreset(removed.id);
+    expect(pointronPreferences.get().presets).toEqual(seedLocalPreferences.presets);
+    expect(saved).not.toHaveBeenCalled();
+
+    read.release();
+    await Promise.all([adding, updating, removing]);
+    expect(saved).toHaveBeenLastCalledWith(`kv:${Resource.pointronPreferences}`, {
+      presets: [expect.objectContaining(updated), expect.objectContaining(keep),
+        expect.objectContaining({ name: "New preset" })]
+    });
+  });
+
+  it.each([true, false])("waits before starting Focus with a running incoming session: %s", async (running) => {
+    await connect("previous");
+    const read = hold();
+    const saved = vi.fn();
+    const show = vi.spyOn(fullScreen, "show");
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(
+      () => { vi.unstubAllGlobals(); },
+      () => fullScreen.hide(false)
+    );
+    const snapshot = settings("current", 11)[Resource.pointSessionSnapshotv2];
+    await connect("current", {
+      values: running ? { [Resource.pointSessionSnapshotv2]: snapshot } : {},
+      query: () => read.promise,
+      mutation: saved
+    });
+
+    const starting = activeSession.startSession();
+    expect(activeSession.get().currentSessionId).toBeUndefined();
+    expect(show).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+
+    read.release();
+    await starting;
+    expect(activeSession.get().isSessionRunning).toBe(true);
+    if (running) {
+      expect(activeSession.get().currentSessionId).toBe(snapshot.currentSessionId);
+      expect(saved).not.toHaveBeenCalled();
+    } else {
+      expect(activeSession.get().currentSessionId).toMatch(/^session:/);
+      expect(saved).toHaveBeenCalledWith(`kv:${Resource.pointSessionSnapshotv2}`, expect.objectContaining({
+        isSessionRunning: true
+      }));
+    }
+  });
+
+  it.each(["failed read", "another account"])("drops all waiting Focus writes after %s", async (outcome) => {
+    await connect("previous");
+    const read = hold();
+    const saved = vi.fn();
+    const refused = vi.spyOn(toasts, "error");
+    const success = vi.spyOn(toasts, "success");
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(() => { vi.unstubAllGlobals(); toasts.reset(); });
+    const current = settings("current", 11);
+    await connect("current", {
+      values: current,
+      query: async () => {
+        await read.promise;
+        return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Test read refused" } }, { status: 403 });
+      },
+      mutation: saved
+    });
+    const pending = Promise.all([
+      focusItemsStore.addObjective("objective:discarded"),
+      focusItemsStore.addNewTask("Discarded task"),
+      activeSession.startSession(),
+      activeSession.saveCurrentCompositionAsPreset({ name: "Discarded preset", objectives: [] })
+    ]);
+    expect(focusItemsStore.get().items).toEqual([]);
+    if (outcome === "another account") {
+      await connect("next", { mutation: saved });
+    } else {
+      read.release();
+    }
+    await pending;
+    read.release();
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    expect(saved).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+    expect(refused).toHaveBeenCalledTimes(4);
   });
 
   it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {

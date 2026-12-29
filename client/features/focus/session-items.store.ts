@@ -23,11 +23,13 @@ import { getUtcSafeDay } from "@21n/ui/elements/datetime/datetime.utils";
 import type { ITaskCapture } from "@nucleum/features/focus/tasks/task.type";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
+import { focusAccountWrites } from "./preferences.store";
 
 const seedFocusItemsStore: IFocusItemsStore = {
   items: [],
   removedItems: []
 };
+const focusItemSaveFailed = "Couldn't save the focus item change. Try again.";
 
 /** Owns persisted active and removed focus items independently of the timer. */
 export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
@@ -36,11 +38,12 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     Resource.sessionFocusItems,
     { defaultValue: { ...seedFocusItemsStore } }
   );
+  private accountWrites = focusAccountWrites(this.signal, focusItemSaveFailed);
 
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
-    this.signal.subscribe((value) => {
+    this.accountWrites.subscribe((value) => {
       this.loader(value);
     });
   }
@@ -56,7 +59,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async modify(
-    n: Partial<IFocusItemsStore>,
+    patch: Partial<IFocusItemsStore>,
     params: {
       isPersist?: boolean;
       isDebouncedPersist?: boolean;
@@ -65,21 +68,29 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       isPersist: true
     }
   ) {
-    const current = this.get();
-    const next = { ...current, ...n };
-    this._set(next);
-    if (params.isPreventCachingDefault) return;
-    if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.sessionFocusItems, n, {
-        debounceMs: 3000
-      });
+    const modify = () => {
+      this._set({ ...this.get(), ...patch });
+      if (params.isPreventCachingDefault) return;
+      if (params.isDebouncedPersist || params.isPersist) {
+        return datafn.kv.merge(
+          Resource.sessionFocusItems,
+          patch as Record<string, unknown>,
+          params.isDebouncedPersist ? { debounceMs: 3000 } : undefined
+        );
+      }
+    };
+    if (params.isPreventCachingDefault || (!params.isDebouncedPersist && !params.isPersist)) {
+      return modify();
     }
-    if (params.isPersist) {
-      return datafn.kv.merge(
-        Resource.sessionFocusItems,
-        n as Record<string, unknown>
-      );
-    }
+    return this.accountWrites.run(modify);
+  }
+
+  /** Builds relative edits from the list that belongs to the waiting action. */
+  private editItems(change: (current: IFocusItemsStore) => Partial<IFocusItemsStore> | undefined) {
+    return this.accountWrites.run(() => {
+      const patch = change(this.get());
+      if (patch) return this.modify(patch);
+    });
   }
 
   /** Shows one message when any of these saves is refused, unless the account changed. */
@@ -92,7 +103,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     } catch (error) {
       logger.error({ at: "saveFocusItems", error });
       if (account === datafn.currentNamespace() && !isAccountMismatch(error))
-        toasts.error("Couldn't save the focus item change. Try again.");
+        toasts.error(focusItemSaveFailed);
     }
   }
 
@@ -107,6 +118,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async refreshRecents(items: { id: IRecordId; startUnix: number }[]) {
+    const account = datafn.currentNamespace();
     const objectivesResult = await datafn.objective.query({
       select: ["*", "children.*", "tasks.*"],
       filters: {
@@ -132,13 +144,26 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         (recent): recent is { id: string; item: any; startUnix: number } =>
           Boolean(recent && recent.id && recent.item)
       );
-    this.modify({ recents: newRecents });
+    if (account === datafn.currentNamespace()) this.modify({ recents: newRecents });
   }
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
-    let id = generateResourceId(Resource.task);
+    const tasks = await this.accountWrites.run(() =>
+      this.createAndListTask(label, objectiveId)
+    );
+    return tasks ?? [];
+  }
+
+  /** Creates the task and its list entry in the same account. */
+  private async createAndListTask(label: string, objectiveId?: IRecordId) {
+    const account = datafn.currentNamespace();
+    const id = generateResourceId(Resource.task);
     const listing = this.listTask(id, objectiveId);
     await Promise.resolve();
+    if (account !== datafn.currentNamespace()) {
+      await listing.catch(() => undefined);
+      return [];
+    }
     const task: ITaskCapture = {
       id,
       label,
@@ -162,11 +187,15 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async addTask(id: IRecordId, objectiveId?: IRecordId) {
-    this.reportRefusal(this.listTask(id, objectiveId));
+    return this.accountWrites.run(() => {
+      this.reportRefusal(this.listTask(id, objectiveId));
+      return true;
+    });
   }
 
   private listTask(id: IRecordId, objectiveId?: IRecordId) {
-    let n = this.get();
+    const { items: currentItems, removedItems: currentRemovedItems } = this.get();
+    const n = { items: [...currentItems], removedItems: currentRemovedItems };
     if (n.items.some(resourceInList(id)))
       throw new Error("Task already exists");
     let blocks:
@@ -199,24 +228,33 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
     const saving = this.modify({
       items: [
-        ...(n.items.map((x: IFocusItem) => {
-          if (objectiveId && isSameResource(x.id, objectiveId))
-            x.tasks = [...(x.tasks ?? []), id];
-          return x;
-        }) ?? []),
+        ...n.items.map((item) =>
+          objectiveId && isSameResource(item.id, objectiveId)
+            ? { ...item, tasks: [...(item.tasks ?? []), id] }
+            : item
+        ),
         {
           id,
           tasks: [],
           blocks: [...(blocks ?? [])]
         }
-      ]
+      ],
+      ...(n.removedItems !== currentRemovedItems && { removedItems: n.removedItems })
     });
     if (objectiveId) this.onObjectiveSelected(objectiveId);
     return saving;
   }
 
   async addObjective(id: IRecordId) {
-    let n = this.get();
+    return this.accountWrites.run(() => {
+      this.listObjective(id);
+      return true;
+    });
+  }
+
+  private listObjective(id: IRecordId) {
+    const current = this.get();
+    const n = { ...current, items: [...current.items] };
     if (n.items.some(resourceInList(id))) return;
 
     const removedObjective = n.removedItems?.find(resourceInList(id));
@@ -231,35 +269,32 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     this.onObjectiveSelected(id);
   }
   async resetToPresetObjectives(ids: IRecordId[]) {
-    let n = this.get();
-    n.items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-    this.modify(n);
-    this.onObjectiveSelected(ids[0]);
-    appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+    await this.accountWrites.run(() => {
+      this.modify({ items: ids.map((id) => ({ id, tasks: [], blocks: [] })) });
+      this.onObjectiveSelected(ids[0]);
+      appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+    });
   }
 
   async appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
-    let n = this.get();
-    const items = n.items.map((item) => {
-      if (isSameResource(item.id, id)) {
-        item.blocks = [...(item.blocks ?? []), block];
-        return item;
-      }
-      return item;
-    });
-    return this.modify({ items });
+    return this.editItems(({ items }) => ({
+      items: items.map((item) => isSameResource(item.id, id)
+        ? { ...item, blocks: [...(item.blocks ?? []), block] }
+        : item)
+    }));
   }
 
   async removeFocusItem(id: IRecordId) {
-    let n = this.get();
-    if (!n || n.items.length === 0) return;
+    return this.editItems((current) => this.removedItemChange(current, id));
+  }
+
+  private removedItemChange(n: IFocusItemsStore, id: IRecordId) {
     const removedItem = n.items.find((item) => isSameResource(item.id, id));
     if (!removedItem) return;
     const parentObjectiveId = n.items.find((item) =>
       item.tasks?.some(resourceInList(id))
     )?.id;
 
-    if (!n.removedItems) n.removedItems = [];
     const itemsToRemove = n.items
       .filter(
         (item) =>
@@ -271,22 +306,18 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
           ? { ...item, parentObjectiveId }
           : item
       );
-    n.removedItems.push(...itemsToRemove);
-
-    n.items = n.items.filter(
+    const items = n.items.filter(
       (item) =>
         !isSameResource(item.id, id) &&
         !removedItem.tasks?.some(resourceInList(item.id))
     );
 
-    n.items = n.items.map((item) => {
-      if (item.tasks && item.tasks?.length > 0) {
-        item.tasks = item.tasks.filter((t) => !isSameResource(t, id));
-      }
-      return item;
-    });
-
-    this.modify(n);
+    return {
+      removedItems: [...(n.removedItems ?? []), ...itemsToRemove],
+      items: items.map((item) => item.tasks?.length
+        ? { ...item, tasks: item.tasks.filter((task) => !isSameResource(task, id)) }
+        : item)
+    };
   }
 
   async propagateDependencyChanges(data: any) {
@@ -301,7 +332,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
-    let n = this.get();
+    await this.editItems((current) => this.reorderedItems(current, fromId, toId));
+  }
+
+  private reorderedItems(n: IFocusItemsStore, fromId: IRecordId, toId: IRecordId) {
     if (
       !fromId ||
       !toId ||
@@ -317,7 +351,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
     const [movedItem] = items.splice(fromIndex, 1);
     items.splice(toIndex, 0, movedItem);
-    this.modify({ items });
+    return { items };
   }
 
   async rearrangeTasksInObjective(
@@ -325,7 +359,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     fromId: IRecordId,
     toId: IRecordId
   ) {
-    let n = this.get();
+    await this.editItems((current) => this.reorderedTasks(current, objectiveId, fromId, toId));
+  }
+
+  private reorderedTasks(n: IFocusItemsStore, objectiveId: IRecordId, fromId: IRecordId, toId: IRecordId) {
     const objectiveItem = n.items.find(resourceInList(objectiveId));
     if (
       !objectiveItem ||
@@ -354,6 +391,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       }
       return item;
     });
-    this.modify({ items });
+    return { items };
   }
 }

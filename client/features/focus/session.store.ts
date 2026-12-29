@@ -22,6 +22,7 @@ import {
 import { get, readonly, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
+  focusAccountWrites,
   pointronPreferences,
   seedLocalPreferences
 } from "@nucleum/features/focus/preferences.store";
@@ -163,10 +164,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
   );
+  private accountWrites = focusAccountWrites(this.signal);
   constructor() {
     super(Resource.pointSessionSnapshotv2, StoreDataType.KVO);
     this._set({ ...seedSessionStore });
-    this.signal.subscribe((value) => {
+    this.accountWrites.subscribe((value) => {
       this.loader(value);
     });
     pointronPreferences.subscribe(({ breakReminder }) => {
@@ -175,11 +177,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
   propagateMessageToParent(n: IActiveSessionStore) {}
 
-  protected persist(n: Partial<IActiveSessionStore> | undefined = undefined) {
-    return datafn.kv.merge(
-      Resource.pointSessionSnapshotv2,
-      (n ?? this.get()) as Record<string, unknown>
-    );
+  protected persist(
+    patch?: Partial<IActiveSessionStore>,
+    debounceMs?: number
+  ) {
+    return this.accountWrites.run((waitedForAccount) => {
+      const current = this.get();
+      if (waitedForAccount && current.isSessionRunning) return;
+      return datafn.kv.merge(
+        Resource.pointSessionSnapshotv2,
+        (patch ?? current) as Record<string, unknown>,
+        debounceMs ? { debounceMs } : undefined
+      );
+    });
   }
 
   async modify(
@@ -192,16 +202,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       isPersist: true
     }
   ) {
-    const current = this.get();
-    const next = { ...current, ...n };
-    this._set(next);
-    if (params.isPreventCachingDefault) return;
-    if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.pointSessionSnapshotv2, n, {
-        debounceMs: 3000
-      });
+    const updateLocal = () => this._set({ ...this.get(), ...n });
+    if (params.isPreventCachingDefault || (!params.isDebouncedPersist && !params.isPersist)) {
+      updateLocal();
+      return;
     }
-    if (params.isPersist) return this.persist(n);
+    return this.accountWrites.run((waitedForAccount) => {
+      if (waitedForAccount && this.get().isSessionRunning) return;
+      updateLocal();
+      return this.persist(n, params.isDebouncedPersist ? 3000 : undefined);
+    });
   }
 
   private clearTimers() {
@@ -1267,6 +1277,13 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @returns
    */
   async startSession(isQuickStart: boolean = false) {
+    return this.accountWrites.run((waitedForAccount) => {
+      if (waitedForAccount && this.get().isSessionRunning) return false;
+      return this.beginSession(isQuickStart);
+    });
+  }
+
+  private async beginSession(isQuickStart: boolean) {
     this.accountResetDraft.set(undefined);
     const advancedDraft = get(advancedCompositionDraft);
     if (!isQuickStart && advancedDraft) {
@@ -1343,7 +1360,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (this.isCurrentFocusItem(objectiveId)) return;
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
-      await focusItemsStore.addObjective(objectiveId);
+      const account = datafn.currentNamespace();
+      const added = await focusItemsStore.addObjective(objectiveId);
+      if (!added || account !== datafn.currentNamespace()) return;
       await this.startTask(objectiveId);
     } else {
       await this.quickStart(objectiveId);
@@ -1352,15 +1371,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
     if (this.isCurrentFocusItem(taskId)) return;
+    const account = datafn.currentNamespace();
     try {
-      await focusItemsStore.addTask(taskId, objectiveId);
+      const added = await focusItemsStore.addTask(taskId, objectiveId);
+      if (!added) return;
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
     }
-    const session = this.get();
-    if (!session.isSessionRunning) {
-      await this.startSession();
-    }
+    if (account !== datafn.currentNamespace()) return;
+    if (!this.get().isSessionRunning && !(await this.startSession())) return;
+    if (account !== datafn.currentNamespace()) return;
     await this.startTask(taskId);
   }
 
@@ -1369,13 +1389,23 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
+    return this.accountWrites.run((waitedForAccount) => {
+      if (waitedForAccount && this.get().isSessionRunning) return false;
+      return this.beginQuickStart(objectiveId);
+    });
+  }
+
+  private async beginQuickStart(objectiveId: IRecordId) {
+    const account = datafn.currentNamespace();
     let finishing: Promise<unknown> | undefined;
     while (finishing !== this.finishing) {
       finishing = this.finishing;
       await finishing;
     }
+    if (account !== datafn.currentNamespace()) return;
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
+    if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();
     try {
@@ -1403,8 +1433,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         },
         { isPersist: false }
       );
-      await focusItemsStore.addObjective(objectiveId);
-      return this.startSession(true);
+      const added = await focusItemsStore.addObjective(objectiveId);
+      if (added && account === datafn.currentNamespace()) return this.startSession(true);
     } catch (err) {
       logger.error({ at: "quickStart", error: err });
     }
@@ -1447,7 +1477,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       id: generateSimpleRandomId(),
       objectives: params.objectives
     });
-    toasts.success("Preset saved successfully");
+    if (result?.ok) toasts.success("Preset saved successfully");
     return result;
   }
 

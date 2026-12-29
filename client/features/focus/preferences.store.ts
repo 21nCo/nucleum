@@ -16,6 +16,60 @@ import type {
 } from "@nucleum/features/focus/preferences.type";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import type { DatafnSignal } from "@datafn/core";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+
+/** Holds actions until this Focus store has loaded the account they belong to. */
+export function focusAccountWrites<T>(
+  signal: DatafnSignal<T>,
+  failureMessage?: string
+) {
+  let namespace = datafn.currentNamespace();
+  let accountChange = 0;
+  let firstRead: { ready: Promise<boolean>; settle: (ok: boolean) => void } | undefined;
+
+  function scopeRead() {
+    const current = datafn.currentNamespace();
+    if (current === namespace) return;
+    firstRead?.settle(false);
+    accountChange++;
+    if (namespace !== undefined) {
+      let settle!: (ok: boolean) => void;
+      const ready = new Promise<boolean>((resolve) => { settle = resolve; });
+      firstRead = { ready, settle };
+    } else {
+      firstRead = undefined;
+    }
+    namespace = current;
+  }
+
+  return {
+    subscribe(load: (value: T | undefined) => void) {
+      return signal.subscribe((value) => {
+        scopeRead();
+        const read = firstRead;
+        const failed = !signal.loading && !!signal.error;
+        load(read && failed ? undefined : value);
+        if (!read || read !== firstRead || signal.loading) return;
+        if (failed) read.settle(false);
+        else if (value !== undefined) {
+          firstRead = undefined;
+          read.settle(true);
+        }
+      });
+    },
+    run<TResult>(write: (waitedForAccount: boolean) => TResult) {
+      scopeRead();
+      if (!firstRead) return Promise.resolve(write(false));
+      const requestedAccount = accountChange;
+      return firstRead.ready.then((ready) => {
+        scopeRead();
+        if (ready && requestedAccount === accountChange) return write(true);
+        toasts.error(failureMessage);
+      });
+    }
+  };
+}
 
 function generateSeedPresets(): SessionComposition[] {
   return [
@@ -176,7 +230,8 @@ function normalizePointronPreferences(data?: Partial<IPointronPreferences>) {
   return value;
 }
 
-pointronPreferencesSignal.subscribe((value) => {
+const accountWrites = focusAccountWrites(pointronPreferencesSignal);
+accountWrites.subscribe((value) => {
   pointronPreferencesLocal.set(normalizePointronPreferences(value));
 });
 
@@ -187,45 +242,43 @@ export const pointronPreferences = {
     return get(pointronPreferencesLocal);
   },
   loader(data: IPointronPreferences) {
-    pointronPreferencesLocal.set(normalizePointronPreferences(data));
-    return datafn.kv.set(
-      Resource.pointronPreferences,
-      normalizePointronPreferences(data)
-    );
+    return accountWrites.run(() => {
+      const value = normalizePointronPreferences(data);
+      pointronPreferencesLocal.set(value);
+      return datafn.kv.set(Resource.pointronPreferences, value);
+    });
   },
   async set(newValue: IPointronPreferences) {
-    const value = normalizePointronPreferences(newValue);
-    if (value.horizonsWithTarget) {
-      value.horizonTargets = value.horizonTargets?.filter((x) =>
-        value.horizonsWithTarget?.some((y) => y === x.scale)
-      );
-    }
-    pointronPreferencesLocal.set(value);
-    return datafn.kv.set(Resource.pointronPreferences, value);
+    return accountWrites.run(() => {
+      const value = normalizePointronPreferences(newValue);
+      if (value.horizonsWithTarget) {
+        value.horizonTargets = value.horizonTargets?.filter((x) =>
+          value.horizonsWithTarget?.some((y) => y === x.scale)
+        );
+      }
+      pointronPreferencesLocal.set(value);
+      return datafn.kv.set(Resource.pointronPreferences, value);
+    });
   },
   resetHorizonChartConfiguration() {
     this.modify({ horizonCharts: defaultHorizonChartConfiguration });
   },
   async updatePreset(preset: SessionComposition) {
-    let m = this.get();
-    let n = m.presets;
-    let currentPresetIndex = n.findIndex((p) => p.id == preset.id);
-    let presetsToRight = n.slice(currentPresetIndex + 1);
-    n = n.slice(0, currentPresetIndex);
-    n = [...n, preset];
-    n = n.concat(presetsToRight);
-    return this.modify({ presets: n });
+    return accountWrites.run(() => {
+      const { presets } = this.get();
+      if (!presets.some(({ id }) => id === preset.id)) return;
+      return this.modify({
+        presets: presets.map((current) => current.id === preset.id ? preset : current)
+      });
+    });
   },
   async removePreset(presetId: string) {
-    let m = this.get();
-    let n = m.presets;
-    n = n.filter((x: SessionComposition) => x.id != presetId);
-    return this.modify({ presets: n });
+    return accountWrites.run(() => this.modify({
+      presets: this.get().presets.filter(({ id }) => id !== presetId)
+    }));
   },
   async addPreset(preset: SessionComposition) {
-    let m = this.get();
-    m.presets.push(preset);
-    return this.modify({ presets: m.presets });
+    return accountWrites.run(() => this.modify({ presets: [...this.get().presets, preset] }));
   },
 
   async setSeedManualEntryQuickDurations() {
@@ -239,14 +292,19 @@ export const pointronPreferences = {
   },
 
   modify(
-    n: Partial<IPointronPreferences>,
+    patch: Partial<IPointronPreferences>,
     params: { isPersist?: boolean } = { isPersist: true }
   ) {
-    pointronPreferencesLocal.update((current) =>
-      normalizePointronPreferences({ ...current, ...n })
-    );
-    if (params.isPersist === false) return;
-    return datafn.kv.merge(Resource.pointronPreferences, n);
+    const modify = () => {
+      pointronPreferencesLocal.update((current) =>
+        normalizePointronPreferences({ ...current, ...patch })
+      );
+      if (params.isPersist !== false) {
+        return datafn.kv.merge(Resource.pointronPreferences, patch);
+      }
+    };
+    if (params.isPersist === false) return modify();
+    return accountWrites.run(modify);
   },
 
   destroy() {
