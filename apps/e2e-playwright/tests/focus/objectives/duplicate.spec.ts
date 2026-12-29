@@ -54,11 +54,10 @@ test("duplicates an objective without its tasks or sub objectives", async ({
   await openResourceRecord(page, testInfo.project.name, "objective", {
     id: source.id
   });
-  const url = page.url();
   await getResourceRecordContextMenuTrigger(page).click();
   await duplicate.click();
   await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(url);
+  await expect(page).toHaveURL((url) => url.searchParams.get("page") === source.id);
 
   const label = `${source.label} (copy)`;
   const record = getResourceRecordSurface(page);

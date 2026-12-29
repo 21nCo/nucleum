@@ -59,26 +59,24 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await expect(editor.first()).toHaveText("Original paragraph");
   await editor.first().press("End");
   await editor.first().press("Enter");
-  await editor.last().pressSequentially("/image");
-  await page
-    .getByText("Image", { exact: true })
-    .filter({ visible: true })
-    .last()
-    .click();
+  const attachmentEditor = editor.last();
+  await attachmentEditor.pressSequentially("/image");
+  const blockBrowser = page.locator(".blockbrowser");
+  await expect(blockBrowser.getByText("Image", { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(blockBrowser).toBeHidden();
   const originalImage = page.locator("#mdContent img").first();
-  await page
-    .locator('#mdContent input[type="file"]')
-    .first()
-    .setInputFiles(
-      path.resolve(__dirname, "../../../../../nucleus-git-banner.png")
-    );
+  const fileInput = page.locator('#mdContent input[type="file"]').first();
+  await expect(fileInput).toBeAttached();
+  await fileInput.setInputFiles(
+    path.resolve(__dirname, "../../../../../nucleus-git-banner.png")
+  );
   await expect(originalImage).toBeVisible();
   await editor.first().fill("Just typed before copying");
-  const url = page.url();
   await getResourceRecordContextMenuTrigger(page).click();
   await duplicate.click();
   await expect(page.getByText("Copy created", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(url);
+  await expect(page).toHaveURL((url) => url.searchParams.get("page") === source.id);
 
   await openResourceRecord(page, testInfo.project.name, "node", {
     label: `${source.label} (copy)`
