@@ -663,6 +663,39 @@ describe("account changes with live DataFn readers", () => {
     expect(saved).toHaveBeenCalledWith(`kv:${Resource.pointronPreferences}`, { extendDuration: 19 });
   });
 
+  it.each(["ignores the cached default during retry", "restores the last snapshot once"])("%s", async (behavior) => {
+    const read = hold();
+    const key = Resource.pointSessionSnapshotv2;
+    const signal = datafn.kv.signal(key);
+    let attempts = 0;
+    cleanups.push(toasts.reset);
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      values: settings("current", 11),
+      query: async ({ filters }) => {
+        if (kvId(filters) !== `kv:${key}`) return;
+        if (++attempts === 1) return new Response(null, { status: 403 });
+        await read.promise;
+      }
+    });
+    await vi.waitFor(() => expect(signal.error).toBeTruthy());
+    const load = vi.spyOn(activeSession, "loader");
+    expect(canSaveFocus()).toBe(false);
+    if (behavior === "ignores the cached default during retry") {
+      await vi.waitFor(() => expect(attempts).toBe(2));
+      expect(load).not.toHaveBeenCalled();
+      expect(activeSession.isInitialized).toBe(false);
+    }
+    await vi.waitFor(() => expect(displayedSettings()).toMatchObject({ focusItems: [taskId("current")], focusPreferences: 11 }));
+    read.release();
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    if (behavior === "restores the last snapshot once") {
+      expect(load.mock.calls.filter(([saved]) => saved?.currentSessionId === "session:current")).toHaveLength(1);
+      expect(activeSession.get().totalElapsed).toBeGreaterThan(0);
+    }
+  });
+
   it.each(["objective", "task"] as const)("refuses creation of a %s in the Focus list with one message and no writes", async (kind) => {
     const read = hold();
     const saved = vi.fn();
@@ -759,6 +792,33 @@ describe("account changes with live DataFn readers", () => {
       await activeSession.quickStart("objective:current-switch");
       expect(get(currentFocusItem)?.id).toBe("objective:current-switch");
     }
+  });
+
+  it("rechecks Focus saves after waiting to switch to Quick Focus", async () => {
+    const finish = hold();
+    const snapshot = hold();
+    const prefs = hold();
+    const finishing = vi.spyOn(sessionStore, "finishFocus").mockReturnValueOnce(finish.promise);
+    await connect("previous", { values: settings("previous", 11) });
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    void activeSession.finishSession({ isQuickStartSwitch: true });
+    await vi.waitFor(() => expect(finishing).toHaveBeenCalledOnce());
+    await connect("current", {
+      values: settings("current", 11),
+      query: ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointSessionSnapshotv2}`) return snapshot.promise;
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) return prefs.promise;
+      }
+    });
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(toasts.reset, () => { vi.unstubAllGlobals(); });
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    const switching = activeSession.quickStart("objective:switch");
+    snapshot.release();
+    await vi.waitFor(() => expect(activeSession.get().currentSessionId).toBe("session:current"));
+    finish.release();
+    await switching;
+    expect(activeSession.get()).toMatchObject({ currentSessionId: "session:current", isSessionRunning: true });
   });
 
   it("gives each account its own empty Focus item lists", async () => {
