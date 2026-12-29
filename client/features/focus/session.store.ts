@@ -24,6 +24,7 @@ import {
   canSaveFocus,
   loadFocusStore,
   pointronPreferences,
+  runAfterFocusReads,
   saveFocus,
   seedLocalPreferences
 } from "@nucleum/features/focus/preferences.store";
@@ -859,14 +860,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /**
    * This is called when the session is auto finished without user interaction. This happens in cases of countdown or end time fixed sessions.
    *
+   * During an account's first reads the save waits until they end.
+   *
    *Note:  This is used instead of finishSession directly as finishSession is causing unintented behavior when the app is left in the background or when the computer is in sleep state. In such cases, 100s of sessionLog entries are being created.
    */
   prefinishSession() {
     this.shallowReset();
-    this.modify(
-      { state: SessionState.PRE_FINISHED, isSessionRunning: false },
-      { isPersist: true, isQuiet: true }
-    );
+    const change = { state: SessionState.PRE_FINISHED, isSessionRunning: false };
+    this.modify(change, { isPersist: true, isQuiet: true });
+    if (!canSaveFocus(true)) {
+      const { currentSessionId } = this.get();
+      runAfterFocusReads(this.id as Resource, () => {
+        const session = this.get();
+        if (
+          session.currentSessionId === currentSessionId &&
+          session.state === SessionState.PRE_FINISHED
+        )
+          void this.persist(change, true);
+      });
+    }
     appEvents.publish(PointronEvent.SESSION_FINISHED);
   }
 
@@ -1313,11 +1325,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       finishing = this.finishing;
       await finishing;
     }
-    if (account !== datafn.currentNamespace()) return;
-    if (this.get().isSessionRunning) {
-      if (!canSaveFocus()) return;
+    if (account !== datafn.currentNamespace() || !canSaveFocus()) return;
+    if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
-    }
     if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();

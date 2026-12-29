@@ -26,13 +26,13 @@ let isReloadNeeded = false;
 const unread = new Set<Resource>();
 const reloads = new Map<Resource, () => void>();
 const retries = new Map<Resource, () => void>();
-let pendingRecentsRefresh: (() => void) | undefined;
+const afterReads = new Map<Resource, () => void>();
 
 function followAccount() {
   const current = datafn.currentNamespace();
   if (current === account) return;
   unread.clear();
-  pendingRecentsRefresh = undefined;
+  afterReads.clear();
   isReloadNeeded = false;
   if (account !== undefined) for (const key of reloads.keys()) unread.add(key);
   account = current;
@@ -65,9 +65,9 @@ export function loadFocusStore<T>(
         if (loadedKey !== key) reload();
       }
     }
-    const refresh = pendingRecentsRefresh;
-    pendingRecentsRefresh = undefined;
-    refresh?.();
+    const actions = [...afterReads.values()];
+    afterReads.clear();
+    for (const action of actions) action();
   };
   let unsubscribe = signal.subscribe(receive);
   retries.set(key, () => {
@@ -77,9 +77,9 @@ export function loadFocusStore<T>(
   });
 }
 
-/** Refreshes recents once the current account can save them. */
-export function refreshRecentsAfterFocusReads(refresh: () => void) {
-  pendingRecentsRefresh = refresh;
+/** Runs a store's `action` once the current account can save. A later one replaces it. */
+export function runAfterFocusReads(key: Resource, action: () => void) {
+  afterReads.set(key, action);
 }
 
 /** Whether Focus may save yet. Shows the message for a failed save if not, unless quiet. */
@@ -323,6 +323,12 @@ export const pointronPreferences = {
   },
 
   async setSeedManualEntryQuickDurations() {
+    if (!canSaveFocus(true)) {
+      runAfterFocusReads(Resource.pointronPreferences, () => {
+        const saved = pointronPreferencesSignal.get()?.manualEntryQuickDurations;
+        if (saved?.length === 0) void this.setSeedManualEntryQuickDurations();
+      });
+    }
     return this.modify(
       { manualEntryQuickDurations: [10, 15, 30, 60, 120] },
       { isQuiet: true }

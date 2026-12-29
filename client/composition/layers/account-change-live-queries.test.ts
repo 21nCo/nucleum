@@ -770,6 +770,100 @@ describe("account changes with live DataFn readers", () => {
     expect(saved).not.toHaveBeenCalled();
   });
 
+  it("closes the preset dialog when the account changes, but not on a reconnect", async () => {
+    cleanups.push(cleanup, toasts.reset);
+    await connect("previous", {
+      values: { [Resource.sessionFocusItems]: { items: [{ id: "objective:previous" }], removedItems: [] } },
+      query: ({ resource }) =>
+        resource === "objective" ? records([{ id: "objective:previous", label: "Previous objective" }]) : undefined
+    });
+    await vi.waitFor(() => expect(focusItemsStore.get().items).toHaveLength(1));
+    const { default: PresetSaveConfirmationModal } = await import("@nucleum/features/focus/advanced/presets/PresetSaveConfirmationModal.svelte");
+    const hide = vi.spyOn(modalEvent, "hide");
+    render(PresetSaveConfirmationModal);
+    await datafn.switchContext({ clientId: "previous-reconnect" });
+    expect(hide).not.toHaveBeenCalledWith(PointronAction.SAVE_PRESET_MODAL);
+    await connect("current");
+    expect(hide).toHaveBeenCalledWith(PointronAction.SAVE_PRESET_MODAL);
+  });
+
+  it("refuses an idle Quick Focus while Focus reads", async () => {
+    const read = hold();
+    cleanups.push(toasts.reset);
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      query: ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) return read.promise;
+      }
+    });
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(() => { vi.unstubAllGlobals(); });
+    await activeSession.quickStart("objective:early");
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(get(toasts).map(({ id }) => id)).toEqual(["focus-save-refused"]);
+  });
+
+  it("saves a countdown that ran out during the first reads once they end", async () => {
+    const read = hold();
+    const saved = vi.fn();
+    const current = settings("current", 11);
+    const snapshot = current[Resource.pointSessionSnapshotv2];
+    const start = Date.now() - 120_000;
+    Object.assign(snapshot, {
+      type: SessionType.COUNTDOWN,
+      start,
+      plannedDuration: 60,
+      currentBlockId: snapshot.intervals[0].id,
+      intervals: [{ ...snapshot.intervals[0], start, duration: 60 }]
+    });
+    await connect("previous");
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    await connect("current", {
+      values: current,
+      query: ({ filters }) => {
+        if (kvId(filters) === `kv:${Resource.pointronPreferences}`) return read.promise;
+      },
+      mutation: saved
+    });
+    await vi.waitFor(() => expect(activeSession.get().state).toBe(SessionState.PRE_FINISHED));
+    expect(saved).not.toHaveBeenCalled();
+    read.release();
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(
+      `kv:${Resource.pointSessionSnapshotv2}`,
+      { state: SessionState.PRE_FINISHED, isSessionRunning: false }
+    ));
+  });
+
+  it.each([Resource.pointronPreferences, Resource.pointSessionSnapshotv2])(
+    "keeps the default quick durations after the %s read ends",
+    async (held) => {
+      const read = hold();
+      const saved = vi.fn();
+      await connect("previous");
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+      await connect("current", {
+        values: { [Resource.pointronPreferences]: { extendDuration: 11, manualEntryQuickDurations: [] } },
+        query: ({ filters }) => {
+          if (kvId(filters) === `kv:${held}`) return read.promise;
+        },
+        mutation: saved
+      });
+      if (held !== Resource.pointronPreferences)
+        await vi.waitFor(() => expect(pointronPreferences.get().extendDuration).toBe(11));
+      await pointronPreferences.setSeedManualEntryQuickDurations();
+      expect(saved).not.toHaveBeenCalled();
+      read.release();
+      const manualEntryQuickDurations = [10, 15, 30, 60, 120];
+      await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(
+        `kv:${Resource.pointronPreferences}`, { manualEntryQuickDurations }
+      ));
+      expect(pointronPreferences.get().manualEntryQuickDurations).toEqual(manualEntryQuickDurations);
+    }
+  );
+
   it("discards recents when the account changes during their read", async () => {
     const read = hold();
     const requested = vi.fn();
@@ -904,6 +998,7 @@ describe("account changes with live DataFn readers", () => {
     const tab = liveResource(nodeId);
     const reopened = toSvelteStore(source());
     const stopReopened = reopened.subscribe(() => {});
+    cleanups.push(stopReopened);
     cleanups.push(returning.subscribe(() => {}), visible.subscribe(() => {}), tab.subscribe(() => {}));
     await vi.waitFor(() => expect(returning.get()?.[0]?.label).toBe("previous"));
 
@@ -965,6 +1060,31 @@ describe("account changes with live DataFn readers", () => {
       expect(get(tab).resource?.label).toBe("current");
     });
   }, 8000);
+
+  it("hands a reader that joins during the change nothing of the previous account", async () => {
+    const reads = hold();
+    await connect("previous");
+    const first = datafn.kv.signal(Resource.preferences, { defaultValue: {} });
+    let isChanging = false;
+    const seen = vi.fn();
+    const view = signalWhileVisible(() => datafn.node.signal({ limit: 1, sort: ["id"] }), {
+      isVisible: writable(true),
+      resources: ["node"]
+    });
+    cleanups.push(first.subscribe(() => {
+      if (!isChanging) return;
+      isChanging = false;
+      cleanups.push(view.subscribe(seen));
+    }));
+    cleanups.push(view.subscribe(() => {}));
+    await vi.waitFor(() => expect(view.get()?.[0]?.label).toBe("previous"));
+    isChanging = true;
+    await connect("current", { query: () => reads.promise });
+    expect(isChanging).toBe(false);
+    expect(seen.mock.calls.filter(([value]) => value !== undefined)).toEqual([]);
+    reads.release();
+    await vi.waitFor(() => expect(seen.mock.lastCall?.[0]?.[0]?.label).toBe("current"));
+  });
 
   it("ends a returning list's catch-up when its account changes", async () => {
     const previousRead = hold();

@@ -425,7 +425,7 @@ export function signalWhileVisible<T>(
     subscribe(handler) {
       handlers.add(handler);
       if (!stop) stop = start();
-      else if (value !== undefined) handler(value);
+      else if (value !== undefined && isCurrentNamespace()) handler(value);
       return () => {
         handlers.delete(handler);
         if (handlers.size > 0) return;

@@ -13,7 +13,7 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 import {
   canSaveFocus,
   loadFocusStore,
-  refreshRecentsAfterFocusReads,
+  runAfterFocusReads,
   saveFocus
 } from "@nucleum/features/focus/preferences.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -138,7 +138,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     if (account !== datafn.currentNamespace() || accountChanges !== this.accountChanges)
       return;
     if (!canSaveFocus(true)) {
-      refreshRecentsAfterFocusReads(() => void this.refreshRecents(items));
+      runAfterFocusReads(
+        Resource.sessionFocusItems,
+        () => void this.refreshRecents(items)
+      );
       return;
     }
     const newRecents = items
