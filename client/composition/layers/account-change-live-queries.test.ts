@@ -753,7 +753,9 @@ describe("account changes with live DataFn readers", () => {
       expect(activeSession.get().currentSessionId).toBe("session:current");
     } else {
       vi.stubGlobal("Notification", { permission: "granted" });
-      cleanups.push(() => vi.unstubAllGlobals());
+      cleanups.push(() => {
+        vi.unstubAllGlobals();
+      });
       await activeSession.quickStart("objective:current-switch");
       expect(get(currentFocusItem)?.id).toBe("objective:current-switch");
     }
