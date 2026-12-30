@@ -831,3 +831,35 @@ describe.each([
     expect(list?.isConnected).toBe(true);
   });
 });
+
+it("uses the live count after a copy without re-reading on each live page update", async () => {
+  await disconnect();
+  const namespace = "user:test-library-live-count";
+  let countReads = 0;
+  let afterCopy = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (!route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource === "node" && query.count && afterCopy && ++countReads > 1) {
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Repeated count failed" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const original = { id: noteId, label: "First", contentType: NodeType.NODULAR_MARKDOWN };
+  await datafn.node.mutate({ operation: "insert", id: original.id, record: original });
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  await screen.findByText("Showing 1 of 1 node");
+  await writeResourceCopy([{ ...original, id: "node:test-copy", label: "First (copy)" }], [], []);
+  await screen.findByText(/Showing 2 of 2 nodes/);
+
+  afterCopy = true;
+  const third = { ...original, id: "node:test-after-copy", label: "Third" };
+  await datafn.node.mutate({ operation: "insert", id: third.id, record: third });
+  await screen.findByText(/Showing 3 of 3 nodes/);
+  expect(countReads).toBe(1);
+});

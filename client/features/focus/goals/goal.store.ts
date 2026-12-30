@@ -57,6 +57,8 @@ export class ActiveObjectiveStore extends CollectibleStore<
   IObjective,
   IActiveObjective
 > {
+  private readonly modifiedFields = new Map<keyof IObjective, symbol>();
+
   constructor(objectiveId: IRecordId) {
     super(objectiveId);
   }
@@ -64,7 +66,10 @@ export class ActiveObjectiveStore extends CollectibleStore<
   async modify(val: Partial<IObjective>, params?: IResourceMutationParams) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
     const previous = shouldUpdateActive ? this.get() : undefined;
-    if (shouldUpdateActive) {
+    const fields = Object.keys(val) as (keyof IObjective)[];
+    const revision = Symbol();
+    if (previous) {
+      fields.forEach((field) => this.modifiedFields.set(field, revision));
       this.update((prev) => ({ ...prev, ...val }));
     }
     try {
@@ -83,8 +88,17 @@ export class ActiveObjectiveStore extends CollectibleStore<
         if (result) assertDatafnMutationSucceeded(result);
       }));
     } catch (error) {
-      if (previous) this.set(previous);
+      if (previous) this.update((current) => {
+        const rollback = fields
+          .filter((field) => this.modifiedFields.get(field) === revision && Object.is(current[field], val[field]))
+          .map((field) => [field, previous[field]]);
+        return { ...current, ...Object.fromEntries(rollback) };
+      });
       throw error;
+    } finally {
+      fields.forEach((field) => {
+        if (this.modifiedFields.get(field) === revision) this.modifiedFields.delete(field);
+      });
     }
   }
 

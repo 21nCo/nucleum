@@ -26,6 +26,7 @@
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import { createCopyEditDraft, ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import {
     bodyTitleKey,
     observeBodyTitle
@@ -147,13 +148,21 @@
       .callback?.();
   }
 
-  const saveTitle = (label: string) => node.modify({ label });
-  const titleDraft = createCopyEditDraft(() => node.id, saveTitle);
-  let observedTitleEdit = false;
+  const titleQueue = $derived(resolveTitleSaveQueue(node.id.toString()));
+  const titleDraft = createCopyEditDraft(() => node.id, async ({ label, sequence }: {
+    label: string;
+    sequence: number;
+  }) => {
+    if (titleQueue.isLatest(sequence)) {
+      const originalNode = node;
+      await titleQueue.submit(label, (next) => originalNode.modify({ label: next })).save;
+    }
+  });
+  let observedTitleRevision: number | undefined;
 
-  async function finishTitleChange() {
-    if (!observedTitleEdit) return saveTitle(($node.label ?? "").trim());
-    observedTitleEdit = false;
+  async function finishTitleChange(revision: number) {
+    if (revision !== titleRevision) return;
+    if (observedTitleRevision !== revision) return node.modify({ label: ($node.label ?? "").trim() });
     await titleDraft.flush();
   }
 
@@ -344,6 +353,7 @@
                       >
                         {#if !isReadOnlyMode}
                           {#key titleRevision}
+                            {@const revision = titleRevision}
                             <TextInput
                               id={`title-${$node.id}`}
                               size={Size.xl}
@@ -353,10 +363,13 @@
                               placeholder="Node title"
                               width="w-full"
                               onChange={(e) => {
-                                observedTitleEdit = true;
-                                titleDraft.schedule((e.detail ?? "").trim());
+                                observedTitleRevision = revision;
+                                titleDraft.schedule({
+                                  label: (e.detail ?? "").trim(),
+                                  sequence: titleQueue.latestSequence
+                                });
                               }}
-                              onDebouncedChange={finishTitleChange}
+                              onDebouncedChange={() => finishTitleChange(revision)}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {

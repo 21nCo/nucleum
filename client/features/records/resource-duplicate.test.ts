@@ -25,7 +25,7 @@ import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
-import { createCopyEditDraft, subscribeToDirectCopyCommits, writeResourceCopy } from "./resource.actions";
+import { createCopyEditDraft, ResourceActions, subscribeToDirectCopyCommits, writeResourceCopy } from "./resource.actions";
 
 vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
   ...await original<typeof import("@nucleum/client/runtime/embed/embed.utils")>(),
@@ -380,6 +380,42 @@ describe("Duplicate resource", () => {
         expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
         expect(toasts.success).not.toHaveBeenCalled();
       }
+    });
+
+    it("moves the draft when its editor switches records", async () => {
+      let id = note.id;
+      const save = vi.fn(async (_value: string) => {});
+      const editor = createCopyEditDraft(() => id, save);
+      const duplicate = (sourceId: string, copy: () => Promise<unknown>) =>
+        new ResourceActions({ ...note, id: sourceId } as INode).duplicate(copy)[0].callback?.();
+      editor.schedule("First record's draft");
+      id = "node:test-another-note";
+      editor.schedule("Second record's draft");
+
+      await duplicate(note.id, async () => expect(save).not.toHaveBeenCalled());
+      const copy = vi.fn(async () => expect(save.mock.calls).toEqual([["Second record's draft"]]));
+      await duplicate(id, copy);
+      expect(copy).toHaveBeenCalledOnce();
+      expect(toasts.success).toHaveBeenCalledTimes(2);
+    });
+
+    it("fails a copy after a refused property draft and accepts a newer save", async () => {
+      const save = vi.fn(async (_value: string) => {});
+      save.mockRejectedValueOnce(new Error("Test property save refused"));
+      const editor = createCopyEditDraft(() => note.id, save);
+      const copy = vi.fn(async () => {});
+      const duplicate = new ResourceActions(note as INode).duplicate(copy)[0].callback;
+      editor.schedule("Refused property value");
+      await expect(editor.flush()).rejects.toThrow("Test property save refused");
+
+      await duplicate?.();
+      expect(copy).not.toHaveBeenCalled();
+      expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
+
+      editor.schedule("Newer property value");
+      await duplicate?.();
+      expect(copy).toHaveBeenCalledOnce();
+      expect(save.mock.calls).toEqual([["Refused property value"], ["Newer property value"]]);
     });
 
     it.each([
@@ -823,7 +859,10 @@ describe("Duplicate resource", () => {
       const unsubscribe = subscribeToDirectCopyCommits(listener);
       try {
         await noteAction()?.callback?.();
-        expect(listener.mock.calls).toEqual(refused ? [] : [[{ resource: "node", runtime }]]);
+        const transaction = requests.find(({ route }) => route === "/datafn/transact");
+        expect(listener.mock.calls).toEqual(refused ? [] : [[{
+          resource: "node", runtime, id: transaction?.body.steps[0].mutation.id
+        }]]);
       } finally {
         unsubscribe();
       }
@@ -901,8 +940,12 @@ describe("Duplicate resource", () => {
     const remote = "https://datafn.test/datafn";
     let releaseHeldPull = () => {};
     let signalPreCommitRead = () => {};
+    let rejectPreCommitRead = (_error: unknown) => {};
     const held = new Promise<void>((resolve) => { releaseHeldPull = resolve; });
-    const preCommitRead = new Promise<void>((resolve) => { signalPreCommitRead = resolve; });
+    const preCommitRead = new Promise<void>((resolve, reject) => {
+      signalPreCommitRead = resolve;
+      rejectPreCommitRead = reject;
+    });
     let pulls = 0;
     let copyStarted = false;
     let preCommitPull: Promise<void> | undefined;
@@ -925,10 +968,15 @@ describe("Duplicate resource", () => {
               if (copyStarted && request.url.endsWith("/pull")) {
                 pulls += 1;
                 if (pulls === 1) {
-                  const stale = await server.router.handle(request);
-                  signalPreCommitRead();
-                  await held;
-                  return stale;
+                  try {
+                    const stale = await server.router.handle(request);
+                    signalPreCommitRead();
+                    await held;
+                    return stale;
+                  } catch (error) {
+                    rejectPreCommitRead(error);
+                    throw error;
+                  }
                 }
                 if (pulls === 2) return Response.json({ ok: false }, { status: 500 });
               }

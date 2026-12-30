@@ -37,20 +37,13 @@ import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import {
+  createNucleumCopyClient,
   datafn,
   datafnRuntime,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
-import { createDatafnClient, IndexedDbStorageAdapter } from "@datafn/client";
 import { getJoinStoreKey } from "@datafn/core";
 import { refreshSyncedResourceLists } from "./resource-sync";
-import { nucleumDatafnSchema } from "@nucleum/schema";
-import { getDapId } from "@nucleum/persistence/device-id";
-import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
-import {
-  getCachedDatafnE2eeProvider,
-  getLocalDatafnE2eeSettings
-} from "@nucleum/datafn/datafnE2ee.store";
 import {
   isTitleReadOnly,
   startTitleRename
@@ -203,7 +196,17 @@ export function copyBlockText<T extends { body: unknown; contentType: NodeType; 
   };
 }
 
-const copyEdits = new Map<string, Set<() => Promise<unknown>>>();
+type CopyEdits = Map<string, Set<() => Promise<unknown>>>;
+const runtimeCopyEdits = new WeakMap<NucleumDatafnRuntime, CopyEdits>();
+const bootstrapCopyEdits: CopyEdits = new Map();
+
+function resolveCopyEdits() {
+  const runtime = get(datafnRuntime);
+  if (!runtime) return bootstrapCopyEdits;
+  const edits = runtimeCopyEdits.get(runtime) ?? new Map();
+  runtimeCopyEdits.set(runtime, edits);
+  return edits;
+}
 
 function copyEditKey(id: IRecordId) {
   return JSON.stringify([datafn.currentNamespace(), id.toString()]);
@@ -211,13 +214,14 @@ function copyEditKey(id: IRecordId) {
 
 /** Lets Duplicate submit a draft from an editor before reading its record. */
 export function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
+  const copyEdits = resolveCopyEdits();
   const key = copyEditKey(id);
   const edits = copyEdits.get(key) ?? new Set();
   edits.add(flush);
   copyEdits.set(key, edits);
   return () => {
     edits.delete(flush);
-    if (!edits.size) copyEdits.delete(key);
+    if (!edits.size && copyEdits.get(key) === edits) copyEdits.delete(key);
   };
 }
 
@@ -234,62 +238,77 @@ export function createCopyEditDraft<T>(
   save: (value: T) => Promise<unknown>,
   delay?: number
 ) {
-  let draft: (() => Promise<unknown>) | undefined;
-  let saving: Promise<unknown> | undefined;
-  let release: (() => void) | undefined;
+  type Edit = {
+    runtime: NucleumDatafnRuntime | null;
+    key: string | undefined;
+    draft?: { value: T };
+    saving?: Promise<unknown>;
+    release?: () => void;
+  };
+  let edit: Edit | undefined;
   const delayed = debouncer(() => {
     void flush().catch((error) => logger.error({ at: "createCopyEditDraft", error }));
   }, delay ?? 0);
 
-  async function flush() {
-    if (!draft) return saving;
+  function cancel() {
     delayed.cancel();
-    const previous = saving?.catch(() => undefined) ?? Promise.resolve();
-    const current = previous.then(draft);
-    saving = current;
-    draft = undefined;
-    try {
-      return await current;
-    } finally {
-      if (current === saving) {
-        saving = undefined;
-        if (!draft) {
-          release?.();
-          release = undefined;
-        }
+    edit?.release?.();
+    edit = undefined;
+  }
+
+  function currentKey() {
+    const id = getId();
+    return id ? copyEditKey(id) : undefined;
+  }
+
+  /** Keeps a failed save registered until the editor replaces or discards its draft. */
+  async function flush(active = edit) {
+    while (active && active === edit) {
+      if (active.runtime !== get(datafnRuntime) || active.key !== currentKey()) return cancel();
+      delayed.cancel();
+      const draft = active.draft;
+      if (draft) {
+        active.draft = undefined;
+        const previous = active.saving?.catch(() => undefined) ?? Promise.resolve();
+        active.saving = previous.then(() => {
+          if (edit === active && active.runtime === get(datafnRuntime) && active.key === currentKey()) {
+            return save(draft.value);
+          }
+        });
       }
+      const saving = active.saving;
+      try {
+        await saving;
+      } catch (error) {
+        if (active === edit && !active.draft && active.saving === saving) throw error;
+      }
+      if (active === edit && !active.draft && active.saving === saving) return cancel();
     }
   }
 
   return {
     schedule(value: T) {
-      const namespace = datafn.currentNamespace();
       const id = getId();
-      draft = async () => {
-        if (datafn.currentNamespace() !== namespace || getId() !== id) {
-          throw new Error("The active record changed");
-        }
-        return save(value);
-      };
-      if (id) release ??= registerCopyEdit(id, flush);
+      const key = id ? copyEditKey(id) : undefined;
+      const runtime = get(datafnRuntime);
+      if (!edit || edit.key !== key || edit.runtime !== runtime) {
+        cancel();
+        const active: Edit = { key, runtime };
+        if (id) active.release = registerCopyEdit(id, () => flush(active));
+        edit = active;
+      }
+      edit.draft = { value };
       if (delay !== undefined) delayed();
     },
-    flush,
-    cancel() {
-      delayed.cancel();
-      draft = undefined;
-      if (!saving) {
-        release?.();
-        release = undefined;
-      }
-    }
+    flush: () => flush(),
+    cancel
   };
 }
 
 const MAX_ATOMIC_COPY_WRITES = 100;
 const MAX_COPY_BATCH_WRITES = 500;
 
-type DirectCopyCommit = { resource: Resource; runtime: NucleumDatafnRuntime };
+type DirectCopyCommit = { resource: Resource; runtime: NucleumDatafnRuntime; id: IRecordId };
 const directCopyListeners = new Set<(commit: DirectCopyCommit) => void>();
 
 /** Observes atomic direct-cloud copies, which DataFn does not signal as mutations. */
@@ -351,46 +370,6 @@ export async function readCopyMemberships(
       id: to, collectionId, value
     }))
   };
-}
-
-/** Sends long copies through the original account without using its offline queue. */
-async function createDirectCopyClient(
-  { namespace, remoteUrl, e2eeKeyRef }: NucleumDatafnRuntime
-) {
-  if (!remoteUrl) throw new Error("The copy requires a connection to the active account");
-  const settings = e2eeKeyRef ? await getLocalDatafnE2eeSettings(namespace) : null;
-  const provider = settings?.keyRef === e2eeKeyRef
-    ? await getCachedDatafnE2eeProvider(settings)
-    : null;
-  if (e2eeKeyRef && !provider) throw new Error("The active account's encryption key is unavailable");
-  return createDatafnClient({
-    schema: nucleumDatafnSchema,
-    clientId: await getDapId(),
-    namespace,
-    e2ee: provider ? { enabled: true, provider } : undefined,
-    temporal: { timezone: "user" },
-    sync: {
-      mode: "sync",
-      remote: remoteUrl,
-      http: await createNucleumDatafnHttpOptions({ account: namespace }),
-      offlinability: false,
-      crossTab: false,
-      ws: false
-    }
-  });
-}
-
-/** Reopens the database that holds an interrupted offline copy. */
-async function createLocalCopyCleanupClient({ namespace, storageDbName }: NucleumDatafnRuntime) {
-  if (!storageDbName) throw new Error("The original copy database is unavailable");
-  const clientId = await getDapId();
-  return createDatafnClient({
-    schema: nucleumDatafnSchema,
-    clientId,
-    namespace,
-    storage: IndexedDbStorageAdapter.create({ dbName: storageDbName, schema: nucleumDatafnSchema }),
-    temporal: { timezone: "user" }
-  });
 }
 
 /** Checks queued edits for the records a direct transaction depends on. */
@@ -497,13 +476,13 @@ export async function writeResourceCopy<T extends {
       steps: writes.map((mutation) => ({ mutation: { resource, version: 1, ...mutation } }))
     }));
     if (runtime.mode === "sync-direct" && isCurrent()) {
-      directCopyListeners.forEach((listener) => listener({ resource, runtime }));
+      directCopyListeners.forEach((listener) => listener({ resource, runtime, id }));
     }
     await refresh();
     return;
   }
 
-  let isolatedClient = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
+  let isolatedClient = runtime.mode === "sync" ? await createNucleumCopyClient(runtime, "direct") : undefined;
   const table = (isolatedClient ?? datafn).table(resource);
   let attempted = 0;
   let attemptedRelation = false;
@@ -542,9 +521,7 @@ export async function writeResourceCopy<T extends {
     for (let start = 0; start < undo.length; start += undoBatchSize) {
       if (!isolatedClient && !isCurrent() && !canUseLocalRuntime()) {
         try {
-          isolatedClient = await (runtime.mode === "local-only"
-            ? createLocalCopyCleanupClient(runtime)
-            : createDirectCopyClient(runtime));
+          isolatedClient = await createNucleumCopyClient(runtime, runtime.mode === "local-only" ? "local-cleanup" : "direct");
         } catch (connectionError) {
           failures.push(connectionError);
           break;
@@ -560,7 +537,7 @@ export async function writeResourceCopy<T extends {
     }
     if (retryLocalUndo.length) {
       try {
-        isolatedClient ??= await createLocalCopyCleanupClient(runtime);
+        isolatedClient ??= await createNucleumCopyClient(runtime, "local-cleanup");
         for (const mutation of retryLocalUndo) {
           try {
             await applyUndo([mutation]);
@@ -584,6 +561,7 @@ export async function writeResourceCopy<T extends {
       await refresh();
     }
   }
+  if (!isolatedClient) await refresh();
 }
 
 export class ResourceActions<T extends IActionableResource> {
@@ -882,9 +860,12 @@ export class ResourceActions<T extends IActionableResource> {
         callback: async () => {
           try {
             const namespace = datafn.currentNamespace();
-            const edits = copyEdits.get(copyEditKey(this.resource.id)) ?? [];
+            const runtime = get(datafnRuntime);
+            const edits = resolveCopyEdits().get(copyEditKey(this.resource.id)) ?? [];
             await Promise.all([...edits].map((flush) => flush()));
-            if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
+            if (datafn.currentNamespace() !== namespace || get(datafnRuntime) !== runtime) {
+              throw new Error("The active account changed");
+            }
             await copy();
             toasts.success("Copy created");
           } catch (error) {

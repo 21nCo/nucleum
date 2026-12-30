@@ -1,5 +1,5 @@
 import "@tests/fixtures/match-media";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
@@ -7,6 +7,9 @@ import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
 import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
+import { ResourceActions } from "@nucleum/features/records/resource.actions";
+import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 
 const NODE_ID = "node:fake-image" as unknown as IRecordId;
 const NOTE_ID = "node:fake-note" as unknown as IRecordId;
@@ -20,6 +23,7 @@ const { mutate, noteTitle, opened } = vi.hoisted(() => ({
 }));
 type NoteTitleProps = {
   content?: string;
+  onChange?: (event: CustomEvent<string>) => void;
   onDebouncedChange?: (event: CustomEvent<string>) => void;
 };
 
@@ -305,5 +309,89 @@ describe("Titles of a note open in several fields", () => {
     await waitFor(() => expect(store.get().isInEditMode).toBe(false));
     await settle();
     expect(stored).toBe(expected);
+  });
+
+  it("does not flush a body draft over a top-bar rename", async () => {
+    showNote();
+    const oldEditor = noteTitle.props;
+    typeInNote("Older body title");
+    oldEditor.onChange?.(new CustomEvent("change", { detail: "Older body title" }));
+    const topBar = showTopBarTitle();
+    await type(topBar, "Newer top-bar title");
+    await fireEvent.keyDown(await field(topBar), { key: "Enter" });
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+
+    oldEditor.onDebouncedChange?.(new CustomEvent("debouncedChange", { detail: "Older body title" }));
+    const copy = vi.fn(async () => stored);
+    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    expect(await copy.mock.results[0]?.value).toBe("Newer top-bar title");
+    expect(stored).toBe("Newer top-bar title");
+  });
+
+  it("flushes a current body title before copying", async () => {
+    showNote();
+    typeInNote("Current body title");
+    noteTitle.props.onChange?.(new CustomEvent("change", { detail: "Current body title" }));
+    const copy = vi.fn(async () => stored);
+    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    expect(await copy.mock.results[0]?.value).toBe("Current body title");
+  });
+});
+
+describe("Saving a side note from its overview", () => {
+  beforeEach(async () => {
+    mutate.mockReset().mockResolvedValue({});
+    await open(NOTE_ID, NodeType.NODULAR_MARKDOWN);
+  });
+
+  function typeSideNote(text: string) {
+    noteTitle.props.onChange?.(new CustomEvent("change", { detail: text }));
+  }
+
+  it("opens the full pane only after the latest text is saved", async () => {
+    let finish = () => {};
+    mutate.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({});
+    }));
+    showOverview();
+    const switchPanel = vi.spyOn(store, "switchPanel").mockImplementation(() => {});
+    const expand = () => fireEvent.click(screen.getByTestId("overview-side-note-expand"));
+    typeSideNote("First");
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    typeSideNote("First plus latest");
+    await expand();
+    try {
+      expect(switchPanel).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(switchPanel).toHaveBeenCalledWith(ResourcePanelType.SIDENOTES));
+    expect(store.get().notes).toBe("First plus latest");
+    switchPanel.mockRestore();
+  });
+
+  it("keeps the overview open when expanding cannot save the draft", async () => {
+    mutate.mockRejectedValueOnce(new Error("Test save refused"));
+    const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    const switchPanel = vi.spyOn(store, "switchPanel").mockImplementation(() => {});
+    showOverview();
+    typeSideNote("Keep these words");
+    await fireEvent.click(screen.getByTestId("overview-side-note-expand"));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(switchPanel).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Couldn't save side note");
+    switchPanel.mockRestore();
+    toast.mockRestore();
+  });
+
+  it("reports a refused draft and keeps the stored note when it becomes read-only", async () => {
+    const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    showOverview();
+    typeSideNote("Typed before locking");
+    store.update((node) => ({ ...node, isLocked: true }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Couldn't save side note"), { timeout: 2000 });
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.get().notes).toBeUndefined();
+    toast.mockRestore();
   });
 });

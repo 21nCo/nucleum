@@ -145,8 +145,7 @@
   let isLoadMoreVisible = $state(false);
   let isSearchOutdated = false;
   let isSearchPageDue = false;
-  let directCopy = $state.raw<{ resource: Resource; runtime: NucleumDatafnRuntime }>();
-  let refreshedCount = $state.raw<{ query: typeof listQuery; count: number }>();
+  let directCopy = $state.raw<{ resource: Resource; runtime: NucleumDatafnRuntime; id: IRecordId }>();
 
   const {
     queryLibraryRecords,
@@ -201,6 +200,12 @@
       subType: resolveSelectedSubType()
     })
   );
+  /** Starts fresh signals after a direct transaction, which emits no DataFn mutation event. */
+  const lastCopyId = $derived(
+    directCopy?.runtime === $datafnRuntime && directCopy?.resource === listQuery.resource
+      ? directCopy?.id
+      : undefined
+  );
   const listRequest = $derived.by(() => ({
     select: resolveExpandedSelect(listQuery.resource),
     filters: listQuery.filters,
@@ -214,11 +219,13 @@
   const recordStore = $derived.by(() => {
     const { resource } = listQuery;
     const request = listRequest;
+    const libraryCopyId = lastCopyId;
     return toSvelteStore(
       signalWhileVisible(
         () =>
           datafn.table(resource).signal({
             ...request,
+            metadata: { ...request.metadata, libraryCopyId },
             limit: PAGED_LIST_PAGE_SIZE
           }),
         {
@@ -249,36 +256,11 @@
   /**
    * The later pages are re-read once the first page is up to date, so a list
    * that catches up on return reads each of them once.
-   * After a direct-cloud copy, query the first page again on any live update.
-   * A live signal can still publish a response from before the commit.
    */
   $effect(() => {
     if (isCustom || $isCatchingUp) return;
-    const page = $recordStore.data ?? [];
-    const pager = recordPager;
-    const query = listQuery;
-    const runtime = $datafnRuntime;
-    if (!directCopy || directCopy.runtime !== runtime || directCopy.resource !== query.resource) {
-      pager.setFirstPage(page);
-      return;
-    }
-    if (!$isVisible) return;
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    const request = listRequest;
-    const subType = resolveSelectedSubType();
-    void Promise.all([
-      datafn.table(query.resource).query({ ...request, limit: PAGED_LIST_PAGE_SIZE, signal }).then((result) => {
-        if (!signal.aborted && runtime === $datafnRuntime) pager.setFirstPage(result.data ?? []);
-      }),
-      queryLibraryRecordCount({ filters: query.filters, subType, signal }).then((count) => {
-        if (!signal.aborted && runtime === $datafnRuntime && count !== undefined) refreshedCount = { query, count };
-      })
-    ]).catch((error) => {
-      if (!signal.aborted) logger.error({ at: "LibraryRecordsPane - refresh after copy", error });
-    });
-    return () => controller.abort();
+    if (lastCopyId && $recordStore.loading) return;
+    recordPager.setFirstPage($recordStore.data ?? []);
   });
   const pagedRecords = $derived(
     $isCatchingUp
@@ -346,6 +328,7 @@
   const countStore = $derived.by(() => {
     const { resource } = countQuery;
     const query = resolveCountQuery(countQuery.filters);
+    const libraryCopyId = lastCopyId;
     return toSvelteStore(
       signalWhileVisible(
         () =>
@@ -353,7 +336,10 @@
             {
               resources: [resource],
               queriesByResource: {
-                [resource]: query
+                [resource]: {
+                  ...query,
+                  metadata: { ...query.metadata, libraryCopyId }
+                }
               }
             },
             datafnHeavyComputedSignalOptions
@@ -382,9 +368,7 @@
       ? isSearchResultPending
         ? 0
         : totalCountAfterFilter
-      : refreshedCount && refreshedCount.query === countQuery && directCopy?.runtime === $datafnRuntime
-        ? refreshedCount.count
-        : ($countStore.data?.[countQuery.resource] ?? 0)
+      : ($countStore.data?.[countQuery.resource] ?? 0)
   );
   const displayedIsInitialLoading = $derived(
     isSearchActive

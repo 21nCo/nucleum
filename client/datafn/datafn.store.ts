@@ -1,5 +1,6 @@
 import {
   createDatafnClient,
+  IndexedDbStorageAdapter,
   type DatafnClient,
   type DatafnHttpTransportOptions,
   type DatafnSyncStatus,
@@ -120,15 +121,52 @@ let lastInitializeInput: InitializeNucleumDatafnInput | null = null;
 
 let datafnStatusUnsubscribe: (() => void) | null = null;
 
-export const datafn: DatafnClient<NucleumDatafnSchema> = createDatafnClient({
+const datafnClientDefaults = {
   schema: nucleumDatafnSchema,
+  temporal: { timezone: "user" },
+  generateId: generateDatafnId
+} as const;
+
+export const datafn: DatafnClient<NucleumDatafnSchema> = createDatafnClient({
+  ...datafnClientDefaults,
   clientId: "nucleum-bootstrap",
   searchProvider: datafnSearchProvider,
   searchIndexVersion: resolveNucleumDatafnSearchIndexVersion(),
-  sync: { mode: "local-only" },
-  temporal: { timezone: "user" },
-  generateId: generateDatafnId
+  sync: { mode: "local-only" }
 });
+
+function directDatafnSync(remote: string, http?: DatafnHttpTransportOptions) {
+  return { mode: "sync", remote, http, offlinability: false, crossTab: false, ws: false } as const;
+}
+
+/** Opens a copy client for the original runtime's direct writes or local cleanup. */
+export async function createNucleumCopyClient(
+  { namespace, remoteUrl, e2eeKeyRef, storageDbName }: NucleumDatafnRuntime,
+  mode: "direct" | "local-cleanup"
+) {
+  if (mode === "local-cleanup") {
+    if (!storageDbName) throw new Error("The original copy database is unavailable");
+    return createDatafnClient({
+      ...datafnClientDefaults,
+      clientId: await getDapId(),
+      namespace,
+      storage: IndexedDbStorageAdapter.create({ dbName: storageDbName, schema: nucleumDatafnSchema })
+    });
+  }
+  if (!remoteUrl) throw new Error("The copy requires a connection to the active account");
+  const settings = e2eeKeyRef ? await getLocalDatafnE2eeSettings(namespace) : null;
+  const provider = settings?.keyRef === e2eeKeyRef
+    ? await getCachedDatafnE2eeProvider(settings)
+    : null;
+  if (e2eeKeyRef && !provider) throw new Error("The active account's encryption key is unavailable");
+  return createDatafnClient({
+    ...datafnClientDefaults,
+    clientId: await getDapId(),
+    namespace,
+    e2ee: provider ? { enabled: true, provider } : undefined,
+    sync: directDatafnSync(remoteUrl, await createNucleumDatafnHttpOptions({ account: namespace }))
+  });
+}
 
 function resolveNucleumDatafnStatus(
   datafnStatus: DatafnSyncStatus,
@@ -376,14 +414,7 @@ export async function initializeNucleumDatafn(
             }
           }
         : mode === "sync-direct"
-          ? {
-              mode: "sync",
-              remote: remoteUrl as string,
-              http,
-              offlinability: false,
-              crossTab: false,
-              ws: false
-            }
+          ? directDatafnSync(remoteUrl as string, http)
           : { mode }
   });
   if (retiredStorageDbName) {

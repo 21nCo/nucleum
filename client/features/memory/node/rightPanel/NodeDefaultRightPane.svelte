@@ -38,6 +38,7 @@
   } from "@nucleum/features/records/overview/DetailList.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   let {
     node,
     accessMode = undefined,
@@ -53,13 +54,15 @@
     accessMode?: AccessMode;
   } = $props();
   let _notes = $state($node.notes ?? "");
+  let pendingNotes: string | undefined;
+  let isClosed = false;
   const notesInputId = generateSimpleRandomId();
 
   /** Keeps the preview in step with edits made in the full Side note panel. */
   const savedNotes = $derived($node.notes ?? "");
   $effect(() => {
     const nextNotes = savedNotes;
-    if (nextNotes !== untrack(() => _notes)) _notes = nextNotes;
+    if (pendingNotes === undefined && nextNotes !== untrack(() => _notes)) _notes = nextNotes;
   });
 
   /** A locked, archived or trashed note's side note can be read, not edited. */
@@ -71,22 +74,38 @@
       $node.trashedAt != null
     )
   );
-  const notesDraft = createCopyEditDraft(() => node.id, (notes: string) => node.modify({ notes }), 1000);
+  const notesDraft = createCopyEditDraft(() => node.id, async (notes: string) => {
+    try {
+      if (isNotesReadOnly) throw new Error("The side note is read-only");
+      await node.modify({ notes });
+      if (pendingNotes === notes) pendingNotes = undefined;
+    } catch (error) {
+      toasts.error("Couldn't save side note");
+      throw error;
+    }
+  }, 1000);
 
   function onNotesChange(e: CustomEvent<string | undefined>) {
     if (isNotesReadOnly) return;
     _notes = e.detail ?? "";
-    notesDraft.schedule(_notes);
+    pendingNotes = _notes;
+    notesDraft.schedule(pendingNotes);
   }
 
   /** Opens the full Side note panel with the text typed so far. */
-  function expandSideNote() {
-    void notesDraft.flush().catch(() => undefined);
-    node.switchPanel(ResourcePanelType.SIDENOTES);
+  async function expandSideNote() {
+    const originalNode = node;
+    try {
+      await notesDraft.flush();
+    } catch {
+      return;
+    }
+    if (!isClosed && originalNode === node) node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
   onDestroy(() => {
-    void notesDraft.flush().catch(() => undefined);
+    isClosed = true;
+    void notesDraft.flush().catch(() => notesDraft.cancel());
   });
 
   /** Background level the panel's cards sit on. */

@@ -2,6 +2,7 @@
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
@@ -69,11 +70,12 @@
     isConstrainedWidth && !isCollectionsInTopBar
   );
 
-  function handleStatusChange(e: CustomEvent<ObjectiveStatusValue>) {
-    $objective.status = e.detail;
-    objective.modify({
-      status: e.detail
-    });
+  async function handleStatusChange(e: CustomEvent<ObjectiveStatusValue>) {
+    try {
+      await objective.modify({ status: e.detail });
+    } catch {
+      toasts.error("Couldn't save objective status");
+    }
   }
   const isCurrentlyFocusing = $derived(
     activeSession.isCurrentFocusItem(objective.id, $currentFocusItem)

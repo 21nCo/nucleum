@@ -68,7 +68,9 @@
       debounceKey: "property" + propertyId.toString(),
       debounceMs: 1500
     });
-    return trackCopyEdit(item.id, save.then(assertDatafnMutationSucceeded));
+    return trackCopyEdit(item.id, save.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+    }));
   }
 
   function stopClickPropagation(node: HTMLElement) {
