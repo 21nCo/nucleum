@@ -46,17 +46,20 @@ function createTitleSaveQueue(): TitleSaveQueue {
   let queued = 0;
   let sequence = 0;
   let draftRevision = 0;
-  let submitted: string | undefined;
+  let submitted: (() => string | undefined) | undefined;
   let latestSave: Promise<unknown> | undefined;
   let session = 0;
   return {
     submit(next, save, isDraftCurrent) {
       if (!isDraftCurrent) draftRevision += 1;
       const position = ++sequence;
-      submitted = next;
+      const currentLabel = () => isDraftCurrent?.() === false ? undefined : next;
+      submitted = currentLabel;
       queued += 1;
       const pending = saves.then(() => {
-        if (isDraftCurrent?.() !== false) return save(next);
+        if (currentLabel() === undefined) return;
+        if (position === sequence) submitted = () => next;
+        return save(next);
       });
       latestSave = pending;
       pending.catch(() => {
@@ -80,7 +83,7 @@ function createTitleSaveQueue(): TitleSaveQueue {
       return sequence;
     },
     resolveLatestLabel(storedLabel) {
-      return queued > 0 ? submitted : storedLabel;
+      return queued > 0 ? submitted?.() : storedLabel;
     },
     resolveLatestSave() {
       return queued > 0 ? latestSave : undefined;

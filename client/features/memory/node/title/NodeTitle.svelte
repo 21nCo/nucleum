@@ -56,17 +56,6 @@
     onEditModeChange?.(value);
   }
 
-  async function finishTitle() {
-    if (isCopyDraftEnabled) {
-      try {
-        await labelDraft.retry();
-      } catch {
-        return;
-      }
-    } else saveLabel();
-    propagateEditModeChange(false);
-  }
-
   const nodeId = $derived(node.id);
   const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
 
@@ -101,7 +90,7 @@
             keyboardEditorRef?.focus();
           }}
           onSave={() => {
-            if (isCopyDraftEnabled) return finishTitle();
+            if (isCopyDraftEnabled) saveLabel();
             propagateEditModeChange(false);
           }}
           onCancel={() => {
@@ -127,9 +116,13 @@
         onKeydown={({ detail }) => enterPress.press(detail)}
         onEnter={() => {
           if (!enterPress.release()) return;
-          void finishTitle();
+          saveLabel();
+          propagateEditModeChange(false);
         }}
-        onSave={finishTitle}
+        onSave={() => {
+          saveLabel();
+          propagateEditModeChange(false);
+        }}
         onCancel={() => {
           updateLabel(previousLabel);
           saveLabel();
