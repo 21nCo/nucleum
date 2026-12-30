@@ -31,7 +31,6 @@
   } = $props();
   let previousLabel = node.label;
   let isKeyboardEditorMounted = false;
-  let isAutosaveDraft = false;
   let keyboardEditorRef: TextInputOnKeyboardToolbar;
   let textInputRef: TextInput;
   const enterPress = createEnterPress();
@@ -41,15 +40,11 @@
     async ({ label, save }: { label: string; save: LabelChange | undefined }) =>
       save?.(label)
   );
-  onDestroy(() => {
-    if (isAutosaveDraft) labelDraft.dispose();
-    else labelDraft.cancel();
-  });
+  onDestroy(labelDraft.dispose);
 
-  function updateLabel(label: string | undefined, autosave = false) {
+  function updateLabel(label: string | undefined) {
     node.label = label;
     if (isCopyDraftEnabled) {
-      isAutosaveDraft = autosave;
       labelDraft.schedule({ label: label ?? "", save: onLabelChange });
     }
   }
@@ -83,7 +78,7 @@
     {#if node.isInEditMode}
       {#if $context.isTouchDevice}
         <TextInputOnKeyboardToolbar
-          bind:value={() => node.label ?? "", (label) => updateLabel(label, true)}
+          bind:value={() => node.label ?? "", updateLabel}
           bind:this={keyboardEditorRef}
           onDebouncedChange={(event) => {
             saveLabel(event.detail);
