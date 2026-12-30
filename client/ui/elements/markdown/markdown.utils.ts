@@ -217,7 +217,8 @@ function balancedCloseAt(
 /** Replaces parsed inline links and mentions in source order. */
 function replaceInlineLinks(
   text: string,
-  replace: (open: number, close: number, targetEnd: number) => string
+  replace: (open: number, close: number, targetEnd: number) => string,
+  preserveUnmatchedBrackets = false
 ) {
   const layout = buildInlineLayout(text);
   let result = "";
@@ -225,7 +226,7 @@ function replaceInlineLinks(
   while (index < text.length) {
     const open = text.indexOf("[", index);
     if (open < 0) break;
-    const close = findLabelClose(text, open, layout);
+    const close = findLabelClose(text, open, layout, preserveUnmatchedBrackets);
     if (close < 0) {
       result += text.slice(index, open + 1);
       index = open + 1;
@@ -241,10 +242,12 @@ function replaceInlineLinks(
 /** Replaces resource mentions with their saved labels and preserves other Markdown. */
 export function stripResourceMentions(text: string | undefined) {
   if (!text?.includes("](resource=")) return text;
-  return replaceInlineLinks(text, (open, close, targetEnd) =>
-    text.startsWith("resource=", close + 2)
+  return replaceInlineLinks(
+    text,
+    (open, close, targetEnd) => text.startsWith("resource=", close + 2)
       ? text.slice(open + 1, close)
-      : text.slice(open, targetEnd + 1)
+      : text.slice(open, targetEnd + 1),
+    true
   );
 }
 
@@ -360,9 +363,15 @@ function hasCompleteStartBetween(layout: InlineLayout, from: number, to: number)
  * balancing `]` (see `balancedCloseAt`). Labels with unbalanced brackets, which
  * mentions of such titles produce, fall back to the nearest valid `](`: for an
  * unpaired `[`, only on the same line; for a pair not followed by `(`, only
- * when no complete link or mention starts in between.
+ * when no complete link or mention starts in between. When copying, prefer a
+ * complete label over an earlier unmatched opening bracket on the same line.
  */
-function findLabelClose(text: string, open: number, layout: InlineLayout) {
+function findLabelClose(
+  text: string,
+  open: number,
+  layout: InlineLayout,
+  preserveUnmatchedBrackets: boolean
+) {
   const { brackets, boundaries, targetEnds, runEnds } = layout;
   if (layout.ignoredOpens.has(open)) return -1;
   const balanced = balancedCloseAt(open, brackets, runEnds, boundaries, targetEnds);
@@ -371,6 +380,7 @@ function findLabelClose(text: string, open: number, layout: InlineLayout) {
   if (pair === undefined) {
     const fallback = nextValidCloser(layout, open, open + 1);
     const nextNewline = layout.newlines[firstAtOrAfter(layout.newlines, open)];
+    if (preserveUnmatchedBrackets && hasCompleteStartBetween(layout, open, fallback)) return -1;
     return fallback >= 0 && (nextNewline === undefined || nextNewline > fallback) ? fallback : -1;
   }
   if (!staysInBlock(boundaries, open, pair)) return -1;

@@ -200,6 +200,14 @@
   }
 
   const propertyDraft = createCopyEditDraft(() => item?.id, propagateChange, 1500);
+  const ratingDraft = createCopyEditDraft(() => item?.id, propagateChange);
+
+  function updateRating(value: number) {
+    _value = value;
+    if (property.type === PropertyType.RATING && (property.config?.scale ?? 5) > 6) {
+      ratingDraft.schedule(value);
+    }
+  }
 </script>
 
 <div
@@ -286,14 +294,15 @@
       onChange={handleCheckboxChange}
     />
   {:else if property.type === PropertyType.RATING && typeof _value === "number"}
+    {@const scale = property.config?.scale ?? 5}
     <Rating
       {parentBgIndex}
       label={resolveLabel()}
       {style}
       avatar={property.config?.avatar}
-      bind:value={_value}
-      count={property.config?.scale ?? 5}
-      {onChange}
+      bind:value={() => typeof _value === "number" ? _value : 0, updateRating}
+      count={scale}
+      onChange={scale <= 6 ? onChange : () => { void ratingDraft.flush().catch(() => undefined); }}
     />
   {:else if property.type === PropertyType.SINGLE_SELECT || property.type === PropertyType.MULTI_SELECT || property.type === PropertyType.UNIVERSAL}
     {#if context === "collectionView"}

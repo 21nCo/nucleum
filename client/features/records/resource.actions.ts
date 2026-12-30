@@ -42,6 +42,7 @@ import {
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
 import { createDatafnClient } from "@datafn/client";
+import { refreshSyncedResourceLists } from "./resource-sync";
 import { nucleumDatafnSchema } from "@nucleum/schema";
 import { getDapId } from "@nucleum/persistence/device-id";
 import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
@@ -342,7 +343,7 @@ export async function hasPendingResourceEdits(
   });
 }
 
-/** Waits for the copy's locally created relation targets to reach the server. */
+/** Waits for the records referenced by a copy to reach the server. */
 async function settleCopyTargets(runtime: NucleumDatafnRuntime, targets: IRecordId[]) {
   const storage = runtime.storage;
   if (!storage || !targets.length) return;
@@ -353,7 +354,7 @@ async function settleCopyTargets(runtime: NucleumDatafnRuntime, targets: IRecord
       throw new Error("The active account changed");
     }
     if (!datafn.sync.getStatus().online || Date.now() >= deadline) {
-      throw new Error("Could not synchronize the copy's relationships");
+      throw new Error("Could not synchronize the records referenced by the copy");
     }
     await datafn.sync.schedulePush();
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -361,7 +362,11 @@ async function settleCopyTargets(runtime: NucleumDatafnRuntime, targets: IRecord
 }
 
 /** Stores the copy atomically when supported, or compensates for failed batches. */
-export async function writeResourceCopy<T extends { id: IRecordId; parentId?: IRecordId }>(
+export async function writeResourceCopy<T extends {
+  id: IRecordId;
+  parentId?: IRecordId;
+  file?: IRecordId;
+}>(
   records: T[],
   collections: IRecordId[],
   propertyValues: CopyPropertyValue[],
@@ -398,7 +403,10 @@ export async function writeResourceCopy<T extends { id: IRecordId; parentId?: IR
   const refresh = async () => {
     if (!isCurrent()) return;
     try {
-      if (runtime.mode === "sync") await datafn.sync.pullNow();
+      if (runtime.mode === "sync") {
+        await refreshSyncedResourceLists(runtime, collections);
+        return;
+      }
       if (isCurrent() && collections.length) {
         const { refreshCollectionItemLists } = await import("@nucleum/features/collections/collection.store");
         if (isCurrent()) await refreshCollectionItemLists(collections);
@@ -413,7 +421,8 @@ export async function writeResourceCopy<T extends { id: IRecordId; parentId?: IR
     await settleCopyTargets(runtime, [
       ...collections,
       ...propertyValues.map(({ id }) => id),
-      ...(parent ? [parent] : [])
+      ...(parent ? [parent] : []),
+      ...records.flatMap(({ file }) => file ? [file] : [])
     ]);
   }
   if (!isCurrent()) throw new Error("The active account changed");

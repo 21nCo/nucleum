@@ -22,7 +22,8 @@ import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
-import { createCopyEditDraft, subscribeToDirectCopyCommits } from "./resource.actions";
+import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
+import { createCopyEditDraft, subscribeToDirectCopyCommits, writeResourceCopy } from "./resource.actions";
 
 vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
   ...await original<typeof import("@nucleum/client/runtime/embed/embed.utils")>(),
@@ -288,6 +289,10 @@ describe("Duplicate resource", () => {
       {
         body: "A [draft] of [Plan](resource=node:test-plan)",
         expected: "A [draft] of Plan"
+      },
+      {
+        body: "Draft [pending and [Plan](resource=node:test-plan)",
+        expected: "Draft [pending and Plan"
       },
       {
         body: "[Plan [old]](resource=node:test-plan) with `[code](resource=node:test-code)`",
@@ -619,12 +624,22 @@ describe("Duplicate resource", () => {
       }
     });
 
-    it("pushes pending relation targets before a synced copy", async () => {
+    it.each([collection, "file:test-image"])("pushes pending dependency %s before a synced copy", async (target) => {
       await seedNote();
+      const hasAttachment = target.startsWith("file:");
+      if (hasAttachment) {
+        assertDatafnMutationSucceeded(await datafn.file.mutate({
+          operation: "insert", id: target,
+          record: { name: "Test image", type: "image/png", size: 1 }
+        }));
+        assertDatafnMutationSucceeded(await datafn.node.mutate({
+          operation: "merge", id: "node:test-embed", record: { file: target }
+        }));
+      }
       const storage = new MemoryStorageAdapter();
       const pendingTarget = {
-        seq: 1, clientId: namespace, mutationId: "test-collection-insert", timestampMs: 0,
-        mutation: { id: collection, operation: "insert" }
+        seq: 1, clientId: namespace, mutationId: "test-dependency-insert", timestampMs: 0,
+        mutation: { id: target, operation: "insert" }
       };
       const outbox = vi.spyOn(storage, "changelogList")
         .mockResolvedValueOnce([pendingTarget])
@@ -638,6 +653,13 @@ describe("Duplicate resource", () => {
       const transaction = requests.find(({ route }) => route === "/datafn/transact");
       expect(transaction?.body.steps.at(-1).mutation.relations.collections)
         .toEqual([{ $ref: collection, fromResource: "node" }]);
+      if (hasAttachment) {
+        expect(transaction?.body.steps).toEqual(expect.arrayContaining([
+          expect.objectContaining({ mutation: expect.objectContaining({
+            record: expect.objectContaining({ file: target })
+          }) })
+        ]));
+      }
       expect(toasts.success).toHaveBeenCalledWith("Copy created");
     });
 
@@ -666,4 +688,77 @@ describe("Duplicate resource", () => {
       }
     }, 30_000);
   });
+
+  it("refreshes a synced copy without memberships after a stale pull and a failed retry", async () => {
+    const namespace = "user:test-copy-refresh";
+    const server = await startMemorySyncServer(namespace);
+    const storage = new MemoryStorageAdapter();
+    const remote = "https://datafn.test/datafn";
+    let releaseHeldPull = () => {};
+    let signalPreCommitRead = () => {};
+    const held = new Promise<void>((resolve) => { releaseHeldPull = resolve; });
+    const preCommitRead = new Promise<void>((resolve) => { signalPreCommitRead = resolve; });
+    let pulls = 0;
+    let copyStarted = false;
+    let preCommitPull: Promise<void> | undefined;
+    try {
+      await datafn.switchContext({
+        namespace,
+        storage,
+        sync: {
+          mode: "sync", remote, crossTab: false, ws: false, offlinability: true,
+          hydration: { bootResources: ["node"], backgroundResources: [] },
+          http: {
+            fetch: async (input, init) => {
+              const request = new Request(input, init);
+              if (request.url.endsWith("/transact")) {
+                copyStarted = true;
+                preCommitPull = datafn.sync.pullNow();
+                await preCommitRead;
+                return server.router.handle(request);
+              }
+              if (copyStarted && request.url.endsWith("/pull")) {
+                pulls += 1;
+                if (pulls === 1) {
+                  const stale = await server.router.handle(request);
+                  signalPreCommitRead();
+                  await held;
+                  return stale;
+                }
+                if (pulls === 2) return Response.json({ ok: false }, { status: 500 });
+              }
+              return server.router.handle(request);
+            }
+          }
+        }
+      });
+      datafnRuntime.set({
+        namespace, storage, product: Product.NUCLEUM, mode: "sync",
+        storageDbName: null, remoteUrl: remote, bootResources: ["node"],
+        backgroundResources: [], destroy: async () => {}
+      });
+      await datafn.sync.start();
+      await vi.waitFor(async () => {
+        expect(await storage.getHydrationState("node")).toBe("ready");
+      });
+      await datafn.sync.pullNow();
+      const copy = { id: "node:test-fresh-copy", label: "Fresh copy", contentType: NodeType.NODULAR_MARKDOWN };
+      const write = writeResourceCopy([copy], [], []);
+      try {
+        await Promise.race([preCommitRead, write]);
+        expect(await datafn.node.select(copy.id)).toBeFalsy();
+      } finally {
+        releaseHeldPull();
+        await write;
+      }
+      expect(pulls).toBeGreaterThanOrEqual(3);
+      expect(await datafn.node.select(copy.id)).toMatchObject(copy);
+    } finally {
+      releaseHeldPull();
+      await preCommitPull;
+      datafnRuntime.set(null);
+      await datafn.switchContext({ sync: { mode: "local-only" }, storage: null });
+      await server.close();
+    }
+  }, 15_000);
 });

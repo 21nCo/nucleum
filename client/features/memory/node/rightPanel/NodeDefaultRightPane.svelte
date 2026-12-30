@@ -24,6 +24,7 @@
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import WebNodeUrlSegment from "../content/web/WebNodeUrlSegment.svelte";
   import SocialPostActions from "../content/web/SocialPostActions.svelte";
   import ParentRow from "./ParentRow.svelte";
@@ -220,9 +221,8 @@
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
-          onLabelChange={() => {
-            if ($node.label !== undefined) node.modify({ label: $node.label });
-          }}
+          isCopyDraftEnabled={$node.contentType === NodeType.NODULAR_MARKDOWN}
+          onLabelChange={(label) => node.modify({ label })}
           onEditModeChange={(value) => {
             node.toggleEditMode(value);
           }}
