@@ -9,7 +9,7 @@ import { enumToString } from "@21n/shared-utils/text.utils";
 import { BillingCycle, PlanType } from "@nucleum/schema/account/subscription";
 import { type IPlan } from "@nucleum/surfaces/subscription/plan-presentation.type";
 
-const plans = import.meta?.env?.VITE_PLANS;
+const plans = import.meta.env?.VITE_PLANS;
 let rates: number[] = [7, 60, 200, 15, 144, 450];
 if (plans) {
   rates = plans.split(",").map((rate: string) => parseInt(rate));
