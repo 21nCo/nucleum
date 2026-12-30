@@ -152,10 +152,10 @@ type InlineLayout = {
   completeStarts: number[];
 };
 
-function buildInlineLayout(text: string, preserveUnmatchedBrackets: boolean): InlineLayout {
+function buildInlineLayout(text: string, ignoreLiteralClosers: boolean): InlineLayout {
   const boundaries = findBlockBoundaries(text);
   const { matches: brackets, ignored: ignoredOpens, ignoredClosers } =
-    matchLabelBrackets(text, boundaries, preserveUnmatchedBrackets);
+    matchLabelBrackets(text, boundaries, ignoreLiteralClosers);
   const parens: number[] = [];
   for (let index = text.indexOf(")"); index >= 0; index = text.indexOf(")", index + 1)) {
     parens.push(index);
@@ -219,35 +219,35 @@ function balancedCloseAt(
 /** Replaces parsed inline links and mentions in source order. */
 function replaceInlineLinks(
   text: string,
-  replace: (open: number, close: number, targetEnd: number) => string,
-  preserveUnmatchedBrackets = false
+  replace: (open: number, close: number, targetEnd: number, hasPair: boolean) => string,
+  ignoreLiteralClosers = false
 ) {
-  const layout = buildInlineLayout(text, preserveUnmatchedBrackets);
+  const layout = buildInlineLayout(text, ignoreLiteralClosers);
   let result = "";
   let index = 0;
   while (index < text.length) {
     const open = text.indexOf("[", index);
     if (open < 0) break;
-    const close = findLabelClose(text, open, layout, preserveUnmatchedBrackets);
+    const close = findLabelClose(text, open, layout);
     if (close < 0) {
       result += text.slice(index, open + 1);
       index = open + 1;
       continue;
     }
     const targetEnd = layout.targetEnds.get(close)!;
-    result += text.slice(index, open) + replace(open, close, targetEnd);
+    result += text.slice(index, open) + replace(open, close, targetEnd, layout.brackets.has(open));
     index = targetEnd + 1;
   }
   return result + text.slice(index);
 }
 
-/** Replaces resource mentions with their saved labels and preserves other Markdown. */
+/** Removes resource mention targets, keeping ambiguous label brackets and other Markdown. */
 export function stripResourceMentions(text: string | undefined) {
   if (!text?.includes("](resource=")) return text;
   return replaceInlineLinks(
     text,
-    (open, close, targetEnd) => text.startsWith("resource=", close + 2)
-      ? text.slice(open + 1, close)
+    (open, close, targetEnd, hasPair) => text.startsWith("resource=", close + 2)
+      ? (hasPair ? text.slice(open + 1, close) : text.slice(open, close + 1))
       : text.slice(open, targetEnd + 1),
     true
   );
@@ -368,16 +368,12 @@ function hasCompleteStartBetween(layout: InlineLayout, from: number, to: number)
  * balancing `]` (see `balancedCloseAt`). Labels with unbalanced brackets, which
  * mentions of such titles produce, fall back to the nearest valid `](`: for an
  * unpaired `[`, only on the same line; for a pair not followed by `(`, only
- * when no complete link or mention starts in between. When copying, prefer a
- * complete label over an earlier unmatched opening bracket in prose. At the
- * start of a line, retain the renderer's fallback for a label such as
- * `[Release [draft](resource=...)`, whose stored label contains an unmatched bracket.
+ * when no complete link or mention starts in between.
  */
 function findLabelClose(
   text: string,
   open: number,
-  layout: InlineLayout,
-  preserveUnmatchedBrackets: boolean
+  layout: InlineLayout
 ) {
   const { brackets, boundaries, targetEnds, runEnds } = layout;
   if (layout.ignoredOpens.has(open)) return -1;
@@ -388,9 +384,6 @@ function findLabelClose(
     const fallback = nextValidCloser(layout, open, open + 1);
     const newlineIndex = firstAtOrAfter(layout.newlines, open);
     const nextNewline = layout.newlines[newlineIndex];
-    const lineStart = (layout.newlines[newlineIndex - 1] ?? -1) + 1;
-    if (preserveUnmatchedBrackets && open !== lineStart &&
-      hasCompleteStartBetween(layout, open, fallback)) return -1;
     return fallback >= 0 && (nextNewline === undefined || nextNewline > fallback) ? fallback : -1;
   }
   if (!staysInBlock(boundaries, open, pair)) return -1;

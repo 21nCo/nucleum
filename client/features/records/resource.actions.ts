@@ -484,6 +484,11 @@ export async function writeResourceCopy<T extends {
       ...records.slice(0, attempted).reverse().map(({ id }) => ({ operation: "delete", id }))
     ];
     const failures: unknown[] = [error];
+    const retryLocalUndo: typeof undo = [];
+    const applyUndo = async (batch: typeof undo) => {
+      const cleanupTable = (isolatedClient ?? datafn).table(resource);
+      assertDatafnMutationSucceeded(await cleanupTable.mutate(batch));
+    };
     const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
     for (let start = 0; start < undo.length; start += undoBatchSize) {
       if (!isolatedClient && !isCurrent() && !canUseLocalRuntime()) {
@@ -496,11 +501,26 @@ export async function writeResourceCopy<T extends {
           break;
         }
       }
+      const batch = undo.slice(start, start + undoBatchSize);
       try {
-        const cleanupTable = (isolatedClient ?? datafn).table(resource);
-        assertDatafnMutationSucceeded(await cleanupTable.mutate(undo.slice(start, start + undoBatchSize)));
+        await applyUndo(batch);
       } catch (cleanupError) {
-        failures.push(cleanupError);
+        if (runtime.mode === "local-only" && !isolatedClient) retryLocalUndo.push(...batch);
+        else failures.push(cleanupError);
+      }
+    }
+    if (retryLocalUndo.length) {
+      try {
+        isolatedClient ??= await createLocalCopyCleanupClient(runtime);
+        for (const mutation of retryLocalUndo) {
+          try {
+            await applyUndo([mutation]);
+          } catch (retryError) {
+            failures.push(retryError);
+          }
+        }
+      } catch (reopenError) {
+        failures.push(reopenError);
       }
     }
     if (failures.length > 1) {

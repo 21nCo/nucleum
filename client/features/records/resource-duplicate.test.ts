@@ -293,15 +293,27 @@ describe("Duplicate resource", () => {
       },
       {
         body: "Draft [pending and [Plan](resource=node:test-plan)",
-        expected: "Draft [pending and Plan"
+        expected: "Draft [pending and [Plan]"
       },
       {
         body: "Draft [pending and `[code](resource=node:test-code)` then [Plan](resource=node:test-plan)",
-        expected: "Draft [pending and `[code](resource=node:test-code)` then Plan"
+        expected: "Draft [pending and `[code](resource=node:test-code)` then [Plan]"
+      },
+      {
+        body: "[pending and [Plan](resource=node:test-plan)",
+        expected: "[pending and [Plan]"
       },
       {
         body: "[Release [draft](resource=node:test-release)",
-        expected: "Release [draft"
+        expected: "[Release [draft]"
+      },
+      {
+        body: "See [Q4 plan [draft](resource=node:test-plan) today",
+        expected: "See [Q4 plan [draft] today"
+      },
+      {
+        body: "First<div>[Release [draft](resource=node:test-release)</div>",
+        expected: "First<div>[Release [draft]</div>"
       },
       {
         body: "[Plan [old]](resource=node:test-plan) with `[code](resource=node:test-code)`",
@@ -515,6 +527,43 @@ describe("Duplicate resource", () => {
         }
       } finally {
         await originalStorage.close();
+      }
+    });
+
+    it("retries deletions when storage closes during rollback", async () => {
+      const runtime = get(datafnRuntime);
+      const storage = runtime?.storage;
+      const storageDbName = runtime?.storageDbName;
+      if (!storage || !storageDbName) throw new Error("The local DataFn adapter did not start");
+      await seedNote();
+      const records = Array.from({ length: 501 }, (_, index) => ({
+        id: `node:test-interrupted-copy-${index}`,
+        contentType: NodeType.SIMPLE_TEXT,
+        body: "Interrupted copy"
+      }));
+      const close = vi.spyOn(storage, "close");
+      const deleteRecord = storage.deleteRecord.bind(storage);
+      vi.spyOn(storage, "deleteRecord").mockImplementation(async (resource, id) => {
+        if (id === records[1].id) await storage.close();
+        return deleteRecord(resource, id);
+      });
+      const writeError = new Error("The second copy batch failed");
+      await expect(writeResourceCopy(records, [], [], async (batch) => {
+        if (batch[0] !== records[0]) throw writeError;
+        assertDatafnMutationSucceeded(await datafn.node.mutate(batch.slice(0, 2).map((record) => ({
+          operation: "insert", id: record.id, record
+        }))));
+      })).rejects.toBe(writeError);
+      expect(close).toHaveBeenCalledOnce();
+      const reopened = IndexedDbStorageAdapter.create({
+        dbName: storageDbName, schema: nucleumDatafnSchema
+      });
+      try {
+        expect(await reopened.getRecord("node", records[0].id)).toBeNull();
+        expect(await reopened.getRecord("node", records[1].id)).toBeNull();
+        expect(await reopened.getRecord("node", note.id)).toMatchObject({ label: note.label });
+      } finally {
+        await reopened.close();
       }
     });
 
