@@ -331,12 +331,12 @@
 <style>
   :global(#resourcePanelContextMenu > div),
   :global(#contextMenuPopoverSecondaryScreen > div:has([data-context-menu-item-id="duplicate"])) {
-    max-height: calc(100dvh - theme(spacing.3));
+    max-height: calc(100dvh - var(--spacing) * 3);
     overflow-y: auto;
     overscroll-behavior-y: none;
   }
 
   :global(#resourcePanelContextMenu.cw-modal > div) {
-    max-height: calc(100dvh - theme(spacing.8));
+    max-height: calc(100dvh - var(--spacing) * 8);
   }
 </style>
