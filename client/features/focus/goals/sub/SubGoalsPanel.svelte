@@ -34,6 +34,7 @@
     ObjectiveType
   } from "@nucleum/features/focus/goals/goal.type";
   import { resolveObjectiveStatusIcon } from "@nucleum/features/focus/goals/goal.utils";
+  import { getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
   import SubObjectiveItem from "@nucleum/features/focus/goals/sub/SubGoalItem.svelte";
   import SubObjectivesLayoutSwitcher from "@nucleum/features/focus/goals/sub/SubGoalsLayoutSwitcher.svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
@@ -213,6 +214,7 @@
     id: IRecordId;
     label?: string;
   }) {
+    const account = getFocusAccountSession();
     const parentResult = await datafn.objective.query({
       select: ["*", "children.*"],
       filters: {
@@ -220,6 +222,7 @@
       },
       limit: 1
     });
+    if (account !== getFocusAccountSession()) return;
     const parent = parentResult.data[0] as IObjective | undefined;
     if (parent) await createSubObjective(label ?? "", parent);
   }

@@ -165,6 +165,11 @@ describe("moving an objective", () => {
     expect(moved.sortOrder).toBe(0);
     expect(moved.parentId ?? null).toBeNull();
   });
+
+  it("throws when the save is refused", async () => {
+    await connectStartingAccount("refused");
+    await expect(updateObjectiveParent({ id: "objective:test-missing" })).rejects.toBeTruthy();
+  });
 });
 
 describe("adding a sub-objective from the nested list", () => {
