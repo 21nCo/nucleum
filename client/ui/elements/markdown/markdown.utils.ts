@@ -152,8 +152,10 @@ type InlineLayout = {
   completeStarts: number[];
 };
 
-function buildInlineLayout(text: string): InlineLayout {
+function buildInlineLayout(text: string, preserveUnmatchedBrackets: boolean): InlineLayout {
   const boundaries = findBlockBoundaries(text);
+  const { matches: brackets, ignored: ignoredOpens, ignoredClosers } =
+    matchLabelBrackets(text, boundaries, preserveUnmatchedBrackets);
   const parens: number[] = [];
   for (let index = text.indexOf(")"); index >= 0; index = text.indexOf(")", index + 1)) {
     parens.push(index);
@@ -161,6 +163,7 @@ function buildInlineLayout(text: string): InlineLayout {
   const validClosers: number[] = [];
   const targetEnds = new Map<number, number>();
   for (let close = text.indexOf("]("); close >= 0; close = text.indexOf("](", close + 1)) {
+    if (ignoredClosers.has(close)) continue;
     const rest = text.slice(close + 2, close + 2 + 9);
     const prefix = rest.startsWith("resource=")
       ? "resource="
@@ -174,7 +177,6 @@ function buildInlineLayout(text: string): InlineLayout {
     validClosers.push(close);
     targetEnds.set(close, targetEnd);
   }
-  const { matches: brackets, ignored: ignoredOpens } = matchLabelBrackets(text, boundaries);
   const runEnds = new Map<number, number>();
   for (let index = text.length - 1, runEnd = -1; index >= 0; index -= 1) {
     if (text[index] === "]") {
@@ -220,7 +222,7 @@ function replaceInlineLinks(
   replace: (open: number, close: number, targetEnd: number) => string,
   preserveUnmatchedBrackets = false
 ) {
-  const layout = buildInlineLayout(text);
+  const layout = buildInlineLayout(text, preserveUnmatchedBrackets);
   let result = "";
   let index = 0;
   while (index < text.length) {
@@ -311,10 +313,11 @@ function indexBacktickRuns(text: string) {
  * opens there.
  * Unclosed brackets at a block boundary are dropped.
  */
-function matchLabelBrackets(text: string, boundaries: number[]) {
+function matchLabelBrackets(text: string, boundaries: number[], ignoreLiteralClosers: boolean) {
   const backtickRuns = indexBacktickRuns(text);
   const matches = new Map<number, number>();
   const ignored = new Set<number>();
+  const ignoredClosers = new Set<number>();
   const stack: number[] = [];
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
@@ -326,6 +329,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       if (closer >= 0 && staysInBlock(boundaries, index, closer)) {
         for (let inner = runEnd + 1; inner < closer; inner += 1) {
           if (text[inner] === "[") ignored.add(inner);
+          if (ignoreLiteralClosers && text[inner] === "]") ignoredClosers.add(inner);
         }
         index = closer + (runEnd - index);
       } else {
@@ -335,6 +339,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       index += 1;
     } else if (char === "\\" && (text[index + 1] === "[" || text[index + 1] === "]")) {
       if (text[index + 1] === "[") ignored.add(index + 1);
+      if (ignoreLiteralClosers && text[index + 1] === "]") ignoredClosers.add(index + 1);
       index += 1;
     } else if (char === "[") stack.push(index);
     else if (char === "]") {
@@ -342,7 +347,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       if (open !== undefined) matches.set(open, index);
     }
   }
-  return { matches, ignored };
+  return { matches, ignored, ignoredClosers };
 }
 
 /** The first valid `](` at or after `from` that stays in the block of `open`. */
@@ -364,7 +369,9 @@ function hasCompleteStartBetween(layout: InlineLayout, from: number, to: number)
  * mentions of such titles produce, fall back to the nearest valid `](`: for an
  * unpaired `[`, only on the same line; for a pair not followed by `(`, only
  * when no complete link or mention starts in between. When copying, prefer a
- * complete label over an earlier unmatched opening bracket on the same line.
+ * complete label over an earlier unmatched opening bracket in prose. At the
+ * start of a line, retain the renderer's fallback for a label such as
+ * `[Release [draft](resource=...)`, whose stored label contains an unmatched bracket.
  */
 function findLabelClose(
   text: string,
@@ -379,8 +386,11 @@ function findLabelClose(
   const pair = brackets.get(open);
   if (pair === undefined) {
     const fallback = nextValidCloser(layout, open, open + 1);
-    const nextNewline = layout.newlines[firstAtOrAfter(layout.newlines, open)];
-    if (preserveUnmatchedBrackets && hasCompleteStartBetween(layout, open, fallback)) return -1;
+    const newlineIndex = firstAtOrAfter(layout.newlines, open);
+    const nextNewline = layout.newlines[newlineIndex];
+    const lineStart = (layout.newlines[newlineIndex - 1] ?? -1) + 1;
+    if (preserveUnmatchedBrackets && open !== lineStart &&
+      hasCompleteStartBetween(layout, open, fallback)) return -1;
     return fallback >= 0 && (nextNewline === undefined || nextNewline > fallback) ? fallback : -1;
   }
   if (!staysInBlock(boundaries, open, pair)) return -1;

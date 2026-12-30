@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
-import { MemoryStorageAdapter } from "@datafn/client";
+import { IndexedDbStorageAdapter, MemoryStorageAdapter } from "@datafn/client";
+import { nucleumDatafnSchema } from "@nucleum/schema";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
@@ -295,6 +296,14 @@ describe("Duplicate resource", () => {
         expected: "Draft [pending and Plan"
       },
       {
+        body: "Draft [pending and `[code](resource=node:test-code)` then [Plan](resource=node:test-plan)",
+        expected: "Draft [pending and `[code](resource=node:test-code)` then Plan"
+      },
+      {
+        body: "[Release [draft](resource=node:test-release)",
+        expected: "Release [draft"
+      },
+      {
         body: "[Plan [old]](resource=node:test-plan) with `[code](resource=node:test-code)`",
         expected: "Plan [old] with `[code](resource=node:test-code)`"
       }
@@ -464,6 +473,34 @@ describe("Duplicate resource", () => {
       expect(copy.endDate).toEqual(objective.endDate);
       expect(copy.isStarred).toBeFalsy();
       expect(copy.isPinnedForQuickFocus).toBeFalsy();
+    });
+
+    it("cleans up the original database after the runtime reopens it between batches", async () => {
+      const runtime = get(datafnRuntime);
+      const storageDbName = runtime?.storageDbName;
+      if (!runtime?.storage || !storageDbName) throw new Error("The local DataFn adapter did not start");
+      await seedNote();
+      const records = Array.from({ length: 501 }, (_, index) => ({
+        id: `node:test-interrupted-copy-${index}`,
+        contentType: NodeType.SIMPLE_TEXT,
+        body: "Interrupted copy"
+      }));
+      await expect(writeResourceCopy(records, [], [], async (batch) => {
+        assertDatafnMutationSucceeded(await datafn.node.mutate(batch.slice(0, 2).map((record) => ({
+          operation: "insert", id: record.id, record
+        }))));
+        await runtime.destroy();
+        const storage = IndexedDbStorageAdapter.create({
+          dbName: storageDbName, schema: nucleumDatafnSchema
+        });
+        await datafn.switchContext({ namespace: runtime.namespace, storage });
+        datafnRuntime.set({ ...runtime, storage, destroy: () => storage.close() });
+        expect(await storage.getRecord("node", batch[0].id)).not.toBeNull();
+      })).rejects.toThrow("The active account changed");
+      const activeStorage = get(datafnRuntime)?.storage;
+      expect(await activeStorage?.getRecord("node", records[0].id)).toBeNull();
+      expect(await activeStorage?.getRecord("node", records[1].id)).toBeNull();
+      expect(await activeStorage?.getRecord("node", note.id)).toMatchObject({ label: note.label });
     });
 
     it.each(["block", "collection", "property"] as const)(

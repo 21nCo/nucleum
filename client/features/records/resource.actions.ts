@@ -41,9 +41,10 @@ import {
   datafnRuntime,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
-import { createDatafnClient } from "@datafn/client";
+import { createDatafnClient, IndexedDbStorageAdapter } from "@datafn/client";
 import { refreshSyncedResourceLists } from "./resource-sync";
-import { nucleumDatafnSchema } from "@nucleum/schema";
+import { nucleumDatafnSchema, resolveNucleumDatafnSearchIndexVersion } from "@nucleum/schema";
+import { createNucleumClientSearchProvider } from "@nucleum/datafn/search-provider";
 import { getDapId } from "@nucleum/persistence/device-id";
 import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
 import {
@@ -331,6 +332,21 @@ async function createDirectCopyClient(
   });
 }
 
+/** Reopens the database that holds an interrupted offline copy. */
+async function createLocalCopyCleanupClient({ namespace, storageDbName }: NucleumDatafnRuntime) {
+  if (!storageDbName) throw new Error("The original copy database is unavailable");
+  const clientId = await getDapId();
+  return createDatafnClient({
+    schema: nucleumDatafnSchema,
+    clientId,
+    namespace,
+    storage: IndexedDbStorageAdapter.create({ dbName: storageDbName, schema: nucleumDatafnSchema }),
+    searchProvider: createNucleumClientSearchProvider({ dbName: `${storageDbName}-search` }),
+    searchIndexVersion: resolveNucleumDatafnSearchIndexVersion(),
+    temporal: { timezone: "user" }
+  });
+}
+
 /** Checks queued edits for the records a direct transaction depends on. */
 export async function hasPendingResourceEdits(
   storage: NonNullable<NucleumDatafnRuntime["storage"]>,
@@ -438,15 +454,15 @@ export async function writeResourceCopy<T extends {
     return;
   }
 
-  let direct = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
-  const table = (direct ?? datafn).table(resource);
+  let isolatedClient = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
+  const table = (isolatedClient ?? datafn).table(resource);
   let attempted = 0;
   let attemptedRelation = false;
   try {
     for (let start = 0; start < inserts.length; start += MAX_COPY_BATCH_WRITES) {
       if (!isCurrent()) throw new Error("The active account changed");
       attempted = Math.min(start + MAX_COPY_BATCH_WRITES, inserts.length);
-      if (insertBatch && !direct) await insertBatch(records.slice(start, attempted));
+      if (insertBatch && !isolatedClient) await insertBatch(records.slice(start, attempted));
       else assertDatafnMutationSucceeded(await table.mutate(inserts.slice(start, attempted)));
     }
     if (relation) {
@@ -470,20 +486,18 @@ export async function writeResourceCopy<T extends {
     const failures: unknown[] = [error];
     const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
     for (let start = 0; start < undo.length; start += undoBatchSize) {
-      if (!direct && !isCurrent()) {
-        if (runtime.mode === "local-only") {
-          failures.push(new Error("The active account changed during copy cleanup"));
-          break;
-        }
+      if (!isolatedClient && !isCurrent()) {
         try {
-          direct = await createDirectCopyClient(runtime);
+          isolatedClient = await (runtime.mode === "local-only"
+            ? createLocalCopyCleanupClient(runtime)
+            : createDirectCopyClient(runtime));
         } catch (connectionError) {
           failures.push(connectionError);
           break;
         }
       }
       try {
-        const cleanupTable = direct ? direct.table(resource) : table;
+        const cleanupTable = isolatedClient ? isolatedClient.table(resource) : table;
         assertDatafnMutationSucceeded(await cleanupTable.mutate(undo.slice(start, start + undoBatchSize)));
       } catch (cleanupError) {
         failures.push(cleanupError);
@@ -494,8 +508,8 @@ export async function writeResourceCopy<T extends {
     }
     throw error;
   } finally {
-    if (direct) {
-      await direct.destroy().catch((error) => {
+    if (isolatedClient) {
+      await isolatedClient.destroy().catch((error) => {
         logger.error({ at: "writeResourceCopy.close", error });
       });
       await refresh();
