@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
   import ObjectiveCollectionsRow from "@nucleum/features/focus/goals/GoalCollectionsRow.svelte";
@@ -28,7 +32,6 @@
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
-  import { debouncer } from "@21n/shared-utils/debounce";
   import { SessionUIContext } from "@nucleum/features/focus/session.type";
   import ControlBar from "@nucleum/features/focus/elements/controls/ControlBar.svelte";
   import FocusPlayerTimeText from "@nucleum/features/focus/player/FocusPlayerTimeText.svelte";
@@ -68,35 +71,37 @@
     isConstrainedWidth && !isCollectionsInTopBar
   );
 
-  function handleStatusChange(e: CustomEvent<ObjectiveStatusValue>) {
-    $objective.status = e.detail;
-    objective.modify({
-      status: e.detail
-    });
+  async function handleStatusChange(e: CustomEvent<ObjectiveStatusValue>) {
+    try {
+      await objective.modify({ status: e.detail });
+    } catch {
+      toasts.error("Couldn't save objective status");
+    }
   }
   const isCurrentlyFocusing = $derived(
     activeSession.isCurrentFocusItem(objective.id, $currentFocusItem)
   );
 
-  async function onDescriptionChange(e: CustomEvent) {
-    status = {
-      message: "Saving...",
-      type: AlertType.PROGRESS
-    };
-    const desc = e.detail?.md;
-    if (!desc) return;
-    debouncedDescriptionPersist(desc);
+  let descriptionSave = 0;
+  const descriptionDraft = createCopyEditDraft(() => objective.id, saveDescription, 1000);
+  onDestroy(descriptionDraft.dispose);
+
+  async function saveDescription({ description, save }: { description: IMarkdown; save: number }) {
+    try {
+      await objective.modify({ description });
+      if (save === descriptionSave) status = { message: "Description saved", type: AlertType.SUCCESS };
+    } catch (error) {
+      if (save === descriptionSave) status = { message: "Couldn't save description", type: AlertType.ERROR };
+      throw error;
+    }
   }
 
-  const debouncedDescriptionPersist = debouncer((desc: any) => {
-    objective.modify({
-      description: desc
-    });
-    status = {
-      message: "Description saved",
-      type: AlertType.SUCCESS
-    };
-  }, 1000);
+  function onDescriptionChange(e: CustomEvent) {
+    const description = e.detail?.md;
+    if (!description) return;
+    status = { message: "Saving...", type: AlertType.PROGRESS };
+    descriptionDraft.schedule({ description, save: ++descriptionSave });
+  }
   /** The right panel design the info column follows at a wide width. */
   const design = useRightPanelDesign();
 </script>

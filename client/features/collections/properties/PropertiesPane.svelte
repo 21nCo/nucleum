@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+  import { trackCopyEdit } from "@nucleum/features/records/resource.actions";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
@@ -162,13 +164,16 @@
       $item.trashedAt != null
   );
 
-  async function propagateChanges(e: CustomEvent) {
+  function propagateChanges(e: CustomEvent) {
     if (!e.detail || !e.detail?.id || e.detail?.value === undefined) return;
-    item.updateProperty({
+    const save = item.updateProperty({
       id: e.detail.id,
       value: e.detail.value,
       collectionId: e.detail.collectionId
     });
+    return trackCopyEdit(item.id, save.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+    }));
   }
 
   function resolvePaneTypes(types: ICollectionExpanded[]) {

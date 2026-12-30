@@ -25,7 +25,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
-  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { createCopyEditInput, ResourceActions } from "@nucleum/features/records/resource.actions";
   import {
     bodyTitleKey,
     observeBodyTitle
@@ -147,10 +147,10 @@
       .callback?.();
   }
 
-  /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
-  async function onLabelChange(e: any) {
-    await node.modify({ label: ($node.label ?? "").trim() });
-  }
+  const titleInput = createCopyEditInput(
+    () => node.id,
+    () => node.modifyChecked({ label: ($node.label ?? "").trim() })
+  );
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
     selectedView = e.detail;
@@ -336,6 +336,7 @@
                       </span>
                       <span
                         class="node-title flex gap-3 font-medium text-start mo:ml-0 cw:ml-0 ml-12 py-3 userdata text-h2"
+                        {@attach isReadOnlyMode ? undefined : () => titleInput.clear}
                       >
                         {#if !isReadOnlyMode}
                           {#key titleRevision}
@@ -347,7 +348,8 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onDebouncedChange={onLabelChange}
+                              onChange={titleInput.capture}
+                              onDebouncedChange={titleInput.save}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {

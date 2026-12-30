@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet, mount, unmount, type Component } from "svelte";
 import { fromStore, writable, type Writable } from "svelte/store";
 import { page } from "$app/stores";
+import { Product } from "@nucleum/client/config/product.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -17,6 +18,8 @@ import {
 import AnalyticsChartStandalone from "@nucleum/features/focus/analytics/page/AnalyticsChartStandalone.svelte";
 import LogsPane from "@nucleum/features/focus/logs/LogsPane.svelte";
 import CalendarColumnTasksPanel from "@nucleum/features/calendar/column/CalendarColumnTasksPanel.svelte";
+import { writeResourceCopy } from "@nucleum/features/records/resource.actions";
+import { PAGED_LIST_PAGE_SIZE } from "@nucleum/datafn/paged-list.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import LibraryRecordsPane from "./LibraryRecordsPane.svelte";
 
@@ -313,6 +316,145 @@ function showLibrary(props: Record<string, unknown>) {
     ...props
   });
 }
+
+it("shows a direct-cloud copy when refreshing the Library count fails", async () => {
+  await disconnect();
+  const namespace = "user:test-library-copy";
+  const failedCount = vi.fn();
+  let copyCommitted = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copyCommitted = true;
+    if (copyCommitted && route.endsWith("/query") && (await request.json()).count) {
+      failedCount();
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test count failed" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace,
+    mode: "sync-direct",
+    product: Product.NUCLEUM,
+    storageDbName: null,
+    remoteUrl: "https://datafn.test/datafn",
+    bootResources: [],
+    backgroundResources: [],
+    destroy: disconnect
+  });
+  const original = { id: noteId, label: "First", contentType: NodeType.NODULAR_MARKDOWN, body: "" };
+  await datafn.node.mutate({ operation: "insert", id: original.id, record: original });
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  await screen.findByText("First");
+
+  await writeResourceCopy([{ ...original, id: "node:test-library-copy", label: "First (copy)" }], [], []);
+
+  await vi.waitFor(() => expect(failedCount).toHaveBeenCalled());
+  expect(await screen.findByText("First (copy)")).toBeVisible();
+});
+
+it("keeps the Library mounted through a copy refresh and pages without a fresh count", async () => {
+  await disconnect();
+  const namespace = "user:test-library-copy-paging";
+  const startedPage = vi.fn();
+  const refusedCount = vi.fn();
+  let copyCommitted = false;
+  let countAvailable = false;
+  let finishPage = () => {};
+  const heldPage = new Promise<void>((resolve) => { finishPage = resolve; });
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copyCommitted = true;
+    if (!copyCommitted || !route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource !== "node") return;
+    if (query.count && !countAvailable) {
+      refusedCount();
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test count refused" } }, { status: 500 });
+    }
+    if (!query.count && !query.offset && !query.filters?.isStarred) {
+      startedPage();
+      await heldPage;
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const records = Array.from({ length: PAGED_LIST_PAGE_SIZE }, (_, index) => ({
+    id: `node:test-paged-${index}`, label: `Note ${index}`, contentType: NodeType.NODULAR_MARKDOWN
+  }));
+  await datafn.node.mutate(records.map((record) => ({ operation: "insert", id: record.id, record })));
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  const originalRow = await screen.findByText("Note 0");
+  await screen.findByText("Showing 50 of 50 nodes");
+
+  try {
+    await writeResourceCopy([{ ...records[0], id: "node:test-paged-copy", label: "Newest copy" }], [], []);
+    await vi.waitFor(() => expect(startedPage).toHaveBeenCalled());
+    expect.soft(originalRow).toBeVisible();
+  } finally {
+    finishPage();
+  }
+
+  await screen.findByText("Newest copy");
+  await vi.waitFor(() => expect(refusedCount).toHaveBeenCalled());
+  expect.soft(screen.queryByText("Showing 50 of 50 nodes")).toBeVisible();
+  scrollToEnd();
+  await vi.waitFor(() => expect(screen.getAllByText(/^Note \d+$/)).toHaveLength(50));
+
+  countAvailable = true;
+  await datafn.node.mutate({ operation: "merge", id: records[0].id, record: { label: "Updated note" } });
+  await screen.findByText("Showing 51 of 51 nodes");
+});
+
+it.each([false, true])("waits for a fresh first page before paging and retries on reveal (fails while covered: %s)", async (failsWhileCovered) => {
+  await disconnect();
+  const namespace = "user:test-library-copy-retry";
+  const rejectedPage = vi.fn();
+  const laterPage = vi.fn();
+  const heldPage = Promise.withResolvers<void>();
+  let copied = false;
+  let canReadFirstPage = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copied = true;
+    if (!copied || !route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource !== "node" || query.count || query.filters?.isStarred) return;
+    if (query.offset) laterPage();
+    else if (!canReadFirstPage) {
+      rejectedPage();
+      if (failsWhileCovered) await heldPage.promise;
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test page refused" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const records = Array.from({ length: PAGED_LIST_PAGE_SIZE }, (_, index) => ({
+    id: `node:test-retry-${index}`, label: `Retry note ${index}`, contentType: NodeType.NODULAR_MARKDOWN
+  }));
+  await datafn.node.mutate(records.map((record) => ({ operation: "insert", id: record.id, record })));
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  const originalRow = await screen.findByText("Retry note 0");
+  await writeResourceCopy([{ ...records[0], id: "node:test-retry-copy", label: "Retry copy" }], [], []);
+  await vi.waitFor(() => expect(rejectedPage).toHaveBeenCalled());
+  scrollToEnd();
+  await untilQuiet();
+  expect.soft(laterPage).not.toHaveBeenCalled();
+  if (!failsWhileCovered) expect(originalRow).toBeVisible();
+
+  contextZone.setVisibleLayers(PAGE_LAYERS);
+  heldPage.resolve();
+  await untilQuiet();
+  canReadFirstPage = true;
+  contextZone.setVisibleLayers(BASE_LAYERS);
+  expect(await screen.findByText("Retry copy")).toBeVisible();
+  scrollToEnd();
+  await vi.waitFor(() => expect(laterPage).toHaveBeenCalled());
+});
 
 const views = [
   {
@@ -794,4 +936,36 @@ describe.each([
     expect(searches).toBe(1);
     expect(list?.isConnected).toBe(true);
   });
+});
+
+it("uses the live count after a copy without re-reading on each live page update", async () => {
+  await disconnect();
+  const namespace = "user:test-library-live-count";
+  let countReads = 0;
+  let afterCopy = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (!route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource === "node" && query.count && afterCopy && ++countReads > 1) {
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Repeated count failed" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const original = { id: noteId, label: "First", contentType: NodeType.NODULAR_MARKDOWN };
+  await datafn.node.mutate({ operation: "insert", id: original.id, record: original });
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  await screen.findByText("Showing 1 of 1 node");
+  await writeResourceCopy([{ ...original, id: "node:test-copy", label: "First (copy)" }], [], []);
+  await screen.findByText(/Showing 2 of 2 nodes/);
+
+  afterCopy = true;
+  const third = { ...original, id: "node:test-after-copy", label: "Third" };
+  await datafn.node.mutate({ operation: "insert", id: third.id, record: third });
+  await screen.findByText(/Showing 3 of 3 nodes/);
+  expect(countReads).toBe(1);
 });

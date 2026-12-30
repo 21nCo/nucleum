@@ -15,15 +15,15 @@ import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
-import { refreshCollectionItemLists } from "@nucleum/features/collections/collection.store";
 import {
   collectionUnlinkMutation,
+  hasPendingResourceEdits,
   removeFromCollection
 } from "@nucleum/features/records/resource.actions";
 import account from "@nucleum/client/runtime/account/account.store";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import context from "@nucleum/client/runtime/context.store";
-import { logger } from "@nucleum/client/runtime/logging/logger";
+import { pullResourceChanges, refreshSyncedResourceLists } from "./resource-sync";
 
 /** Finds active destination collections that accept this item. */
 export async function queryMoveTargets(
@@ -69,96 +69,19 @@ async function settleMoveEdits(
 ) {
   const storage = runtime.storage;
   if (!storage) return;
+  const targets = new Set(ids);
   const deadline = Date.now() + 2500;
   await datafn.flushAll();
   for (;;) {
     assertMoveConnection(runtime);
-    const entries = await storage.changelogList({
-      includeDeferred: true,
-      limit: 0xffff_ffff
-    });
-    const hasPendingEdits = entries.some(({ mutation, settled }) => {
-      const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
-      return !settled && ids.some((id) => mutationIds.includes(id));
-    });
-    if (!hasPendingEdits && (await pullMoveChanges(runtime)) !== null) return;
+    const hasPendingEdits = await hasPendingResourceEdits(storage, targets);
+    if (!hasPendingEdits && (await pullResourceChanges(runtime)) !== null) return;
     if (Date.now() >= deadline) {
       throw new Error("Could not synchronize the latest changes before moving");
     }
     if (hasPendingEdits) await datafn.sync.schedulePush();
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-}
-
-/** Returns whether cursors advanced, or null when this call did not apply a pull. */
-async function pullMoveChanges(runtime: NucleumDatafnRuntime) {
-  if (runtime.mode !== "sync") return false;
-  let started = false;
-  let advanced: boolean | null = null;
-  const unsubscribe = datafn.subscribe((event) => {
-    const context = event.context as { phase?: string; cursorDelta?: object } | undefined;
-    if (context?.phase !== "pull") return;
-    if (event.type === "sync_started") started = true;
-    if (event.type === "sync_applied") advanced = Object.keys(context.cursorDelta ?? {}).length > 0;
-  });
-  try {
-    const pull = datafn.sync.pullNow();
-    const ownsPull = started;
-    await pull;
-    return ownsPull ? advanced : null;
-  } finally {
-    unsubscribe();
-  }
-}
-
-const pendingRefreshes = new WeakMap<
-  NucleumDatafnRuntime,
-  { pending: Set<IRecordId>; waiting: Set<() => void> }
->();
-
-/** Longest time a committed move waits for a retry to show it, in milliseconds. */
-const MOVE_REFRESH_WAIT_MS = 2000;
-
-/**
- * Coalesces retries of committed moves while the runtime owns the open lists.
- * Resolves once a pull sent after this call has reached the lists. When the wait
- * runs out first, it ends after the first attempt and the retries go on alone.
- */
-async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]) {
-  const active = pendingRefreshes.get(runtime);
-  const { pending, waiting } = active ?? { pending: new Set(), waiting: new Set() };
-  ids.forEach((id) => pending.add(id));
-  const refreshed = new Promise<void>((resolve) => {
-    waiting.add(resolve);
-    setTimeout(() => {
-      waiting.delete(resolve);
-      resolve();
-    }, MOVE_REFRESH_WAIT_MS);
-  });
-  if (active) return refreshed;
-  pendingRefreshes.set(runtime, { pending, waiting });
-  const refresh = async (delay: number): Promise<void> => {
-    if (get(datafnRuntime) !== runtime) return;
-    const batch = [...pending];
-    const waiters = [...waiting];
-    pending.clear();
-    try {
-      const advanced = await pullMoveChanges(runtime);
-      if (advanced !== null && get(datafnRuntime) === runtime) await refreshCollectionItemLists(batch);
-      if (advanced !== null) waiters.forEach((resolve) => {
-        waiting.delete(resolve);
-        resolve();
-      });
-      if (advanced !== false) batch.forEach((id) => pending.add(id));
-    } catch (error) {
-      if (delay === 100) logger.error({ at: "moveOutOfCollection.refresh", error });
-      batch.forEach((id) => pending.add(id));
-    }
-    if (pending.size) setTimeout(() => void refresh(Math.min(delay * 2, 5000)), delay);
-    else pendingRefreshes.delete(runtime);
-  };
-  await refresh(100);
-  await refreshed;
 }
 
 /**
@@ -202,7 +125,7 @@ async function moveSyncedItem(
       steps: [add, unlink]
     }));
   } finally {
-    await refreshSyncedMove(runtime, [collectionId, targetId]);
+    await refreshSyncedResourceLists(runtime, [collectionId, targetId]);
   }
 }
 

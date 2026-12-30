@@ -59,7 +59,7 @@
     isReadOnlyMode?: boolean;
     isCollapsed?: boolean;
     onChange?:
-      | ((event: CustomEvent<ICollectionItemPropertyValue>) => void)
+      | ((event: CustomEvent<ICollectionItemPropertyValue>) => void | Promise<void>)
       | undefined;
     onPropertyCount?: ((count: number) => void) | undefined;
     onShowAll?: (() => void) | undefined;
@@ -169,7 +169,7 @@
   }
 
   function emitPropertyValue(propertyId: string, value: any) {
-    onChange?.(
+    return onChange?.(
       new CustomEvent("change", {
         detail: {
           id: propertyId,
@@ -272,9 +272,7 @@
               isPropertiesPaneContext={isRenderAsColumn}
               {isReadOnlyMode}
               {parentBgIndex}
-              onChange={(e) => {
-                emitPropertyValue(property.id, e.detail);
-              }}
+              onChange={(e) => emitPropertyValue(property.id, e.detail)}
               {onNewOption}
               {onConfigChange}
             />

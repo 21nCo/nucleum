@@ -1,4 +1,10 @@
+<script module lang="ts">
+  const attemptedDefaultScales = new Set<string>();
+</script>
+
 <script lang="ts">
+  import { datafn } from "@nucleum/datafn/datafn.store";
+  import { logger } from "@nucleum/client/runtime/logging/logger";
   import type { IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
   import { TimeScale } from "@21n/shared-utils/datetime/period.type";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
@@ -17,16 +23,22 @@
     $objective.startDate ? new Date($objective.startDate) : new Date()
   );
   const endDate = $derived($objective.endDate ? new Date($objective.endDate) : new Date());
+  const spanScale = $derived(
+    $objective.spanScale ?? ($objective.startDate && $objective.endDate
+      ? resolveDefaultSpanScale(startDate, endDate, activeScales)
+      : undefined)
+  );
 
   $effect(() => {
-    if (!$objective.spanScale && $objective.startDate && $objective.endDate) {
-    const spanScale = resolveDefaultSpanScale(startDate, endDate, activeScales);
-    if (spanScale) {
-      objective.modify({
-        spanScale
-      });
-    }
-    }
+    if ($objective.spanScale || !spanScale) return;
+    const key = JSON.stringify([
+      datafn.currentNamespace(), objective.id.toString(), startDate.getTime(), endDate.getTime()
+    ]);
+    if (attemptedDefaultScales.has(key)) return;
+    attemptedDefaultScales.add(key);
+    void objective.modify({ spanScale }).catch((error) => {
+      logger.error({ at: "TimelineCard.saveDefaultSpanScale", error });
+    });
   });
 
   function handleStartDateChange(e: CustomEvent) {
@@ -70,7 +82,7 @@
   <Divider />
   <div class="flex flex-col gap-2">
     <div class="relative px-6">
-      <TimelineCardAxis {startDate} {endDate} spanScale={$objective.spanScale} />
+      <TimelineCardAxis {startDate} {endDate} {spanScale} />
     </div>
   </div>
 
@@ -85,7 +97,7 @@
         ]}
         start={new Date($objective.startDate)}
         end={new Date($objective.endDate)}
-        spanScale={$objective.spanScale}
+        {spanScale}
         onChange={handleSpanChange}
       />
     </div>
