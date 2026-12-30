@@ -5,6 +5,7 @@
   import type { Component } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import { isValidString } from "@21n/shared-utils/text.utils";
   import ResultItem from "@nucleum/surfaces/commandBar/ResultItem.svelte";
   import type { IResource } from "@nucleum/datafn/resource.type";
   import TextWithHoverTooltip from "@21n/ui/elements/text/TextWithHoverTooltip.svelte";
@@ -53,13 +54,13 @@
     results = [];
     selectedIndex = 0;
   }
-  let latestSearch = 0;
   const debouncedSearch = debouncer(searchResources, 500);
   $effect(() => {
     search;
     action;
     componentParams;
-    latestSearch++;
+    resetSearch();
+    isSearchInProgress = Boolean(action.searchActionParams?.searchCallback);
     const controller = new AbortController();
     debouncedSearch(controller.signal);
     return () => {
@@ -67,29 +68,34 @@
       debouncedSearch.cancel();
     };
   });
-  /** Shows the results of the current input and ignores those of older ones. */
+  /**
+   * Shows the results of the current input and ignores those of older ones.
+   * Only a blank input lists recent records, which can still arrive later.
+   */
   async function searchResources(signal: AbortSignal) {
-    const currentSearch = latestSearch;
     try {
-      resetSearch();
       if (!action.searchActionParams?.searchCallback) return;
-      isSearchInProgress = true;
-      selectedIndex = 0;
       if (action.searchActionParams?.searchCallback) {
         const searchResults = await action.searchActionParams.searchCallback(
           search,
           componentParams,
-          (lateResults) => {
-            if (!signal.aborted && currentSearch === latestSearch) showLateResults(lateResults);
-          },
-          signal
+          ...(isValidString(search)
+            ? []
+            : [
+                (lateResults: SearchActionResult[]) => {
+                  if (!signal.aborted) showLateResults(lateResults);
+                },
+                signal
+              ] as const)
         );
-        if (signal.aborted || currentSearch !== latestSearch) return;
+        if (signal.aborted) return;
+        selectedIndex = 0;
         results = Array.isArray(searchResults) ? searchResults : [];
       }
-      isSearchInProgress = false;
     } catch (e) {
       logger.error({ at: "Cmd bar - SearchActionResults", error: e });
+    } finally {
+      if (!signal.aborted) isSearchInProgress = false;
     }
   }
   /** Replaces the shown results and keeps the selected one selected. */
@@ -167,6 +173,6 @@
     isLoadingState={isSearchInProgress}
     size={Size.sm}
     loadingText="searching..."
-    subText="No matches found!"
+    subText={action.searchActionParams?.emptyMessage ?? "No matches found!"}
   />
 {/if}

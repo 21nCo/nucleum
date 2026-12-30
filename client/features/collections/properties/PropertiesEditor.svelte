@@ -383,7 +383,7 @@
         <Table3
           id={tableId}
           isStyled={true}
-          width="min-w-[60rem]"
+          width="min-w-240"
           addAction="add property"
           actions={[
             { action: TableCellDefaultAction.REMOVE, index: 0 },

@@ -13,6 +13,7 @@
   import { onMount } from "svelte";
 
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
 
   const ACCOUNT_SETTINGS_LABEL = "Account & settings";
 
@@ -61,12 +62,12 @@
 
 </script>
 
-<button
+<UnstyledButton
   data-testid="topnav-account-settings"
   aria-label={ACCOUNT_SETTINGS_LABEL}
-  data-drawer-focus-fallback
+  data-drawer-focus-fallback=""
   class={cn(
-    "chrome-joins-below group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-chrome-line app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
+    "chrome-joins-below group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-chrome-line app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-(--app-control-radius)",
     !action && {
       "px-[0.72rem]": isHideMenuLabels,
       "px-[1.72rem]": !isHideMenuLabels
@@ -93,8 +94,8 @@
     <div class="px-1">
       <div
         class={cn("flex items-center gap-2 rounded-full overflow-hidden", {
-          "outline outline-ags1 group-hover:brightness-110": isSubscriber,
-          "hover:outline group-hover:outline-brs3": !isSubscriber
+          "outline-solid outline-ags1 group-hover:brightness-110": isSubscriber,
+          "hover:outline-solid group-hover:outline-brs3": !isSubscriber
         })}
         use:tooltip={{
           text: ACCOUNT_SETTINGS_LABEL
@@ -112,4 +113,4 @@
       {@render logo?.()}
     </div>
   {/if}
-</button>
+</UnstyledButton>

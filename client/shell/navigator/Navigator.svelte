@@ -46,6 +46,8 @@
     type AccessTrail
   } from "@nucleum/shell/navigator/access-trail";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
   import { navigatorSearch } from "@nucleum/shell/navigator/navigator-search";
   import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
@@ -431,16 +433,21 @@
 
 {#snippet sectionToggle(key: string, hiddenCount: number)}
   {#if hiddenCount > 0 || isSectionExpanded(key)}
-    <button
-      type="button"
-      class="self-start px-1.5 h-6 rounded-md text-b3 text-fgs3 hover:bg-bgs3 hover:text-fgs1"
-      aria-expanded={isSectionExpanded(key)}
-      data-testid="navigator-section-toggle"
-      data-section={key}
-      onclick={() => toggleSection(key)}
-    >
-      {isSectionExpanded(key) ? "Show less" : `Show ${hiddenCount} more`}
-    </button>
+    <div class="self-start" data-section={key}>
+      <Button
+        style={ButtonStyle.PLAIN}
+        size={Size.xs}
+        isFixedHeight
+        class="group/toggle hover:bg-bgs3"
+        ariaExpanded={isSectionExpanded(key)}
+        testId="navigator-section-toggle"
+        onclick={() => toggleSection(key)}
+      >
+        <span class="text-b3 text-fgs3 group-hover/toggle:text-fgs1">
+          {isSectionExpanded(key) ? "Show less" : `Show ${hiddenCount} more`}
+        </span>
+      </Button>
+    </div>
   {/if}
 {/snippet}
 
@@ -504,7 +511,7 @@
         </div>
         {#if row.index === activeIndex}
           <span
-            class="shrink-0 px-1.5 py-0.5 rounded-sm app-rounded:rounded-full bg-aps1 text-b4 font-semibold text-abg"
+            class="shrink-0 px-1.5 py-0.5 rounded-xs app-rounded:rounded-full bg-aps1 text-b4 font-semibold text-abg"
             >here</span
           >
         {/if}
@@ -558,14 +565,15 @@
           data-testid="navigator-current-trail"
         >
           {#snippet endTrail()}
-            <button
-              type="button"
-              class="shrink-0 text-b3 font-medium text-aps1 hover:underline"
-              data-testid="navigator-end-trail"
+            <Button
+              style={ButtonStyle.PLAIN}
+              variant={ButtonVariant.PRIMARY}
+              class="shrink-0"
+              testId="navigator-end-trail"
               onclick={() => navigation.endAccessTrail()}
             >
-              End trail
-            </button>
+              <span class="text-b3 font-medium hover:underline">End trail</span>
+            </Button>
           {/snippet}
           {@render band(resolveCurrentTrailBandLabel(currentTrail), endTrail)}
           <div
@@ -597,15 +605,18 @@
       <section class="flex flex-col shrink-0" data-testid="navigator-frequent">
         {#if frequentContext}
           {#snippet clearContext()}
-            <button
-              type="button"
-              aria-label="Show frequently accessed everywhere"
-              class="flex items-center justify-center h-6 w-6 shrink-0 rounded-md text-fgs3 hover:bg-bgs3 hover:text-fgs1"
-              use:tooltip={{ text: "Clear context" }}
-              onclick={() => (clearedFrequentContext = frequentContext)}
-            >
-              <Icon icon="cross" size={Size.xs} />
-            </button>
+            <div class="shrink-0" use:tooltip={{ text: "Clear context" }}>
+              <Button
+                style={ButtonStyle.PLAIN}
+                size={Size.xs}
+                isSquare={true}
+                class="hover:bg-bgs3"
+                ariaLabel="Show frequently accessed everywhere"
+                onclick={() => (clearedFrequentContext = frequentContext)}
+              >
+                <Icon icon="cross" size={Size.xs} />
+              </Button>
+            </div>
           {/snippet}
           <div data-testid="navigator-frequent-context">
             {@render band(
@@ -664,19 +675,25 @@
                     />
                   </div>
                   {#if trail.nodes.length > 1}
-                    <button
-                      type="button"
-                      class="flex items-center gap-1 h-6 px-1.5 rounded-md text-b3 text-fgs3 hover:bg-bgs3 hover:text-fgs2 shrink-0"
-                      aria-expanded={isExpanded}
-                      aria-label={`${trail.nodes.length} items in trail`}
+                    <Button
+                      style={ButtonStyle.PLAIN}
+                      size={Size.xs}
+                      isFixedHeight
+                      class="group/count shrink-0 hover:bg-bgs3"
+                      ariaExpanded={isExpanded}
+                      ariaLabel={`${trail.nodes.length} items in trail`}
                       onclick={() => toggleTrail(trail.key)}
                     >
-                      {trail.nodes.length}
-                      <Icon
-                        icon={isExpanded ? "chevron-up" : "chevron-down"}
-                        size={Size.xs}
-                      />
-                    </button>
+                      <span
+                        class="flex items-center gap-1 text-b3 text-fgs3 group-hover/count:text-fgs2"
+                      >
+                        {trail.nodes.length}
+                        <Icon
+                          icon={isExpanded ? "chevron-up" : "chevron-down"}
+                          size={Size.xs}
+                        />
+                      </span>
+                    </Button>
                   {/if}
                 </div>
                 {#if isExpanded}

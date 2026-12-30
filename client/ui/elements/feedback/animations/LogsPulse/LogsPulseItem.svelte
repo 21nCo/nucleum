@@ -4,8 +4,8 @@
     <div class="flex grow gap-1">
       <div class="w-[0.06rem] bg-bgs2"></div>
       <!-- <div class="flex flex-col gap-1 h-full justify-center">
-        <div class="w-12 h-1 rounded-md bg-bgs2 bg-opacity-50"></div>
-        <div class="w-8 h-1 rounded-md bg-bgs2 bg-opacity-50"></div>
+        <div class="w-12 h-1 rounded-md bg-bgs2/50"></div>
+        <div class="w-8 h-1 rounded-md bg-bgs2/50"></div>
       </div> -->
     </div>
     <div class="w-12 h-2 rounded-md bg-bgs2"></div>

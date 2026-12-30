@@ -22,6 +22,6 @@
 {:else}
   <div class="flex w-full items-center justify-between">
     <span class="text-b2">{item.action}</span>
-    <span class="text-b3 text-fgs3 text-opacity-70">{time}</span>
+    <span class="text-b3 text-fgs3/70">{time}</span>
   </div>
 {/if}

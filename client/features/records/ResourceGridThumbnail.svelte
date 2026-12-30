@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   let {
     item,
@@ -23,7 +24,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class={cn("relative flex flex-col w-full rounded-md", {
     "h-full": isMasonry,
     border: !isMasonry && !isHidePreview,
@@ -52,4 +53,4 @@
       {@render bottom?.()}
     </div>
   {/if}
-</button>
+</UnstyledButton>

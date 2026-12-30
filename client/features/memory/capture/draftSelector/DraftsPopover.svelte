@@ -29,13 +29,13 @@
 </script>
 
 <div
-  class="flex flex-col gap-2 w-full bg-bgs1 rounded-md dp:w-[32rem] dp:min-w-[32rem]"
+  class="flex flex-col gap-2 w-full bg-bgs1 rounded-md dp:w-lg dp:min-w-lg"
 >
   <div class="cw:px-2 py-4 px-4">
     <div class="px-2">
       <Text content="Drafts" style={TextStyle.SECTION_HEADING} />
     </div>
-    <div class="flex flex-col gap-1 max-h-[20rem] overflow-y-auto">
+    <div class="flex flex-col gap-1 max-h-80 overflow-y-auto">
       {#each drafts as draft (draft.id.toString())}
         <DraftItem
           {draft}

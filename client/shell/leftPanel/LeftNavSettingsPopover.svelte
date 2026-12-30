@@ -14,7 +14,6 @@
     resolveProductResources,
     shiftResourceInArray
   } from "@nucleum/datafn/resource.utils";
-  import { cn } from "@21n/ui/environment/presentation";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
@@ -109,50 +108,28 @@
       >
         {#each resources as resource, index (resource.id)}
           <div
-            class="flex items-center justify-between py-1 px-1 hover:bg-bgs2 rounded transition-colors"
+            class="flex items-center gap-2 py-1 px-1 hover:bg-bgs2 rounded-sm transition-colors"
             draggable="true"
             data-index={index}
             data-id={resource.id}
             data-testid="leftnav-pin-resource"
           >
-            <div class="flex items-center gap-2">
-              <span
-                class="cursor-grab text-fgs3 flex items-center justify-center"
-              >
-                <Icon icon="rearrange" size={Size.sm} />
-              </span>
-              <span class="text-fgs2">{resource.name}</span>
-            </div>
-            <label class="relative inline-block w-10 h-5 cursor-pointer">
-              <input
-                type="checkbox"
-                class="opacity-0 w-0 h-0"
-                checked={resource.isPinned}
-                onchange={() => {
-                  resource.isPinned = !resource.isPinned;
-                  persistChanges();
-                }}
-              />
-              <span
-                class={cn(
-                  "absolute cursor-pointer inset-0 rounded-full transition-colors duration-200",
-                  {
-                    "bg-aps1": resource.isPinned,
-                    "bg-bgs4": !resource.isPinned
-                  }
-                )}
-              >
-                <span
-                  class={cn(
-                    "absolute left-0.5 bottom-0.5 w-4 h-4 rounded-full transition-transform duration-200",
-                    {
-                      "transform translate-x-5 bg-bgs1": resource.isPinned,
-                      "bg-fgs3": !resource.isPinned
-                    }
-                  )}
-                ></span>
-              </span>
-            </label>
+            <span
+              class="cursor-grab text-fgs3 flex items-center justify-center"
+            >
+              <Icon icon="rearrange" size={Size.sm} />
+            </span>
+            <SwitchInput
+              label={{ label: resource.name }}
+              isExpanded={true}
+              isStandalone={true}
+              checked={resource.isPinned}
+              size={Size.sm}
+              onChange={(event) => {
+                resource.isPinned = event.detail;
+                persistChanges();
+              }}
+            />
           </div>
         {/each}
       </div>

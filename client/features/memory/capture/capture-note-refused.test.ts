@@ -226,6 +226,35 @@ describe("Capture when the store does not take the note", () => {
     expect(shownErrors()).toEqual([noteError]);
   });
 
+  it("shows the failed save message when the connection's account is refused", async () => {
+    const refusal = { code: "ACCOUNT_MISMATCH" };
+    mocks.nodeMutate.mockRejectedValue(new Error("Save refused", { cause: refusal }));
+
+    expect(await capture.save()).toBe(false);
+    await settle();
+
+    expect(shownErrors()).toEqual([noteError]);
+    expect(draftDeletes()).toEqual([]);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an account refusal", { code: "ACCOUNT_MISMATCH" }, false],
+    ["another failure", failure, true]
+  ])("shows the paste failure and handles the log for %s", async (_name, cause, logged) => {
+    const { clipboard } = await import("./capture.store");
+    mocks.nodeMutate.mockRejectedValue(cause);
+    clipboard.set({
+      file: textFile("application/pdf", "fake.pdf"),
+      contentType: NodeType.PDF
+    });
+
+    await capture.onClipboard();
+
+    expect(shownErrors()).toEqual(["Failed to paste. Please try again."]);
+    expect(vi.mocked(logger.error).mock.calls).toHaveLength(logged ? 1 : 0);
+  });
+
   it.each([CaptureMethod.AUDIO, CaptureMethod.CAMERA, CaptureMethod.UPLOAD])(
     "does not save an empty note from the shortcut during %s",
     async (method) => {

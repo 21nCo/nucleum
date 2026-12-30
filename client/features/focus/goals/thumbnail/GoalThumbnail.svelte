@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -26,6 +27,7 @@
     size = Size.md,
     accessPoint = ResourceAccessPoint.BROWSER,
     accessPointId,
+    collectionId = undefined,
     isApplyCustomColor = false,
     isDraggable = false,
     visibleProps = [],
@@ -37,6 +39,8 @@
     size?: Size.sm | Size.md;
     accessPoint?: ResourceAccessPoint;
     accessPointId: string;
+    /** Collection the objective is shown in, offered to its menu for moving. */
+    collectionId?: string;
     isApplyCustomColor?: boolean;
     isDraggable?: boolean;
     visibleProps?: IProperty[];
@@ -60,7 +64,8 @@
 </script>
 
 <ResourceThumbnailBase
-  menuResolver={(record, point) => resolveObjectiveContextMenu(record, point)}
+  menuResolver={(record, point) =>
+    resolveObjectiveContextMenu(record, point, { collectionId })}
   bind:item
   {accessPoint}
   {accessPointId}
@@ -87,7 +92,7 @@
           }
         )}
       >
-        <button
+        <UnstyledButton
           class={cn(
             "flex w-full items-center truncate",
             visibleProps.length === 0 && "h-16"
@@ -111,7 +116,7 @@
           {#if accessPoint === ResourceAccessPoint.PICKER}
             <FocusItemPickOverlay {isHovering} {item} />
           {/if}
-        </button>
+        </UnstyledButton>
       </div>
     {:else if arrangement === Arrangement.GRID}
       <ResourceGridThumbnail

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import {
     colorSchemeVariantFamilies,
     colorSchemeVariantLabel,
@@ -77,7 +78,7 @@
 
 <div
   bind:this={container}
-  class="flex flex-col w-full max-h-[26rem] bg-bgs1 border border-brs3 rounded-md overflow-hidden"
+  class="flex flex-col w-full max-h-104 bg-bgs1 border border-brs3 rounded-md overflow-hidden"
   data-testid="color-scheme-family-list"
   role="presentation"
   onkeydown={onKeydown}
@@ -107,7 +108,7 @@
         </div>
         {#each group.families as family (family.id)}
           {@const isSelected = family.id === currentFamilyId}
-          <button
+          <UnstyledButton
             type="button"
             role="option"
             aria-selected={isSelected}
@@ -136,7 +137,7 @@
             <span class="flex-1 truncate text-fgs1"
               >{colorSchemeVariantLabel(family, variant)}</span
             >
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
     {:else}

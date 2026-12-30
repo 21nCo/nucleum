@@ -73,8 +73,8 @@
         {@const sheet = sheets[index]}
         <div
           class={cn(
-            "userdata absolute h-3/4 flex flex-col gap-1.5 p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
-            $shape.isRounded ? "rounded-lg" : "rounded",
+            "userdata absolute h-3/4 flex flex-col gap-1.5 p-2.5 bg-bgs1 border border-brs2 shadow-xs transition-transform duration-200",
+            $shape.isRounded ? "rounded-lg" : "rounded-sm",
             sheets.length === 1 ? sheetPlacement[1] : sheetPlacement[index]
           )}
         >
@@ -82,12 +82,12 @@
             <PreviewMedia
               item={sheet}
               image={images[sheet.id]}
-              class="relative -mx-1.5 -mt-1.5 h-10 shrink-0 rounded-sm"
+              class="relative -mx-1.5 -mt-1.5 h-10 shrink-0 rounded-xs"
             />
           {:else}
             <PreviewGlyph item={sheet} size={Size.sm} />
           {/if}
-          <span class="text-b4 text-fgs2 line-clamp-2 break-words">
+          <span class="text-b4 text-fgs2 line-clamp-2 wrap-break-word">
             {sheet.label}
           </span>
         </div>

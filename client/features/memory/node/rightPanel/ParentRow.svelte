@@ -53,7 +53,7 @@
       style={ButtonStyle.GHOST}
       variant={ButtonVariant.SECONDARY}
       isExpandToFullWidth={true}
-      class="!h-auto !justify-between gap-3 px-3 py-2"
+      class="h-auto! justify-between! gap-3 px-3 py-2"
       onclick={open}
     >
       <span class="flex items-center gap-2.5 min-w-0 text-left">
@@ -76,7 +76,7 @@
       isBoxed={true}
       isExpandToFullWidth={true}
       tooltip={kind ? `Open ${kind.toLowerCase()}` : "Open"}
-      class="!h-auto !justify-between gap-3 min-w-0 px-3 py-2"
+      class="h-auto! justify-between! gap-3 min-w-0 px-3 py-2"
       onclick={open}
     >
       <span class="flex items-center gap-2.5 min-w-0 text-left">

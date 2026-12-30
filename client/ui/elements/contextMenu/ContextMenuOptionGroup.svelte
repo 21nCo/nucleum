@@ -75,8 +75,8 @@
             disabled={item.isDisabled}
             tabindex={index === tabStop ? 0 : -1}
             data-option-value={item.value}
-            class={cn("px-2.5 py-1 rounded text-b3 whitespace-nowrap", {
-              "bg-bgs1 text-fgs1 font-medium shadow-sm ring-1 ring-brs3": isActive,
+            class={cn("px-2.5 py-1 rounded-sm text-b3 whitespace-nowrap", {
+              "bg-bgs1 text-fgs1 font-medium shadow-xs ring-1 ring-brs3": isActive,
               "text-fgs2 hover:text-fgs1": !isActive && !item.isDisabled,
               "text-fgs4 cursor-not-allowed": item.isDisabled
             })}

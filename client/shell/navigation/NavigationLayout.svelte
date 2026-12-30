@@ -141,6 +141,7 @@
     })}
     data-testid="overlay-layer"
     data-overlay={path}
+    data-layer-covered={popId && !isPageCovered ? "" : undefined}
   >
     <ContextZonePaneScope id="overlay" layer={ContextZoneLayer.OVERLAY}>
       <ComponentResolver {path} params={{ isInline: true }} />
@@ -170,8 +171,8 @@
         <div
           class={cn(
             "shell-main min-w-0 flex-grow relative",
-            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-[var(--app-panel-radius)] app-framed:mr-[var(--app-shell-gap)] app-framed:mb-[var(--app-shell-gap)]",
-            { "app-framed:ml-[var(--app-shell-gap)]": !isLeftNavShown }
+            "app-framed:overflow-hidden app-framed:bg-bgs1 app-framed:rounded-(--app-panel-radius) app-framed:mr-(--app-shell-gap) app-framed:mb-(--app-shell-gap)",
+            { "app-framed:ml-(--app-shell-gap)": !isLeftNavShown }
           )}
           inert={isPanelSheetShown}
           aria-hidden={isPanelSheetShown ? "true" : undefined}
@@ -186,6 +187,7 @@
               data-full-screen={isPageFullScreen ? "true" : undefined}
               inert={isPageCovered}
               aria-hidden={isPageCovered ? "true" : undefined}
+              data-layer-covered={isPageCovered ? "" : undefined}
             >
               <div
                 use:pageScroll={popId}
@@ -214,6 +216,7 @@
             class="w-full h-full"
             inert={isBaseCovered}
             aria-hidden={isBaseCovered ? "true" : undefined}
+            data-layer-covered={isBaseCovered ? "" : undefined}
             data-testid="base-page-layer"
             data-layout-ready={isLayoutReady}
           >

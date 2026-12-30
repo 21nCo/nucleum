@@ -22,7 +22,7 @@
   <LeftNavFixed {isRounded} {offlineStatus}>
     {#snippet panel()}
       <div
-        class="app-content h-full overflow-auto relative bg-bgs2 app-framed:[&:has([data-framed-side-panel])]:bg-transparent"
+        class="app-content h-full overflow-auto relative bg-bgs2 has-data-framed-side-panel:app-framed:bg-transparent"
       >
         {#if !isHidePanel && $appStore.currentComponent?.panel}
           {@const PanelComponent = $appStore.currentComponent.panel}

@@ -1,116 +1,179 @@
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
+import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { expect, it, vi } from "vitest";
-import type { IAction } from "@nucleum/shared-state/commands/action.type";
-import SearchActionResults from "./SearchActionResults.svelte";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-Element.prototype.scrollIntoView ??= () => {};
-
-type Result = { id: string; label: string };
-
-it.each(["before", "after"])(
-  "keeps recents of the empty input out when they arrive %s the typed matches",
-  async (arrival) => {
-    let finishRecents: (results: Result[]) => void = () => {};
-    const recents = new Promise<Result[]>((resolve) => {
-      finishRecents = resolve;
-    });
-    const showRecents = async () => {
-      finishRecents([{ id: "node:recent", label: "Fake recent record" }]);
-      await recents;
-      await tick();
-      expect(screen.queryAllByText("Fake recent record")).toEqual([]);
-    };
-    const searchCallback = vi.fn((query: string) =>
-      query
-        ? Promise.resolve([{ id: "node:typed", label: "Fake typed match" }])
-        : recents
-    );
-    const callback = vi.fn();
-    const action = {
-      searchActionParams: { searchCallback, callback }
-    } as unknown as IAction;
-    const { component, rerender } = render(SearchActionResults, {
-      action,
-      search: ""
-    });
-    await waitFor(() => expect(searchCallback).toHaveBeenCalledOnce(), {
-      timeout: 2000
-    });
-
-    await rerender({ search: "typed" });
-    if (arrival === "before") await showRecents();
-    await waitFor(
-      () => expect(screen.queryAllByText("Fake typed match")).not.toEqual([]),
-      { timeout: 2000 }
-    );
-    if (arrival === "after") await showRecents();
-    await component.select();
-    expect(callback.mock.calls[0][0].id).toBe("node:typed");
+const pick = vi.hoisted(() => ({
+  action: "test-pick",
+  type: "SEARCH_CMD",
+  label: "Pick",
+  searchActionParams: {
+    placeholder: "Pick an item",
+    emptyMessage: "Nothing to pick",
+    searchCallback: vi.fn(),
+    callback: vi.fn()
   }
-);
+}));
 
-it("shows late results of the shown input, keeps the selection and ignores older ones", async () => {
-  Element.prototype.animate ??= (() => ({
-    cancel: () => {},
-    currentTime: 0,
-    onfinish: null
-  })) as unknown as Element["animate"];
-  const fake = (name: string) => ({ id: `node:${name}`, label: `Fake ${name}` });
-  let showLate: (results: Result[]) => void = () => {};
-  const searchCallback = vi.fn(
-    async (query: string, _: unknown, onLateResults: typeof showLate) => {
-      if (query) return [fake("typed")];
-      showLate = onLateResults;
-      return [fake("first"), fake("second")];
+vi.mock("@nucleum/shared-state/commands/command-host", () => ({
+  requireCommandHost: () => ({
+    resolveAction: (slug: string) => (slug === pick.action ? pick : null),
+    runAction: vi.fn()
+  })
+}));
+vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
+  keyboardShortcuts: {
+    resolveShortcut: () => ({ shortcut: undefined, modifiers: [] }),
+    subscribe: (run: (value: unknown) => void) => {
+      run({});
+      return () => undefined;
     }
+  }
+}));
+
+import { ActionType } from "@nucleum/client/config/action.type";
+import CommandBar from "./CommandBar.svelte";
+
+const { searchCallback, callback } = pick.searchActionParams;
+const searching = "searching...";
+const item = (name: string) => ({ id: `collection:${name}`, label: name });
+
+/** Opens the picker and returns helpers that type, press keys and pass time. */
+async function openPicker() {
+  const bar = render(CommandBar, {
+    command: pick.action,
+    commandType: ActionType.SEARCH_CMD
+  });
+  await tick();
+  const input = bar.getByTestId("command-bar-input");
+  const wait = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await tick();
+  };
+  return {
+    ...bar,
+    wait,
+    type: (value: string) => fireEvent.input(input, { target: { value } }),
+    press: async (key: string) => {
+      await fireEvent.keyDown(input, { key });
+      await wait(0);
+    }
+  };
+}
+
+type HeldSearch = {
+  resolve: (results: unknown[]) => void;
+  reject: (error: Error) => void;
+};
+
+/** Makes each search wait until the test answers it by its text. */
+function holdSearches() {
+  const held = new Map<string, HeldSearch>();
+  searchCallback.mockImplementation(
+    (text: string) =>
+      new Promise<unknown[]>((resolve, reject) => {
+        held.set(text, { resolve, reject });
+      })
   );
-  const callback = vi.fn();
-  const action = {
-    searchActionParams: { searchCallback, callback }
-  } as unknown as IAction;
-  const { component, rerender } = render(SearchActionResults, {
-    action,
-    search: ""
-  });
-  const isShown = (name: string) =>
-    screen.queryAllByText(`Fake ${name}`).length > 0;
-  await waitFor(() => expect(isShown("second")).toBe(true), { timeout: 2000 });
-  component.moveSelection("down");
-  showLate([fake("late"), fake("first"), fake("second")]);
-  await tick();
-  expect(isShown("late")).toBe(true);
-  await component.select();
-  expect(callback.mock.calls[0][0].id).toBe("node:second");
+  return (text: string) => held.get(text)!;
+}
 
-  await rerender({ search: "typed" });
-  await waitFor(() => expect(isShown("typed")).toBe(true), { timeout: 2000 });
-  showLate([fake("late")]);
-  await tick();
-  expect(isShown("late")).toBe(false);
-});
-
-it("ignores Enter while results load or after a late answer drops the highlight", async () => {
-  let showLate: (results: Result[]) => void = () => {};
-  let finish: (results: Result[]) => void = () => {};
-  const searchCallback = vi.fn((_: string, __: unknown, onLateResults: typeof showLate) => {
-    showLate = onLateResults;
-    return new Promise<Result[]>((resolve) => { finish = resolve; });
+describe("search action results while the text changes", () => {
+  beforeAll(stubCommandBarBrowser);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    searchCallback.mockImplementation(async (text: string) => [
+      item(text || "first"),
+      item(`${text || "first"} second`)
+    ]);
   });
-  const callback = vi.fn();
-  const action = { searchActionParams: { searchCallback, callback } } as unknown as IAction;
-  const { component } = render(SearchActionResults, { action });
-  await waitFor(() => expect(searchCallback).toHaveBeenCalledOnce(), { timeout: 2000 });
-  await expect(component.select()).resolves.toBeUndefined();
-  finish([{ id: "node:first", label: "First choice" }]);
-  await screen.findAllByText("First choice");
-  const replacement = { id: "node:replacement", label: "Replacement choice" };
-  showLate([]);
-  component.moveSelection("down");
-  showLate([replacement]);
-  await component.select();
-  expect(callback).not.toHaveBeenCalled();
-  component.moveSelection("down");
-  await component.select();
-  expect(callback).toHaveBeenCalledWith(replacement, undefined);
+  afterEach(() => {
+    vi.useRealTimers();
+    searchCallback.mockReset();
+    callback.mockReset();
+  });
+
+  it("searches after the wait and selects the highlighted result with Enter", async () => {
+    const bar = await openPicker();
+    await bar.type("work");
+    await bar.wait(500);
+    expect(searchCallback).toHaveBeenCalledExactlyOnceWith("work", undefined);
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
+
+    await bar.press("ArrowDown");
+    await bar.press("Enter");
+    expect(callback).toHaveBeenCalledExactlyOnceWith(item("work second"), undefined);
+  });
+
+  it("selects nothing with Enter until the changed text has been searched", async () => {
+    const bar = await openPicker();
+    await bar.wait(500);
+    expect(bar.queryAllByText("first")).not.toHaveLength(0);
+
+    await bar.type("work");
+    expect(bar.queryAllByText("first")).toHaveLength(0);
+    expect(bar.queryAllByText(searching)).not.toHaveLength(0);
+    expect(bar.queryAllByText("Nothing to pick")).toHaveLength(0);
+    await bar.wait(499);
+    await bar.press("Enter");
+    expect(callback).not.toHaveBeenCalled();
+
+    await bar.wait(1);
+    await bar.press("Enter");
+    expect(callback).toHaveBeenCalledExactlyOnceWith(item("work"), undefined);
+  });
+
+  it.each([
+    { reply: "a late reply", settle: (old: HeldSearch) => old.resolve([item("old")]) },
+    { reply: "a late failure", settle: (old: HeldSearch) => old.reject(new Error("Test search failed")) }
+  ])("ignores $reply of an older search", async ({ settle }) => {
+    const search = holdSearches();
+    const bar = await openPicker();
+    await bar.type("old");
+    await bar.wait(500);
+    await bar.type("new");
+    await bar.wait(500);
+
+    settle(search("old"));
+    await bar.wait(0);
+    expect(bar.queryAllByText(searching)).not.toHaveLength(0);
+    expect(bar.queryAllByText("old")).toHaveLength(0);
+
+    search("new").resolve([item("new")]);
+    await bar.wait(0);
+    expect(bar.queryAllByText("new")).not.toHaveLength(0);
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
+  });
+
+  it("keeps the newer results when the older reply comes last", async () => {
+    const search = holdSearches();
+    const bar = await openPicker();
+    await bar.type("old");
+    await bar.wait(500);
+    await bar.type("new");
+    await bar.wait(500);
+    search("new").resolve([item("new")]);
+    await bar.wait(0);
+    search("old").resolve([item("old")]);
+    await bar.wait(0);
+
+    expect(bar.queryAllByText("old")).toHaveLength(0);
+    await bar.press("Enter");
+    expect(callback).toHaveBeenCalledExactlyOnceWith(item("new"), undefined);
+  });
+
+  it("stops searching after an error", async () => {
+    searchCallback.mockRejectedValue(new Error("Test search failed"));
+    const bar = await openPicker();
+    await bar.wait(500);
+    expect(bar.queryAllByText(searching)).toHaveLength(0);
+    expect(bar.queryAllByText("Nothing to pick")).not.toHaveLength(0);
+  });
+
+  it("drops a waiting search when the bar closes", async () => {
+    const bar = await openPicker();
+    bar.unmount();
+    await bar.wait(500);
+    expect(searchCallback).not.toHaveBeenCalled();
+  });
 });

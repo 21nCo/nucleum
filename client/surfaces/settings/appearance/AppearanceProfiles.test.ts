@@ -28,7 +28,10 @@ vi.mock("@nucleum/shared-state/appearance/appearance-profiles", () => ({
 vi.mock("@nucleum/shared-state/notifications/notification.store", () => ({
   toasts: { error: mocks.toastError }
 }));
-vi.mock("@21n/ui/actions/popover.action", () => ({
+vi.mock("@21n/ui/actions/popover.action", async (importOriginal) => ({
+  tooltip:
+    (await importOriginal<typeof import("@21n/ui/actions/popover.action")>())
+      .tooltip,
   popover: (_node: HTMLElement, params: { id: string }) => {
     mocks.menus.set(params.id, params);
     return {

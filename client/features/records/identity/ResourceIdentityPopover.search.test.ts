@@ -190,6 +190,25 @@ describe("ResourceIdentityPopover collection search", () => {
     );
   });
 
+  it("focuses the collection combobox outside any interactive trigger", async () => {
+    const view = await openSearch("Old team");
+    const field = view.getByRole("combobox", {
+      name: "Find or create a collection"
+    });
+    expect(document.activeElement).toBe(field);
+    expect(field.parentElement?.closest("button, [role='button']")).toBeNull();
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+  });
+
+  it("puts the placeholder color token on the collection search input", async () => {
+    const view = await openSearch("");
+    const field = view.getByRole("combobox", {
+      name: "Find or create a collection"
+    });
+    expect(field.classList.contains("placeholder:text-fgs3")).toBe(true);
+  });
+
   it("offers no Create for a name too many collections contain, and asks for more of it", async () => {
     const { CollectionNameUndecidedError } = await import(
       "@nucleum/features/records/identity/identity-collections"
@@ -203,6 +222,37 @@ describe("ResourceIdentityPopover collection search", () => {
     expect(view.getByTestId("resource-identity-name-undecided")).toBeTruthy();
     expect(view.getByTestId("resource-identity-choice").textContent).toContain(
       "Old team"
+    );
+  });
+
+  it("moves through the choices with the arrow keys, starts over on typing and creates on Enter", async () => {
+    const onLink = vi.fn(async () => undefined);
+    const onCreateCollection = vi.fn(async () => ({ id: "collection:new" }));
+    const view = await openSearch("Old");
+    await view.rerender({ onLink, onCreateCollection });
+    mocks.recent.at(-1)!.resolve([]);
+    answerSearch(OLD);
+    await settle();
+    const field = view.getByTestId("resource-identity-search");
+    const highlighted = () =>
+      document.getElementById(field.getAttribute("aria-activedescendant")!)
+        ?.dataset.testid;
+    expect(highlighted()).toBe("resource-identity-choice");
+    await fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(highlighted()).toBe("resource-identity-create");
+
+    await fireEvent.input(field, { target: { value: "Old t" } });
+    answerSearch(OLD);
+    await settle();
+    expect(highlighted()).toBe("resource-identity-choice");
+
+    await fireEvent.keyDown(field, { key: "ArrowUp" });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    expect(onCreateCollection).toHaveBeenCalledWith("Old t", Resource.node);
+    expect(onLink).toHaveBeenCalledWith("collection:new");
+    expect(document.activeElement).toBe(
+      view.getByTestId("resource-identity-add")
     );
   });
 });

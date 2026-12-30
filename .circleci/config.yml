@@ -53,67 +53,25 @@ jobs:
           paths:
             - .
 
-  lint:
+  # After a merge to dev: the text button bundle check and the release builds. Nothing is persisted or stored.
+  release-builds:
     executor: node-executor
     steps:
-      - attach_workspace:
-          at: ~/project
+      - checkout:
+          method: full
+      - install-deps
       - run:
-          name: Run static workspace checks
-          command: |
-            if [[ "$CIRCLE_BRANCH" == dev ]]; then
-              export INLINE_COMMENTS_BASE=HEAD^
-            fi
-            npm run check:static
-
-  type-check:
-    executor: node-executor
-    steps:
-      - attach_workspace:
-          at: ~/project
+          name: Check the text button bundle
+          command: npm run check:text-button-bundle
       - run:
-          name: Run app checks (type/schema validation)
-          command: npm run check:apps
-      - run:
-          name: Type-check the interfaces edge
-          command: npm --workspace @21n/interfaces-edge run typecheck
-
-  test:
-    executor: node-executor
-    steps:
-      - attach_workspace:
-          at: ~/project
-      - run:
-          name: Run Vitest unit tests with coverage
-          command: npm run test
-      - store_artifacts:
-          path: coverage
-          destination: coverage
-
-  build:
-    executor: node-executor
-    steps:
-      - attach_workspace:
-          at: ~/project
-      - run:
-          name: Build account service and app products
+          name: Build account service, Memotron and Pointron
           command: |
             npm --workspace @21n/account-service run build
-            npm run build:nucleus
             npm run build:memotron
             npm run build:pointron
           environment:
             NODE_OPTIONS: "--max-old-space-size=8192"
             NODE_ENV: production
-      - store_artifacts:
-          path: apps/nucleus/build
-          destination: nucleus
-      - store_artifacts:
-          path: apps/memotron/build
-          destination: memotron
-      - store_artifacts:
-          path: apps/pointron/build
-          destination: pointron
 
   # Nightly Playwright app smoke (tests/smoke) for one product: builds the product, serves the static build and runs
   # that product's Playwright project with the bundled Chromium. Nucleum runs this way in the GitHub `Tests` workflow
@@ -172,30 +130,14 @@ parameters:
     default: false
 
 workflows:
+  # Only on dev: pull requests and the merge queue are checked by the GitHub and Depot workflows.
   ci:
     when:
-      not: << pipeline.parameters.run-nightly >>
+      and:
+        - equal: [dev, << pipeline.git.branch >>]
+        - not: << pipeline.parameters.run-nightly >>
     jobs:
-      - install
-
-      # lint and type-check run in parallel after install
-      - lint:
-          requires:
-            - install
-      - type-check:
-          requires:
-            - install
-
-      # tests run after lint and type-check pass
-      - test:
-          requires:
-            - lint
-            - type-check
-
-      # build runs after tests pass
-      - build:
-          requires:
-            - test
+      - release-builds
 
   nightly:
     triggers:
@@ -229,8 +171,9 @@ workflows:
 # deploy:
 #   executor: node-executor
 #   steps:
-#     - attach_workspace:
-#         at: ~/project
+#     - checkout:
+#         method: full
+#     - install-deps
 #     - run:
 #         name: Deploy
 #         command: |
@@ -246,9 +189,8 @@ workflows:
 # To add deploy to the workflow, append to the ci workflow jobs list:
 #   - deploy:
 #       requires:
-#         - build
+#         - release-builds
 #       filters:
 #         branches:
 #           only:
-#             - main
 #             - dev

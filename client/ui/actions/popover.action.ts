@@ -42,6 +42,8 @@ interface TooltipParams {
    * touch gets no tooltip at all. Read once, when the action starts.
    */
   isPerPointer?: boolean;
+  /** Clears a pending or visible tooltip when its trigger is activated. */
+  isDismissOnClick?: boolean;
 }
 
 interface TooltipReturn {
@@ -92,6 +94,7 @@ export function tooltip(
     offsetInPx = 10,
     delay = 300,
     disabled = false,
+    isDismissOnClick = false,
     isEnableOnlyOnTruncate = false,
     isLarger = false,
     isAllowTextWrap = false,
@@ -284,9 +287,14 @@ export function tooltip(
     removeTooltip();
   }
 
+  function onClick(): void {
+    if (isDismissOnClick) removeTooltip();
+  }
+
   if (isPerPointer) node.addEventListener("pointerenter", onPointerEnter);
   node.addEventListener("mouseenter", onMouseEnter);
   node.addEventListener("mouseleave", onMouseLeave);
+  node.addEventListener("click", onClick, true);
 
   return {
     update(newParams: TooltipParams): void {
@@ -297,6 +305,7 @@ export function tooltip(
         offsetInPx: nextOffsetInPx = 10,
         delay: nextDelay = 300,
         disabled: nextDisabled = false,
+        isDismissOnClick: nextIsDismissOnClick = false,
         isLarger: nextIsLarger = false,
         isPlainText: nextIsPlainText = false
       } = newParams;
@@ -306,6 +315,7 @@ export function tooltip(
       offsetInPx = nextOffsetInPx;
       delay = nextDelay;
       disabled = nextDisabled;
+      isDismissOnClick = nextIsDismissOnClick;
       isLarger = nextIsLarger;
       isPlainText = nextIsPlainText;
       if (disabled) {
@@ -322,6 +332,7 @@ export function tooltip(
       node.removeEventListener("pointerenter", onPointerEnter);
       node.removeEventListener("mouseenter", onMouseEnter);
       node.removeEventListener("mouseleave", onMouseLeave);
+      node.removeEventListener("click", onClick, true);
       removeTooltip();
     }
   };
@@ -571,7 +582,7 @@ export function popover(node: HTMLElement, params: PopoverParams) {
     const { documentWidth, documentHeight } = documentDimensions();
     if (isRenderAsModalForCW && window.innerWidth < 800) {
       cwModalOverlay = document.createElement("div");
-      cwModalOverlay.className = "fixed inset-0 bg-black bg-opacity-60";
+      cwModalOverlay.className = "fixed inset-0 bg-black/60";
       cwModalOverlay.style.zIndex = "60";
       cwModalOverlay.style.opacity = "0";
       cwModalOverlay.style.transition =

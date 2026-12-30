@@ -147,7 +147,7 @@
         width="16"
         height="10"
         viewBox="0 0 16 10"
-        class={cn("absolute left-1/2 -bottom-[5px] -translate-x-1/2")}
+        class={cn("absolute left-1/2 bottom-[-5px] -translate-x-1/2")}
         xmlns="http://www.w3.org/2000/svg"
       >
         <path
@@ -166,7 +166,7 @@
     class="flex gap-2 items-center {item.isDisabled && 'cursor-not-allowed'}"
   >
     <div
-      class="rounded-full border w-4 h-4 min-w-[1rem] flex items-center justify-center {item.isDisabled
+      class="rounded-full border w-4 h-4 min-w-4 flex items-center justify-center {item.isDisabled
         ? 'border-fgs4'
         : isActive
           ? 'border-aps1'

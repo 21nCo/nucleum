@@ -5,6 +5,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import { removeDuplicatesFilter } from "@nucleum/datafn/resource.utils";
@@ -125,7 +126,7 @@
             alt={image.alt_description || "Unsplash photo"}
             class="w-full notouch:h-full touch:flex-1 touch:min-h-0 object-cover"
           />
-          <button
+          <UnstyledButton
             type="button"
             class="notouch:absolute bottom-0 inset-x-0 p-2 notouch:bg-bgs2 text-fgs2 text-b3 notouch:opacity-0 notouch:group-hover:opacity-100 notouch:transition-opacity notouch:hover:underline touch:underline truncate"
             onclick={(event) => {
@@ -137,7 +138,7 @@
             }}
           >
             by {image.user.name}
-          </button>
+          </UnstyledButton>
         </div>
       {/each}
       <ScrollViewBottomSpacer />

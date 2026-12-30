@@ -1,13 +1,16 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { topBarDropdown } from "@nucleum/shell/topNav/top-bar-dropdown";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { hoverable } from "@21n/ui/actions/hover.action";
   import { popover } from "@21n/ui/actions/popover.action";
+  import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
   import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -108,47 +111,47 @@
       onDismiss: () => (isOpeningMenuOpen = false)
     }}
   >
-    <button
+    <UnstyledButton
       aria-label={accessibleLabel}
       aria-pressed={isExpanded ? true : undefined}
       class={cn("relative flex items-center gap-1 h-full transition-colors", {
         "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-chrome-cell-line":
           !isExpanded,
-        "app-framed:h-10 app-framed:border-transparent app-framed:hover:border-transparent app-framed:rounded-[var(--app-control-radius)]":
+        "app-framed:h-10 app-framed:border-transparent hover:app-framed:border-transparent app-framed:rounded-(--app-control-radius)":
           !isExpanded,
         "app-framed:w-10 app-framed:min-w-10 app-framed:px-0":
           !isExpanded && !label,
         "w-full justify-start gap-2 px-4 text-fgs1 shadow-[inset_0_-2px_0_0_rgb(var(--colors-aps1))]":
           isExpanded,
-        "app-framed:h-10 app-framed:shadow-none app-framed:bg-bgs3 app-framed:rounded-[var(--app-control-radius)]":
+        "app-framed:h-10 app-framed:shadow-none app-framed:bg-bgs3 app-framed:rounded-(--app-control-radius)":
           isExpanded,
         "hover:bg-bgs3-striped hover:text-fgs1": !isActive,
         "text-fgs2": !isActive && !isExpanded,
         "bg-aps3 text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]": isActive && !isExpanded
       })}
-      use:hoverable={{
+      {@attach fromAction(hoverable, () => ({
         onHover: (val) => {
           queueMicrotask(() => {
             isHovered = val;
           });
         }
-      }}
-      use:popover={{
+      }))}
+      {@attach fromAction(popover, () => ({
         content: hasTooltip ? ButtonTooltip : "",
         triggerMethod: hasTooltip ? [PopoverTriggerMethod.HOVER] : [],
         placement: Placement.BottomCenter,
         offsetInPx: 5,
         isSecondary: true,
-        id: `topnav-menu-tooltip-popover-${data.icon || "default"}`,
+        id: `topnav-menu-tooltip-popover-${data?.icon || "default"}`,
         componentProps: hasTooltip
           ? {
-              tooltip: tooltip ?? label ?? data.label,
+              tooltip: tooltip ?? label ?? data?.label,
               shortcut,
               parentBgIndex: 2,
               size: Size.sm
             }
           : {}
-      }}
+      }))}
       onclick={handleClick}
       oncontextmenu={handleContextMenu}
     >
@@ -169,23 +172,24 @@
       {/if}
       {#if isExpanded}
         <span
-          class="absolute inset-0 flex items-center justify-end pr-4 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
+          class="absolute inset-0 flex items-center justify-end pr-4 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 hover:opacity-100 transition-opacity mask-[linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
           data-testid="panel-action-close-hint"
           aria-hidden="true"
         >
           Click to close
         </span>
       {/if}
-    </button>
+    </UnstyledButton>
     {#if isOpeningMenuOpen}
       <div
         role="menu"
         aria-label={`${accessibleLabel} opening`}
         data-testid="quick-action-opening-menu"
-        class="absolute right-0 top-full mt-1 z-[60] w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
+        class="absolute right-0 top-full mt-1 w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
+        style:z-index={POPOVER_Z_INDEX}
       >
         {#each openingOptions as option (option.mode)}
-          <button
+          <UnstyledButton
             type="button"
             role="menuitemradio"
             aria-checked={openingMode === option.mode}
@@ -199,7 +203,7 @@
             {#if openingMode === option.mode}
               <Icon icon="check" size={Size.sm} />
             {/if}
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
     {/if}

@@ -21,7 +21,7 @@
 
 <UnstyledButton
   type="button"
-  class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-sm notouch:hover:bg-bgs2"
+  class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-xs notouch:hover:bg-bgs2"
   aria-label={`Remove ${label}`}
   aria-describedby={hintId}
   {@attach fromAction(tooltip, () => ({

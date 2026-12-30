@@ -76,7 +76,7 @@
             ? 'left-overlay-bgs1'
             : 'left-overlay-bgs2'}"
         />
-        <div class="bg-fgs1 rounded-sm px-4">
+        <div class="bg-fgs1 rounded-xs px-4">
           {formatSeconds(timeRemaining) + " left"}
         </div>
 
@@ -106,8 +106,8 @@
   .right-overlay-bgs2 {
     background-image: linear-gradient(
       to right,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2)) 0%,
+      rgb(var(--colors-bgs2)) 50%,
       transparent 100%
     );
   }
@@ -115,15 +115,15 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
-      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2)) 50%,
+      rgb(var(--colors-bgs2)) 100%
     );
   }
   .right-overlay-bgs1 {
     background-image: linear-gradient(
       to right,
-      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 0%,
-      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs1)) 0%,
+      rgb(var(--colors-bgs1)) 50%,
       transparent 100%
     );
   }
@@ -131,8 +131,8 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 50%,
-      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs1)) 50%,
+      rgb(var(--colors-bgs1)) 100%
     );
   }
 </style>

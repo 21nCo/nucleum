@@ -50,4 +50,16 @@ describe("TextInput controls", () => {
       true
     );
   });
+
+  it.each(["text", "password", "number"])(
+    "allows a %s input to opt out of the tab order",
+    async (type) => {
+      const { rerender } = render(TextInput, { type, testId: "field" });
+      const field = screen.getByTestId("field") as HTMLInputElement;
+      expect(field.tabIndex).toBe(0);
+
+      await rerender({ type, testId: "field", tabIndex: -1 });
+      expect(field.tabIndex).toBe(-1);
+    }
+  );
 });

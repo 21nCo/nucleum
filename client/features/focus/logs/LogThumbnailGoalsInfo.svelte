@@ -25,7 +25,7 @@
           color={resolveObjectiveColor(resolveExpandedObjective(item))}
           class="flex w-full gap-2 text-base items-center"
         >
-          <div class="w-2 h-2 rounded-sm bg-ccs1" />
+          <div class="w-2 h-2 rounded-xs bg-ccs1" />
           <div class="text-left text-b2 text-ccs1 truncate w-4/5">
             {item.label}
           </div>

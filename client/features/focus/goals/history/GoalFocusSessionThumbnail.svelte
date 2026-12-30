@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import type {
@@ -6,6 +7,7 @@
     ISessionThumb
   } from "@nucleum/features/focus/logs/log.type";
 
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import { formatSeconds } from "@21n/ui/elements/time/duration-format";
   import { cn } from "@21n/ui/environment/presentation";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -29,7 +31,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class="relative flex items-start pl-6"
   onclick={(e) => {
     navigation.resourceClickHandler(e, session.id, {
@@ -40,7 +42,7 @@
   <div class="absolute left-0 top-[10px] w-6 h-[2px] bg-bgs4" />
 
   <div
-    class="flex-1 flex flex-col items-start gap-3 p-4 rounded bg-bgs2 hover:bg-bgs3 transition-colors h-fit justify-between"
+    class="flex-1 flex flex-col items-start gap-3 p-4 rounded-sm bg-bgs2 hover:bg-bgs3 transition-colors h-fit justify-between"
   >
     <div class="text-b2 font-medium">
       {formatTime(new Date(session.startUnix))} - {formatTime(
@@ -58,7 +60,10 @@
                     "rounded-r": !log.breakTime
                   })}
                   style="flex: {log.focus}; min-width: 2px;"
-                  title="Focus: {formatSeconds(log.focus)}"
+                  use:tooltip={{
+                    text: `Focus: ${formatSeconds(log.focus)}`,
+                    isPerPointer: true
+                  }}
                 />
               {/if}
               {#if log.breakTime}
@@ -67,7 +72,10 @@
                     "rounded-l": !log.focus
                   })}
                   style="flex: {log.breakTime}; min-width: 2px;"
-                  title="Break: {formatSeconds(log.breakTime)}"
+                  use:tooltip={{
+                    text: `Break: ${formatSeconds(log.breakTime)}`,
+                    isPerPointer: true
+                  }}
                 />
               {/if}
             </div>
@@ -82,7 +90,7 @@
             </div>
           </div>
           {#if log.task}
-            <button
+            <UnstyledButton
               onclick={(e) => {
                 const taskId = log.task?.id;
                 if (!taskId) return;
@@ -92,10 +100,10 @@
               class="text-b2 notouch:hover:underline"
             >
               {log.task.label}
-            </button>
+            </UnstyledButton>
           {/if}
         </div>
       {/each}
     </div>
   </div>
-</button>
+</UnstyledButton>

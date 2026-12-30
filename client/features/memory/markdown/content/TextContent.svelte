@@ -240,7 +240,7 @@
    *
    * Alternatives to this approach:
    * 1. Add height, width to the {@link Popover} - options like below:
-   * <Popover bind:this={popoverRef}  options={{ ... class: cn("h-48", { "w-72": blockSearchQuery, "w-[30rem]": !blockSearchQuery }) }}
+   * <Popover bind:this={popoverRef}  options={{ ... class: cn("h-48", { "w-72": blockSearchQuery, "w-120": !blockSearchQuery }) }}
    * With this approach, it is required that both mention search and block browser should have same height and width and also the height, width is not handled at the respective components which is not a good approach.
    *
    * 2. Create multiple instances of Popover for blockBrowser and mentionSearch and show/hide them based on the popover to be shown. This approach might not be ideal as this increased boilerplace code.
@@ -949,7 +949,7 @@
         : "blockBrowserPopover",
     class: cn({
       "w-72": blockSearchQuery,
-      "w-[30rem]": !blockSearchQuery
+      "w-120": !blockSearchQuery
     })
   }}
   triggerClass="w-full cursor-text"

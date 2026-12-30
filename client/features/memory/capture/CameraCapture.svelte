@@ -14,6 +14,7 @@
 
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import type { IActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import { isAccountMismatch } from "@nucleum/datafn/resource-error";
   import { resourceAction } from "@nucleum/datafn/resource.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -153,7 +154,9 @@
       savedResource = node.id;
     } catch (e) {
       error = ErrorMessage.DEFAULT;
-      logger.error({ at: "CameraCapture.savePhoto", error: e });
+      if (!isAccountMismatch(e)) {
+        logger.error({ at: "CameraCapture.savePhoto", error: e });
+      }
       isSaving = false;
     }
   }
@@ -257,7 +260,7 @@
       <div class="col-span-1"></div>
       <div class="col-span-1 flex justify-center">
         <UnstyledButton
-          class="self-center w-16 h-16 rounded-full bg-aps1 border-none outline-none cursor-pointer relative"
+          class="self-center w-16 h-16 rounded-full bg-aps1 border-none outline-hidden cursor-pointer relative"
           onclick={capturePhoto}
         >
           <div class="absolute inset-1 rounded-full border-4 border-bgs1"></div>

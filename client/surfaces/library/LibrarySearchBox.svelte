@@ -10,6 +10,7 @@
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import { SearchType } from "@nucleum/schema/legacy/data.type";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
+  import UnstyledTextInput from "@21n/ui/elements/input/UnstyledTextInput.svelte";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import type { IEvent } from "@21n/ui/elements/input/event.type";
   import { appEvents } from "@nucleum/shared-state/events/app-events.store";
@@ -33,7 +34,7 @@
   let isFiltersVisible = $state(false);
   let isSearchFocused = $state(false);
   let dev_enableSemanticSearch = $state(false);
-  let searchInputRef: HTMLInputElement;
+  let searchInputRef = $state<HTMLInputElement>();
   onMount(() => {
     const appEventSub = appEvents.subscribe((x: IEvent) => {
       if (x.event === GlobalEvent.ACTIVATE_SEARCH_BOX) {
@@ -65,13 +66,14 @@
 </script>
 
 <div class="flex flex-col bg-bgs1 sticky top-0 z-20 shadow--sm">
-  <div class="flex w-full justify-between p-5 py-4 pt-5 leading-none">
-    <input
+  <div
+    class="library-search-row flex w-full justify-between p-5 py-4 pt-5 leading-none"
+  >
+    <UnstyledTextInput
       id="librarysearchbox"
       data-testid={"search-" + resource + "s"}
-      class="text-h2 w-full bg-transparent focus:outline-none focus:border-none"
-      type="text"
-      bind:this={searchInputRef}
+      class="text-h2 w-full bg-transparent focus:outline-hidden focus:border-none"
+      bind:element={searchInputRef}
       bind:value={searchQuery}
       oninput={refresh}
       onkeydown={onKeydown}
@@ -123,7 +125,7 @@
 </div>
 
 <style>
-  input::placeholder {
+  .library-search-row > :global(input::placeholder) {
     font-weight: 300;
     /* Avenir needs to be lighter */
     /* font-weight: lighter; */

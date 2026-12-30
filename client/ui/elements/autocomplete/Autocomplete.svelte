@@ -181,7 +181,7 @@
   <div class="realtive flex items-center w-full">
     {#if icon || !hideSearchIcon}
       <div
-        class="absolute ml-2.5 min-w-[1rem] flex justify-center items-center w-4 h-4"
+        class="absolute ml-2.5 min-w-4 flex justify-center items-center w-4 h-4"
       >
         {#if icon}
           <Icon {icon} size={Size.sm} />
@@ -192,7 +192,7 @@
     {/if}
     {#if !hideResetIcon}
       <div
-        class="absolute right-0 mr-2.5 min-w-[1rem] flex justify-center items-center w-4 h-4"
+        class="absolute right-0 mr-2.5 min-w-4 flex justify-center items-center w-4 h-4"
       >
         <Icon onclick={handleReset} size={Size.sm} icon="cross" />
       </div>
@@ -217,7 +217,7 @@
         onSearchCallback?.(new CustomEvent("search"));
       }}
       class={cn(
-        "outline-none w-full py-2 px-2.5 text-b2 bg-bgs2",
+        "outline-hidden w-full py-2 px-2.5 text-b2 bg-bgs2",
         inputClassList,
         {
           "pl-8": !(hideSearchIcon && !icon)
@@ -231,7 +231,7 @@
   {#if tempOptions && tempOptions.length > 0 && areOptionsVisible}
     <div
       style={listContainerStyle}
-      class={`absolute w-full z-[10] max-h-[10rem] overflow-auto ${listContainerClassList}`}
+      class={`absolute w-full z-10 max-h-40 overflow-auto ${listContainerClassList}`}
     >
       {#each tempOptions as listItem, index}
         <AutocompleteResultItem

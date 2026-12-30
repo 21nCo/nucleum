@@ -78,7 +78,7 @@
 </script>
 
 <div
-  class="flex portrait:flex-row flex-col portrait:h-12 min-w-fit min-h-fit py-2 px-1 justify-between items-center bg-bgs2 rounded-md border border-brs3 shadow-sm"
+  class="flex portrait:flex-row flex-col portrait:h-12 min-w-fit min-h-fit py-2 px-1 justify-between items-center bg-bgs2 rounded-md border border-brs3 shadow-xs"
   {style}
 >
   {#if isExpanded()}

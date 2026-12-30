@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   let {
     label,
     isActive = false,
@@ -16,7 +17,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   onclick={handleClick}
   class={isActive
     ? "bg-bgs3 flex flex-row p-4 rounded-md gap-4"
@@ -25,4 +26,4 @@
   <div class="flex flex-row items-center truncate">
     <div class="text-h1">{label}</div>
   </div>
-</button>
+</UnstyledButton>

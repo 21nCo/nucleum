@@ -33,6 +33,17 @@
     /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
   } = $props();
+  /**
+   * Ends the list above the floating Back control, so no row slides under it.
+   * In short windows the left gutter keeps rows beside Back and end padding
+   * lets the last rows scroll above the dock.
+   */
+  const listInset = $derived(
+    backClearance && `clamp(0px, 100vh - 12rem, ${backClearance})`
+  );
+  const listBackGutter = $derived(
+    listInset && `clamp(0px, (${backClearance} - ${listInset}) * 4, 4rem)`
+  );
   const ComponentResolver = requireActionRenderer();
   let selected: string = $state("");
   let parentBgIndex: number = 2;
@@ -65,7 +76,7 @@
    * a Settings target) falls back to the product home.
    */
   function appReturnPath(path: string | null) {
-    if (!path?.startsWith("/") || path.startsWith("//")) return null;
+    if (!path || !/^\/(?![/\\\t\r\n])/.test(path)) return null;
     const base = "https://return-to.invalid";
     try {
       const url = new URL(path, base);
@@ -162,7 +173,7 @@
 <div class="flex w-full h-full">
   <div
     data-testid="settings-sidebar"
-    class="flex flex-col overflow-auto gap-8 w-72 min-w-72 dp:w-[21rem] dp:min-w-[21rem] shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-12"
+    class="flex flex-col gap-8 w-72 min-w-72 dp:w-84 dp:min-w-84 shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-12"
   >
     <div class="pl-4">
       <BackButton
@@ -170,7 +181,9 @@
         {parentBgIndex}
         isPreventDefault={true}
         onclick={() => {
-          if (backPath) navigation.gotoPath(backPath);
+          const product = requireProductConfig();
+          const home = $view.isPortrait ? product.homePathPt : product.homePath;
+          navigation.gotoPath(appReturnPath(backPath) ?? `/${home}`);
         }}
       >
         <Text
@@ -180,7 +193,10 @@
       </BackButton>
     </div>
     <div
-      class="flex flex-col overflow-auto gap-8 w-full"
+      data-testid="settings-sidebar-list"
+      class="flex flex-col min-h-0 overflow-auto gap-8 w-full"
+      style:margin-bottom={listInset}
+      style:padding-left={listBackGutter}
       bind:this={listElement}
     >
       <ProfileCpSection
@@ -195,7 +211,8 @@
       {#if config}
         <div
           class="flex flex-col w-full gap-8"
-          style:padding-bottom={backClearance}
+          style:padding-bottom={listInset &&
+            `calc(${backClearance} - ${listInset})`}
         >
           {#each config as section}
             <div class="flex flex-col w-full gap-2 items-start">
@@ -243,8 +260,18 @@
           isPreventProperCasing={true}
         />
       </div>
-      <div class="flex w-full justify-start items-start flex-grow">
-        <ComponentResolver action={pageAction} />
+      <div
+        data-testid="settings-detail-scroll"
+        class="flex flex-col w-full flex-grow"
+      >
+        <div
+          class="flex w-full justify-start items-start {backClearance
+            ? 'grow shrink-0'
+            : 'h-full'}"
+          style:padding-bottom={backClearance}
+        >
+          <ComponentResolver action={pageAction} />
+        </div>
       </div>
     {:else}
       <EmptyStatusView subText="Please select a setting to view it here" />

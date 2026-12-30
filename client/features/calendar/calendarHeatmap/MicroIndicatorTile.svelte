@@ -90,8 +90,8 @@
       placement: Placement.Right,
       offsetInPx: 4
     }}
-    class={cn("tile text-b5 w-3 h-3 rounded-sm", {
-      "border-2 border-bgs1 outline outline-ass1 shadow-outline": isActive
+    class={cn("tile text-b5 w-3 h-3 rounded-xs", {
+      "border-2 border-bgs1 outline-solid outline-ass1 shadow-outline": isActive
     })}
     style={`background-color: ${colors[data.color]};`}
     onclick={() => {

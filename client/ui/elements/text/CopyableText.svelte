@@ -33,7 +33,7 @@
   <button class="relative text-b2 cursor-pointer w-full" onclick={copyText}>
     <div
       class={cn(
-        "flex justify-between w-full px-3 py-2 text-fgs3 rounded-md border-none outline-none",
+        "flex justify-between w-full px-3 py-2 text-fgs3 rounded-md border-none outline-hidden",
         bg(parentBackgroundIndex)
       )}
     >
@@ -42,7 +42,7 @@
     </div>
     {#if copied}
       <div
-        class="absolute top-0 right-0 w-full bg-bgs4 bg-opacity-90 h-full flex items-center justify-center rounded-md"
+        class="absolute top-0 right-0 w-full bg-bgs4/90 h-full flex items-center justify-center rounded-md"
       >
         copied!
       </div>

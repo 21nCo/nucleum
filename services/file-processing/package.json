@@ -22,8 +22,8 @@
     "image:base": "node scripts/build-base-image.mjs"
   },
   "dependencies": {
-    "@filefn/processing": "0.3.0",
-    "@filefn/server": "0.6.0",
+    "@filefn/processing": "0.4.3",
+    "@filefn/server": "0.8.4",
     "@superfunctions/db": "0.2.0",
     "@superfunctions/storage-r2": "0.3.0",
     "drizzle-orm": "^0.45.2",

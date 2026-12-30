@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import Divider from "@21n/ui/elements/Divider.svelte";
@@ -38,7 +39,7 @@
 </script>
 
 {#if component && !component.isInactive}
-  <button
+  <UnstyledButton
     type="button"
     class={cn(orientation === Orientation.Vertical ? width : "", {
       "rounded-t-lg": isRoundedTop,
@@ -47,7 +48,7 @@
         orientation === Orientation.Horizontal,
       "border-y border-transparent": !isActive && dev_isOutlineStyle,
       "notouch:hover:bg-bgs3-striped": !isActive,
-      "bg-aps3 border-y border-aps3 hover:bg-aps2 hover:bg-opacity-50 text-aps1":
+      "bg-aps3 border-y border-aps3 hover:bg-aps2/50 text-aps1":
         isActive && dev_isOutlineStyle,
       [abg()]: !dev_isOutlineStyle && isActive,
       "px-2 py-3 rounded-md hover:bg-bgs3-striped":
@@ -95,7 +96,7 @@
         <div class="text-b2">{component.label}</div>
       </div>
     {/if}
-  </button>
+  </UnstyledButton>
   {#if orientation === Orientation.Horizontal && isShowDivider && !isRoundedBottom}
     <Divider colorStrength={ColorStrength.Subtle} />
   {/if}

@@ -36,7 +36,7 @@
 {#if !resource && source.isResolved}
   <span class="truncate text-fgs3">Not found</span>
 {:else if !resource}
-  <span class="block h-3 w-28 rounded bg-bgs3 animate-pulse" aria-hidden="true"
+  <span class="block h-3 w-28 rounded-sm bg-bgs3 animate-pulse" aria-hidden="true"
   ></span>
 {:else if isTypeIcon}
   <span class="flex items-center gap-1.5 min-w-0">

@@ -308,7 +308,7 @@
   class={cn("flex flex-col grow border border-brs2 rounded-md bg-bgs1", {
     "w-full h-96 p-2": $view.isPortrait,
     "p-4": !$view.isPortrait,
-    "h-[32rem]": $view.isPortrait && $isInEditMode,
+    "h-128": $view.isPortrait && $isInEditMode,
     "w-4/5": position.total === 1 && !$view.isPortrait,
     "w-2/5 2k:w-3/10":
       !$view.isPortrait && isCanRenderInSmallerArea.includes(card.type),
@@ -401,7 +401,7 @@
     {/if}
   </header>
   {#if isRefreshing || !isPageLoaded}
-    <div class="animate-pulse flex flex-col gap-3 py-1">
+    <div class="animate-pulse flex flex-col gap-3 py-1" aria-busy="true">
       <div class="h-8 w-full bg-bgs3 rounded-md"></div>
       <div class="h-4 w-1/2 bg-bgs3 rounded-md"></div>
     </div>
@@ -418,8 +418,8 @@
   {:else}
     <div
       class={cn("flex w-full items-center justify-center", {
-        "h-[24rem]": $view.isPortrait && $isInEditMode,
-        "h-[22.5rem]": $view.isPortrait && !$isInEditMode
+        "h-96": $view.isPortrait && $isInEditMode,
+        "h-90": $view.isPortrait && !$isInEditMode
       })}
       style={!$view.isPortrait && !$isInEditMode
         ? "height: calc(100% - 2rem)"

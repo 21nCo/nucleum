@@ -285,7 +285,7 @@
         "border-t-aps1": dropPosition === "before",
         "border-b-aps1": dropPosition === "after",
         "bg-aps3/40": dropPosition === "inside",
-        "app-framed:mx-2 app-framed:rounded-[var(--app-control-radius)]": true,
+        "app-framed:mx-2 app-framed:rounded-(--app-control-radius)": true,
         "app-framed:border-transparent": !dropPosition
       }
     )}
@@ -364,7 +364,7 @@
       <UnstyledButton
         type="button"
         class={cn(
-          "flex flex-1 min-w-0 items-center gap-2 px-1 py-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
+          "flex flex-1 min-w-0 items-center gap-2 px-1 py-1 rounded-md text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-aps1",
           {
             "cursor-not-allowed": isUnavailable,
             "font-medium": isSection
@@ -431,7 +431,7 @@
     {/if}
     {#if isActive && resourceItem && !isSubSpace && !nav.isEditMode}
       <span
-        class="pointer-events-none absolute inset-0 flex items-center justify-end pr-3 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 group-hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
+        class="pointer-events-none absolute inset-0 flex items-center justify-end pr-3 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 group-hover:opacity-100 transition-opacity mask-[linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
         data-testid="space-item-close-hint"
         aria-hidden="true"
       >

@@ -7,6 +7,8 @@
   } from "@nucleum/shared-state/notifications/notification.store";
   import { AlertType, type Toast } from "@nucleum/shared-state/notifications/notification.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { linear } from "svelte/easing";
   import { onMount } from "svelte";
   import { renderMdAsHtml } from "@21n/ui/elements/markdown/markdown.utils";
@@ -97,7 +99,7 @@
         {/if}
         {#if notification.message}
           <div
-            class={cn("max-w-full break-words", {
+            class={cn("max-w-full wrap-break-word", {
               "text-b3": notification.title,
               "text-b2": !notification.title
             })}
@@ -109,16 +111,18 @@
     </div>
     <div class="flex gap-2 items-center">
       {#if notification.actionText}
-        <button
-          type="button"
+        <Button
+          style={ButtonStyle.PLAIN}
+          isRound={true}
           onclick={(event) => {
             event.stopPropagation();
             notification.callback?.();
           }}
-          class="bg-fgs2 rounded-full px-2 py-1 text-b3"
         >
-          {notification.actionText}
-        </button>
+          <span class="bg-fgs2 rounded-full px-2 py-1 text-b3 text-bgs1">
+            {notification.actionText}
+          </span>
+        </Button>
       {/if}
       {#if !notification.isNonDismissable && notification.type !== AlertType.PROGRESS}
         <div

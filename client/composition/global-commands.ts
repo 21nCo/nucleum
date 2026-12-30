@@ -87,6 +87,7 @@ export const globalActions: IAction[] = [
   subscriptionCommands.user_billing,
   subscriptionCommands.user_plan_cancelation,
   libraryCommands.bulk_link,
+  libraryCommands.move_item,
   commandCommands.search,
   pointronCommands.simpledigitalclock,
   calendarCommands.samplecalendaritemthumbnail,

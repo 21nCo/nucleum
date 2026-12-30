@@ -1,12 +1,14 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { page } from "$app/stores";
   import { LayoutContext } from "@nucleum/shell/layout-mode.type";
   import { onMount } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import view from "@21n/ui/environment/view.store";
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -89,7 +91,7 @@
       (layoutContext === LayoutContext.THIN_WITH_LABEL && !hideMenuLabels)
   );
   let buttonRef = $state<HTMLElement>();
-  let popRef: HTMLButtonElement;
+  let popRef = $state<HTMLButtonElement | undefined>(undefined);
   let pad: number;
   let rive: any;
   let isOutlineStyle: boolean = false;
@@ -144,7 +146,7 @@
         requireCommandHost().runAction(
           resourceAction(resource, ResourceActionType.CREATE)
         );
-        popRef.dispatchEvent(new CustomEvent("hide"));
+        popRef?.dispatchEvent(new CustomEvent("hide"));
       }
     };
     if (isHideCreateAction(resource)) return [];
@@ -208,13 +210,14 @@
   })}
   use:popover={resolveTooltipPopover(layoutContext)}
 >
-  <button
-    bind:this={popRef}
+  <UnstyledButton
+    bind:ref={popRef}
+    aria-label={isShowLabel ? undefined : item.label}
     class={cn(
       "appmenuitem flex items-center cursor-pointer w-full",
       (layoutContext === LayoutContext.DEFAULT ||
         layoutContext === LayoutContext.MINIMIZED) && {
-        "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2 hover:bg-opacity-70":
+        "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2/70":
           isActive && isOutlineStyle,
         "hover:bg-bgs3-striped hover:border-chrome-cell-line": !isActive,
         [abg()]: isActive && !isOutlineStyle,
@@ -226,7 +229,7 @@
         "justify-between": isShowHotKeyHint
       },
       layoutContext === LayoutContext.THIN_WITH_LABEL && {
-        "bg-aps3 border-y text-aps1 hover:bg-aps2 hover:bg-opacity-70":
+        "bg-aps3 border-y text-aps1 hover:bg-aps2/70":
           isActive && !isShowLabel,
         "border-y border-transparent hover:bg-bgs3-striped hover:border-chrome-cell-line transition-all":
           !isActive && !isShowLabel,
@@ -235,19 +238,19 @@
         "border-transparent":
           isActive && dev_mixedPanel && $appStore.currentComponent?.panel,
         "rounded-r-md": dev_mixedPanel && $appStore.currentComponent?.panel,
-        "group/appmenu app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:justify-center": true
+        "group/appmenu app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:justify-center": true
       }
     )}
     onclick={(event) => {
       event.stopPropagation();
       handleClick(event);
     }}
-    use:hoverable={{
+    {@attach fromAction(hoverable, () => ({
       onHover: (isHoveringParam) => {
         isHovering = isHoveringParam;
       }
-    }}
-    use:popover={resolvePopover()}
+    }))}
+    {@attach fromAction(popover, () => resolvePopover())}
   >
     <div
       class={cn("flex gap-1", {
@@ -266,7 +269,7 @@
           layoutContext === LayoutContext.THIN_WITH_LABEL &&
           isActive &&
           isShowLabel,
-        "app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:py-1":
+        "app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:py-1":
           layoutContext === LayoutContext.THIN_WITH_LABEL
       })}
     >
@@ -274,11 +277,11 @@
         <!-- <RiveAnimatedIcon icon={item.icon ?? ""} bind:this={rive} /> -->
         <div
           class={cn("w-6 flex flex-col gap-1 items-center justify-center", {
-            "app-framed:w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:transition-colors":
+            "app-framed:w-10 app-framed:h-10 app-framed:rounded-(--app-control-radius) app-framed:transition-colors":
               layoutContext === LayoutContext.THIN_WITH_LABEL,
             "app-framed:bg-aps3":
               layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,
-            "app-framed:group-hover/appmenu:bg-bgs3":
+            "group-hover/appmenu:app-framed:bg-bgs3":
               layoutContext === LayoutContext.THIN_WITH_LABEL && !isActive
           })}
           bind:this={buttonRef}
@@ -300,7 +303,7 @@
                 layoutContext === LayoutContext.THIN_WITH_LABEL) && {
                 "fill-aps1 app-framed:fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] app-framed:text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]":
                   isActive,
-                "!fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] !text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]": isActive && !isShowLabel,
+                "fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))]! text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]!": isActive && !isShowLabel,
                 "fill-fgs2":
                   !isActive &&
                   layoutContext === LayoutContext.THIN_WITH_LABEL &&
@@ -326,7 +329,7 @@
         <div
           class={cn({
             "text-b2": layoutContext === LayoutContext.DEFAULT,
-            "text-b4 w-18 truncate":
+            "text-b4 truncate":
               layoutContext === LayoutContext.THIN_WITH_LABEL,
             "text-aps1":
               layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,
@@ -360,5 +363,5 @@
         </span>
       {/if}
     {/if}
-  </button>
+  </UnstyledButton>
 </div>

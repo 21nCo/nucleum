@@ -63,7 +63,7 @@ afterEach(async () => {
 });
 
 describe("a save of the page list", () => {
-  it("carries the account of its connection, and no other request does", async () => {
+  it("carries the account of its connection on writes", async () => {
     await connect("first");
     await datafn.kv.set(Resource.navigatorHistory, { version: 1, entries: {} });
     await datafn.kv.set(Resource.accessTrails, { note: LIST_ID });
@@ -79,7 +79,9 @@ describe("a save of the page list", () => {
     expect(others.map(({ body }) => body.id)).toEqual(
       expect.arrayContaining([`kv:${Resource.accessTrails}`, "node:1"])
     );
-    expect(others.filter(({ account }) => account !== null)).toEqual([]);
+    expect(
+      others.filter(({ path, account }) => account !== (path === "/mutation" ? "user:first" : null))
+    ).toEqual([]);
 
     await connect("user:second");
     await datafn.kv.set(Resource.navigatorHistory, { version: 1, entries: {} });

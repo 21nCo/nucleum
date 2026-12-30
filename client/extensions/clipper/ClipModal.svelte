@@ -172,7 +172,7 @@
   <div
     role="dialog"
     aria-label={_clip.label || "Untitled"}
-    class="absolute inset-x-0 mx-auto bottom-4 text-center cursor-auto bg-bgs1 w-[40rem] max-w-full h-[30rem] p-4 rounded-md shadow-md"
+    class="absolute inset-x-0 mx-auto bottom-4 text-center cursor-auto bg-bgs1 w-160 max-w-full h-120 p-4 rounded-md shadow-md"
     transition:fly={{
       y: 10,
       duration: 300,

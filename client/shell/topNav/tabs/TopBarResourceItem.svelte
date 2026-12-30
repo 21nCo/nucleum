@@ -30,6 +30,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { rearrangeOnAxis } from "@21n/ui/actions/rearrange.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import context from "@nucleum/client/runtime/context.store";
   let {
     item,
@@ -197,6 +198,7 @@
           <Button
             icon="cross"
             tooltip="Close"
+            ariaLabel="Close"
             size={Size.sm}
             parentBgIndex={2}
             onclick={() => {
@@ -208,7 +210,7 @@
       {#if !isTrail && !isInterimTab && (isHovering || $context.isTouchDevice)}
         <div
           class={cn(
-            "absolute right-0 h-full rounded-r-md bg-gradient-to-l  to-transparent pl-10",
+            "absolute right-0 h-full rounded-r-md bg-linear-to-l/srgb  to-transparent pl-10",
             {
               "from-bgs3 via-bgs3": !isActive && !$context.isTouchDevice,
               "from-bgs2 via-bgs2": !isActive && $context.isTouchDevice,
@@ -216,22 +218,22 @@
             }
           )}
         >
-          <button
-            type="button"
-            onclick={(event) => {
-              event.stopPropagation();
-              tabs.remove(item);
-              if (isActive) {
-                navigation.goBack();
-              }
-            }}
-            use:tooltip={{
-              text: "Close"
-            }}
-            class="h-full flex justify-center items-center pr-2"
-          >
-            <Icon icon="cross" size={Size.sm} class="stroke-fgs2" />
-          </button>
+          <div class="h-full" use:tooltip={{ text: "Close" }}>
+            <Button
+              style={ButtonStyle.PLAIN}
+              ariaLabel="Close"
+              class="h-full pr-2"
+              onclick={(event) => {
+                event.stopPropagation();
+                tabs.remove(item);
+                if (isActive) {
+                  navigation.goBack();
+                }
+              }}
+            >
+              <Icon icon="cross" size={Size.sm} class="stroke-fgs2" />
+            </Button>
+          </div>
         </div>
       {/if}
     </div>

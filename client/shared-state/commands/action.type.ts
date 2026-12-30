@@ -121,6 +121,7 @@ export type IAction = {
      */
     itemLabel?: string;
     placeholder?: string | ((params?: any) => string);
+    emptyMessage?: string;
     searchResultComponent?: any;
     callback: (item: any, componentParams?: any) => void;
     /**

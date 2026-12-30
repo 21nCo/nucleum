@@ -330,9 +330,9 @@
     {#if (selectedView !== TimeScaleUnit.WEEK && !$view.isConstrainedWidth) || selectedView === TimeScaleUnit.DAY}
       <div
         class={cn("relative", {
-          "w-[28rem] border-l border-brs3":
+          "w-md border-l border-brs3":
             selectedView !== TimeScaleUnit.DAY && !isPageInverse,
-          "w-[28rem]": isPageInverse,
+          "w-md": isPageInverse,
           "w-full": selectedView === TimeScaleUnit.DAY,
           "bg-bgs2 py-2 pr-2": isPageInverse
         })}

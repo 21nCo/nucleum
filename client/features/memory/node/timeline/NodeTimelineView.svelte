@@ -120,7 +120,7 @@
           <ScrollViewBottomSpacer size={Size.sm} />
         {/if}
         <div class="flex gap-4 items-start relative">
-          <div class="absolute -left-[23px] top-0 flex items-center h-[24px]">
+          <div class="absolute left-[-23px] top-0 flex items-center h-[24px]">
             <div class="w-[8px] h-[8px] rounded-full bg-fgs3" />
           </div>
           <div class="flex flex-col gap-1.5 flex-grow">
@@ -143,7 +143,7 @@
                     <div class="flex gap-2">
                       {#each link.tags as tag}
                         <span
-                          class="text-b3 text-fgs3 bg-bgs3 px-2 py-0.5 rounded"
+                          class="text-b3 text-fgs3 bg-bgs3 px-2 py-0.5 rounded-sm"
                         >
                           {tags.find(resourceInList(tag))?.label ?? ""}
                         </span>

@@ -169,10 +169,11 @@ export const userPreferences = {
     );
   },
 
+  /** Shows the changed appearance at once; the promise resolves when it is saved or has failed. */
   setAppearance(x: Partial<UserAppearanceSettings>) {
     const n = this.get();
     const appearance = { ...n.appearance, ...x };
-    this.modify({ appearance });
+    return this.modify({ appearance });
   },
 
   setAvatarPicker(x: Partial<IUserGlobalPreferences["avatarPicker"]>) {

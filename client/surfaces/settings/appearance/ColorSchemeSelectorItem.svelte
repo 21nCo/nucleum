@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { AppSkin, type ColorScheme } from "@21n/theme/appearance.type";
   import { properCase } from "@21n/shared-utils/text.utils";
@@ -40,7 +41,7 @@
   const colors = $derived(resolveColors(colorScheme));
 </script>
 
-<button
+<UnstyledButton
   {onclick}
   data-selected={isActive}
   class={cn(
@@ -49,12 +50,12 @@
       "bg-bgs3": isActive,
       "bg-bgs2 hover:bg-bgs1": !isActive,
       "p-2 text-b3 gap-1.5 w-20": size == Size.sm,
-      "p-3 max-w-[7rem] text-b2 gap-2 grow": size == Size.md
+      "p-3 max-w-28 text-b2 gap-2 grow": size == Size.md
     }
   )}
 >
   {#if colors && $userPreferences?.appearance?.skin != AppSkin.Glassy}
-    <div class="flex w-full shadow-sm">
+    <div class="flex w-full shadow-xs">
       {#each colors as color, colorIndex}
         <div
           class="grow w-5 h-6 {colorIndex === 0
@@ -75,7 +76,7 @@
       )}
     ></div>
   {/if}
-</button>
+</UnstyledButton>
 
 <style>
   .active-marker {

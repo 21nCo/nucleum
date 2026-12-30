@@ -27,14 +27,14 @@
   )}
 >
   <div class="flex justify-start gap-1">
-    Total: <span class="min-w-[2rem]">
+    Total: <span class="min-w-8">
       {composition.type === SessionCompositionType.COUNTUP
         ? "∞"
         : formatSeconds(totals.duration)}
     </span>
   </div>
   <div class="flex justify-start gap-1 text-aps1">
-    Focus: <span class="min-w-[2rem]">
+    Focus: <span class="min-w-8">
       {composition.type === SessionCompositionType.COUNTUP
         ? "∞"
         : formatSeconds(totals.focus)}

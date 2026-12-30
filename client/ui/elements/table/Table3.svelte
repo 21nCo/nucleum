@@ -157,7 +157,7 @@
       class="table-row-group"
       use:reorderList={{
         listId: id,
-        draggedOverClass: "!bg-bgs3",
+        draggedOverClass: "bg-bgs3!",
         dragImage: "dragimage"
       }}
       onreorder={(event) => {

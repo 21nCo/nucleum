@@ -1,21 +1,53 @@
+<script module lang="ts">
+  import { get } from "svelte/store";
+  import modalEvent from "@nucleum/shell/overlays/modal.store";
+  import { Action } from "@nucleum/client/config/action.enum";
+  import account from "@nucleum/client/runtime/account/account.store";
+  import { appEvents } from "@nucleum/shared-state/events/app-events.store";
+  import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
+
+  /** The super bar on screen, which can be a newer one than the bar that saved a note. */
+  let mountedBar: { clear: () => void; close: () => void; isNoteMode: () => boolean } | undefined;
+
+  /** The in-memory note draft survives replacement of the command bar. */
+  let noteDraft = $state<{ text: string; saving: boolean } | undefined>();
+  if (typeof window !== "undefined") {
+    let userId = account.get()?.userId;
+    let dataMode = account.get()?.dataMode;
+    account.subscribe((current) => {
+      if (userId !== current?.userId || dataMode !== current?.dataMode) {
+        noteDraft = undefined;
+        mountedBar?.clear();
+        const shown = get(modalEvent);
+        if (shown.path === Action.CMD) modalEvent.notify({ ...shown, componentParams: undefined });
+        userId = current?.userId;
+        dataMode = current?.dataMode;
+      }
+    });
+    appEvents.subscribe(({ event }) => {
+      if (event === GlobalEvent.USER_LOGIN) noteDraft = undefined;
+    });
+  }
+</script>
+
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { ActionType } from "@nucleum/client/config/action.type";
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import SearchActionResults from "@nucleum/surfaces/commandBar/SearchActionResults.svelte";
   import CmdResults from "@nucleum/surfaces/commandBar/CmdResults.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
-  import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
-  import modalEvent from "@nucleum/shell/overlays/modal.store";
-  import { Action } from "@nucleum/client/config/action.enum";
   import { cn } from "@21n/ui/environment/presentation";
+  import { resolveModalOnFront } from "@21n/ui/actions/interaction-dom";
 
   import view from "@21n/ui/environment/view.store";
   import { Display } from "@21n/ui/elements/display.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import UnstyledTextInput from "@21n/ui/elements/input/UnstyledTextInput.svelte";
   import ShortcutText from "@21n/ui/elements/text/ShortcutText.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed, OperatingSystem } from "@nucleum/client/runtime/context.type";
@@ -28,6 +60,8 @@
   import { quadInOut } from "svelte/easing";
   import {
     resolveCommandsPrefix,
+    resolveNotePrefix,
+    SUPER_BAR_NOTE_PREFIX,
     type SuperBarEntry,
     type SuperBarScope
   } from "@nucleum/surfaces/commandBar/super-bar";
@@ -36,9 +70,16 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import {
     isTrashedResource,
+    resolveProductResources,
     resolveResourceIcon
   } from "@nucleum/datafn/resource.utils";
-  import type { Resource } from "@nucleum/datafn/resource.enum";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { AccessMode } from "@nucleum/datafn/resource.type";
+  import { saveQuickNote } from "@nucleum/features/memory/capture/capture-persistence";
+  import { appStore } from "@nucleum/shared-state/app-context/app.store";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+  import { navigation } from "@nucleum/shell/navigation/navigation";
   import {
     liveResource,
     resolvePlainResourceLabel
@@ -56,7 +97,7 @@
     /** `search` opens the super bar on search results only. */
     scope?: SuperBarScope;
   } = $props();
-  let value = $state("");
+  let query = $state("");
   let inputRef = $state<HTMLInputElement | undefined>();
   let resultsRef = $state<any>();
   let isPerformingSearchAction = $state(false);
@@ -64,7 +105,17 @@
   let isFocusing = $state(false);
   let selectedKind = $state<SuperBarEntry["kind"] | undefined>(undefined);
   let isContextDismissed = $state(false);
-  let isCommandsMode = $state(false);
+  let mode = $state<"commands" | "note" | undefined>();
+  const value = $derived(mode === "note" ? (noteDraft?.text ?? "") : query);
+  const isSavingNote = $derived(mode === "note" && !!noteDraft?.saving);
+  let isComposing = $state(false);
+  let isDestroyed = false;
+  let hasBackspaceLeftCommand = false;
+  const canCaptureNote = $derived(
+    scope === "all" &&
+      !isPerformingSearchAction &&
+      resolveProductResources($appStore.product)?.includes(Resource.node)
+  );
   const activeContext = contextActions.selectedRecord;
   const activeMenu = contextActions.activeMenu;
   const contextRecord = $derived(
@@ -96,31 +147,18 @@
       !isContextDismissed &&
       scope === "all" &&
       !isPerformingSearchAction &&
-      !isCommandsMode
+      !mode
   );
   const defaultPlaceholder = $derived(
     scope === "search"
       ? "Start typing to search"
-      : isCommandsMode
-        ? "Search for a command"
-        : "Search anything, run a command or ask Rhombus"
+      : mode === "note"
+        ? "Write a note"
+        : mode === "commands"
+          ? "Search for a command"
+          : "Search anything, run a command or ask Rhombus"
   );
-  $effect(() => {
-    if (isCommandsMode || isPerformingSearchAction || scope !== "all") return;
-    const rest = resolveCommandsPrefix(value);
-    if (rest === undefined) return;
-    isCommandsMode = true;
-    value = rest;
-  });
-  let placeholder = $state("");
-  $effect(() => {
-    if (!isPerformingSearchAction) {
-      placeholder = defaultPlaceholder;
-    }
-  });
-  onMount(() => {
-    inputRef?.focus();
-  });
+  /** Runs before the note effect, so a bar opened with a command shows it before a kept note. */
   let appliedCommand: string | undefined;
   $effect(() => {
     if (
@@ -135,12 +173,82 @@
     appliedCommand = command;
     onSearchAction({ detail: action });
   });
+  $effect(() => {
+    if (mode || isPerformingSearchAction || scope !== "all") return;
+    if (canCaptureNote && noteDraft?.text.trim()) {
+      mode = "note";
+      query = "";
+      return;
+    }
+    const note = canCaptureNote && !isComposing ? resolveNotePrefix(value) : undefined;
+    if (note !== undefined) {
+      mode = "note";
+      noteDraft = { text: note, saving: false };
+      query = "";
+      return;
+    }
+    const commandQuery = resolveCommandsPrefix(value);
+    if (commandQuery === undefined) return;
+    mode = "commands";
+    query = commandQuery;
+  });
+  /** Search can reopen this same bar and use its text once the write settles. */
+  $effect(() => {
+    if (mode !== "note") return;
+    if (!noteDraft || (scope === "search" && !isSavingNote)) {
+      query = noteDraft?.text ?? "";
+      mode = undefined;
+    }
+  });
+  let placeholder = $state("");
+  $effect(() => {
+    if (!isPerformingSearchAction) {
+      placeholder = defaultPlaceholder;
+    }
+  });
+  const thisBar = { clear: resetContext, close, isNoteMode: () => mode === "note" && !!value.trim() };
+  onMount(() => {
+    mountedBar = thisBar;
+    inputRef?.focus();
+    return modalEvent.subscribe(({ path, isShow }) => {
+      if (mountedBar === thisBar && path === Action.CMD && !isShow &&
+          mode === "note" && !isSavingNote) {
+        noteDraft = undefined;
+      }
+    });
+  });
+  onDestroy(() => {
+    isDestroyed = true;
+    if (mountedBar === thisBar) mountedBar = undefined;
+  });
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isComposing || event.isComposing || event.keyCode === 229) {
+      if (mode === "note" && event.key === KeyboardKey.ESCAPE) {
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (event.key !== "Backspace" || !event.repeat) hasBackspaceLeftCommand = false;
+    if (mode === "note" && hasBackspaceLeftCommand) return event.preventDefault();
+    if (mode === "note" && event.key === " ") {
+      event.stopPropagation();
+      return;
+    }
+    if (mode === "note" && event.key === "Escape") {
+      const front = resolveModalOnFront();
+      if (front && front.id !== Action.CMD) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
     if (event.key === "Backspace" && value === "") {
-      if (isCommandsMode) {
+      if (mode) {
         event.preventDefault();
-        isCommandsMode = false;
+        if (!isSavingNote) {
+          if (mode === "note") noteDraft = undefined;
+          mode = undefined;
+        }
         return;
       }
       if (isContextShown) {
@@ -157,17 +265,81 @@
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      resultsRef?.select(event);
+      if (mode === "note") void submitNote();
+      else resultsRef?.select(event);
       return;
     }
     if (event.key === "Backspace" && !$view.isConstrainedWidth) {
       if (value == "" && isPerformingSearchAction) {
+        event.preventDefault();
+        hasBackspaceLeftCommand = true;
         resetContext();
       } else if (value == "") close();
     }
   }
 
+  function setValue(next: string) {
+    if (mode === "note" && noteDraft) noteDraft.text = next;
+    else query = next;
+  }
+
+  /** Preserves the first clipboard line before the text input strips line breaks. */
+  function handlePaste(event: ClipboardEvent & { currentTarget: HTMLInputElement }) {
+    if (isSavingNote || isComposing || !canCaptureNote || mode === "commands") return;
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text) return;
+    const lineBreak = text.search(/[\r\n]/);
+    if (lineBreak === -1) return;
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const firstLine = text.slice(0, lineBreak);
+    const pastedValue = input.value.slice(0, start) + text + input.value.slice(end);
+    if (mode !== "note" && !pastedValue.startsWith(SUPER_BAR_NOTE_PREFIX)) return;
+    event.preventDefault();
+    input.setRangeText(firstLine, start, end, "end");
+    setValue(input.value);
+  }
+
+  /** Keeps the draft available on failure and leaves navigation to the toast action. */
+  async function submitNote() {
+    const draft = noteDraft;
+    const label = draft?.text.trim();
+    if (!draft || !label || draft.saving) return;
+    draft.saving = true;
+    let id: Awaited<ReturnType<typeof saveQuickNote>>;
+    try {
+      id = await saveQuickNote(label);
+    } catch {
+      if (noteDraft === draft) toasts.error("Could not save the note. Try again.");
+      return;
+    } finally {
+      draft.saving = false;
+    }
+    if (noteDraft !== draft) return;
+    noteDraft = undefined;
+    if (!isDestroyed && mode === "note" && scope !== "search") close();
+    toasts.trigger({
+      id,
+      type: AlertType.SUCCESS,
+      message: "Note saved",
+      actionText: "Open",
+      callback: () => openSavedNote(id)
+    });
+  }
+
+  /**
+   * Opens a saved note from its toast. The bar on screen closes first, so it does
+   * not cover the note; one that holds a new note draft stays.
+   */
+  function openSavedNote(id: string) {
+    if (mountedBar && !mountedBar.isNoteMode()) mountedBar.close();
+    navigation.openResource(id, AccessMode.PAGE);
+  }
+
   function resetContext() {
+    query = "";
+    mode = undefined;
     isPerformingSearchAction = false;
     placeholder = defaultPlaceholder;
   }
@@ -190,9 +362,9 @@
   function onSearchAction(actionOrEvent: IAction | { detail?: IAction }) {
     const nextSearchAction = resolveSearchActionPayload(actionOrEvent);
     if (!nextSearchAction) return;
-    value = "";
+    query = "";
     searchAction = nextSearchAction;
-    isCommandsMode = false;
+    mode = undefined;
     isPerformingSearchAction = true;
     placeholder =
       typeof nextSearchAction.searchActionParams?.placeholder === "function"
@@ -200,9 +372,30 @@
         : (nextSearchAction.searchActionParams?.placeholder ??
           "select an item");
   }
+  /** Closes the bar and drops the draft, unless a pending write may still need it for a retry. */
   function close() {
-    value = "";
+    if (isSavingNote) return;
+    query = "";
+    if (mode === "note") {
+      noteDraft = undefined;
+      mode = undefined;
+    }
     modalEvent.hide(Action.CMD);
+  }
+
+  /**
+   * Stops the modal's own Escape and backdrop dismissal while a note is being
+   * written. Runs in the capture phase, before the modal's listeners.
+   */
+  function blockDismissalWhileSaving(event: KeyboardEvent | MouseEvent) {
+    if (!isSavingNote) return;
+    const isDismissal =
+      event instanceof KeyboardEvent
+        ? event.key === KeyboardKey.ESCAPE && resolveModalOnFront()?.id === Action.CMD
+        : event.target instanceof Element && event.target.id === Action.CMD;
+    if (!isDismissal) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function resolveSearchAction() {
@@ -243,9 +436,9 @@
 </script>
 
 {#snippet contextDismissButton()}
-  <button
+  <UnstyledButton
     type="button"
-    class="flex items-center justify-center w-5 h-5 shrink-0 rounded hover:bg-bgs3"
+    class="flex items-center justify-center w-5 h-5 shrink-0 rounded-sm hover:bg-bgs3"
     aria-label="Remove context"
     title="Remove context"
     onclick={() => {
@@ -254,13 +447,13 @@
     }}
   >
     <Icon icon="cross" size={Size.xs} />
-  </button>
+  </UnstyledButton>
 {/snippet}
 
 <div
   class={cn(
-    "flex flex-col cw:w-full cw:min-w-full w-[50rem] max-w-full overflow-auto",
-    "cw:h-full h-[30rem]"
+    "flex flex-col cw:w-full cw:min-w-full w-200 max-w-full overflow-auto",
+    "cw:h-full h-120"
   )}
 >
   {#if isPerformingSearchAction && searchAction}
@@ -278,7 +471,7 @@
           icon="backspace"
           tooltip="Clear"
           onclick={() => {
-            value = "";
+            setValue("");
             resetContext();
           }}
         />
@@ -290,13 +483,13 @@
       "flex mo:flex-col w-full bg-bgs1 justify-between items-center mo:rounded-none rounded-t-md"
     )}
   >
-    {#if isCommandsMode}
+    {#if mode}
       <span
         class="flex items-center gap-1 shrink-0 ml-4 -mr-2 px-2 py-1 rounded-md bg-bgs2 text-b3 text-fgs2"
         data-testid="super-bar-mode-chip"
       >
-        <Icon icon="command" size={Size.xs} />
-        Commands
+        <Icon icon={mode === "note" ? resolveResourceIcon(Resource.node) : "command"} size={Size.xs} />
+        {mode === "note" ? "Note" : "Commands"}
       </span>
     {:else if isContextShown && $activeContext}
       <span
@@ -313,16 +506,26 @@
         {@render contextDismissButton()}
       </span>
     {/if}
-    <input
+    <span class="sr-only" role="status"
+      >{mode === "note" ? "Note mode. Press Enter to save." : ""}</span
+    >
+    <UnstyledTextInput
       data-testid="command-bar-input"
-      bind:this={inputRef}
-      type="text"
-      bind:value
+      bind:element={inputRef}
+      bind:value={() => value, setValue}
+      readonly={isSavingNote}
       onkeydown={handleKeyDown}
+      onpaste={handlePaste}
+      oncompositionstart={() => {
+        isComposing = true;
+      }}
+      oncompositionend={() => {
+        isComposing = false;
+      }}
       onfocus={() => {
         isFocusing = true;
       }}
-      class="h-[3.6rem] mo:h-20 mo:w-full bg-transparent px-4 grow focus:border-none focus:outline-none text-h5 transition-all duration-300"
+      class="h-[3.6rem] mo:h-20 mo:w-full bg-transparent px-4 grow focus:border-none focus:outline-hidden text-h5 transition-all duration-300"
       {placeholder}
     />
     {#if !$view.isConstrainedWidth && $context.embed !== Embed.HANDSET}
@@ -330,7 +533,9 @@
         <div
           class="px-2 flex justify-center items-center gap-2 rounded-md py-1 text-b3 text-fgs3 min-w-fit w-fit bg-bgs2"
         >
-          {#if value && !isPerformingSearchAction && selectedKind === "result"}
+          {#if mode === "note"}
+            {#if isSavingNote}Saving...{:else}Press <b>Enter</b> to save{/if}
+          {:else if value && !isPerformingSearchAction && selectedKind === "result"}
             <b>Enter</b> to open,
             <b>{$context.os === OperatingSystem.MACOS ? "Cmd" : "Ctrl"} Enter</b
             > to open beside
@@ -356,7 +561,7 @@
       <!-- {:else}
         <EmptyStatusView size={Size.sm} subText="start typing to search..." />
       {/if} -->
-    {:else}
+    {:else if mode !== "note"}
       <CmdResults
         search={value}
         {scope}
@@ -365,7 +570,7 @@
         hasContextRecord={Boolean(
           $contextRecord?.resource && !isTrashedResource($contextRecord.resource)
         )}
-        isCommandsOnly={isCommandsMode}
+        isCommandsOnly={mode === "commands"}
         bind:this={resultsRef}
         bind:selectedKind
         {onSearchAction}
@@ -380,7 +585,7 @@
   {:else}
     <div
       class={cn(
-        "flex w-full h-8 min-h-[2rem] bg-bgs2 justify-between items-center text-b3 text-fgs3 px-4 rounded-b-md"
+        "flex w-full h-8 min-h-8 bg-bgs2 justify-between items-center text-b3 text-fgs3 px-4 rounded-b-md"
       )}
     >
       <span class="inline-flex items-center gap-1">
@@ -390,13 +595,11 @@
           }}
           parentBgIndex={2}
           isAlwaysShown={true}
-        /> for commands, <ShortcutText
-          shortcut={{
-            key: "`"
-          }}
-          parentBgIndex={2}
-          isAlwaysShown={true}
-        /> for quick note
+        /> for commands{#if canCaptureNote}, <ShortcutText
+            shortcut={{ key: SUPER_BAR_NOTE_PREFIX }}
+            parentBgIndex={2}
+            isAlwaysShown={true}
+          /> for quick note{/if}
       </span>
       <span class="inline-flex items-center gap-1">
         Press
@@ -428,8 +631,9 @@
       size={Size.sm}
       style={ButtonStyle.DEFAULT}
       isPreventMinWidth={true}
+      isDisabled={isSavingNote}
       onclick={() => {
-        value = "";
+        setValue("");
       }}
       onmousedown={(e) => e.preventDefault()}
     />
@@ -445,4 +649,8 @@
   </div>
 </KeyboardToolbar>
 
-<svelte:window onkeydown={shortcutListener} />
+<svelte:window
+  onkeydown={shortcutListener}
+  onkeydowncapture={blockDismissalWhileSaving}
+  onclickcapture={blockDismissalWhileSaving}
+/>
