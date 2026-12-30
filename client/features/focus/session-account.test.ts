@@ -418,6 +418,99 @@ it.each([false, true])(
 );
 
 it.each([false, true])(
+  "keeps saved recents when finishing before their first read (switch: %s)",
+  async (switchAccount) => {
+    const userId = `test-focus-unread-recents-${switchAccount}`;
+    const server = await startMemorySyncServer(`user:${userId}`);
+    cleanups.push(async () => {
+      await destroyNucleumDatafn();
+      await server.close();
+    });
+    const response = hold();
+    const requested = vi.fn();
+    const sending = recordWrites();
+    let holdRecents = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (holdRecents && request.url.endsWith("/query")) {
+        const { filters } = await request.clone().json();
+        if ((filters?.id?.eq ?? filters?.id) === `kv:${Resource.uiState}`) {
+          requested();
+          await response.promise;
+        }
+      }
+      await sending.observe(request);
+      return server.router.handle(request);
+    });
+    const initialize = () => initializeNucleumDatafn({
+      product: Product.POINTRON,
+      account: { userId, dataMode: UserDataMode.CLOUD },
+      dapId: "test-unread-recents-device",
+      env: "test",
+      isOfflinabilityEnabled: false
+    });
+    const saved = [
+      { id: "objective:test-saved-recent-first", startUnix: 20 },
+      { id: "objective:test-saved-recent-second", startUnix: 10 }
+    ];
+    await initialize();
+    const { id, currentSessionId } = await saveRunningFocus("test-unread-recents");
+    assertDatafnMutationSucceeded(await datafn.kv.set(Resource.uiState, {
+      [UIState.recentFocusItems]: saved
+    }));
+    await destroyNucleumDatafn();
+    holdRecents = true;
+    await initialize();
+    await expectRunningFocus(currentSessionId, id);
+    await vi.waitFor(() => expect(requested).toHaveBeenCalled());
+    expect(uiState.getState(UIState.recentFocusItems)).toBeUndefined();
+    sending.writes.length = 0;
+
+    const readState = vi.spyOn(uiState, "readState");
+    await activeSession.finishSession();
+    expect(uiState.getState(UIState.recentFocusItems)).toEqual([
+      expect.objectContaining({ id })
+    ]);
+    const secondId = "objective:test-unread-recents-second";
+    const secondSave = sessionStore.addToRecentFocusItems([{
+      id: "sessionLog:test-unread-recents-second",
+      objectiveId: secondId,
+      startUnix: 30
+    }], getFocusAccountSession());
+    cleanups.push(async () => { await secondSave; });
+    expect(uiState.getState(UIState.recentFocusItems)).toEqual([
+      expect.objectContaining({ id: secondId }),
+      expect.objectContaining({ id })
+    ]);
+    expect(sending.writes.some((write) => write.id === `kv:${Resource.uiState}`)).toBe(false);
+
+    const receiving = recordWrites();
+    if (switchAccount) {
+      cleanups.push(await connectDatafnRemote("user:test-unread-recents-receiving", receiving.observe));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    }
+    holdRecents = false;
+    response.release();
+    await Promise.all(readState.mock.results.map(({ value }) => value));
+    await secondSave;
+    if (switchAccount) {
+      expect(await datafn.kv.get(Resource.uiState)).toBeNull();
+      expect(receiving.writes).toEqual([]);
+    } else {
+      await vi.waitFor(async () => {
+        expect(await datafn.kv.get(Resource.uiState)).toMatchObject({
+          [UIState.recentFocusItems]: [
+            expect.objectContaining({ id: secondId }),
+            expect.objectContaining({ id }),
+            ...saved
+          ]
+        });
+      });
+    }
+  }
+);
+
+it.each([false, true])(
   "adds a new picker objective only to the account session that created it (switch: %s)",
   async (switchAccount) => {
     const response = hold();
