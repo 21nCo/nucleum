@@ -42,9 +42,10 @@ export async function performLoginStatusCheck(
 }
 
 /**
- * Whether a plan meets the product's requirement. A Sync plan must also still
- * run. A Nucleus plan is accepted by type alone, so its customers keep the
- * access they have.
+ * Whether a plan meets the product's requirement. A Sync plan is refused when
+ * its entitlement is inactive, it has a billing error or it was refunded;
+ * renewal dates are not checked. A Nucleus plan is accepted by type alone, so
+ * its customers keep the access they have.
  */
 function isAcceptedPlan(
   requiredPlans: readonly PlanType[],
