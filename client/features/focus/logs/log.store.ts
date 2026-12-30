@@ -25,11 +25,14 @@ import { createSessionItemRelationRefs } from "@nucleum/features/focus/logs/sess
 import { getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
 
 class ManualLogStore extends ObservableStore<IManualLogStore> {
+  private draftAccount?: ReturnType<typeof getFocusAccountSession>;
+
   constructor() {
     super("manualLogStore");
   }
 
   reset() {
+    this.draftAccount = undefined;
     this.set({
       manualLogs: []
     });
@@ -55,6 +58,7 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
 
   addNew(objectiveId?: string) {
     this.update((n) => {
+      if (n.manualLogs.length === 0) this.draftAccount = getFocusAccountSession();
       let newLog = this.generateNewLog(objectiveId);
       n.manualLogs.push(newLog);
       return n;
@@ -78,6 +82,7 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
 
   async save() {
     const account = getFocusAccountSession();
+    if (account !== this.draftAccount) return false;
     let n = this.get();
     let sessionEntries: ISessionCapture[] = [];
     let logEntries: ISessionLogCapture[] = [];

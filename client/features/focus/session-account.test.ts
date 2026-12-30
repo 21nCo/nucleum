@@ -309,7 +309,7 @@ it("waits for a running Finish within its own account session before starting Qu
   expect(get(currentFocusItem)?.id).toBe("objective:test-focus-quick-second");
 });
 
-it.each([Resource.session, Resource.sessionLog, undefined])(
+it.each([Resource.session, Resource.sessionLog, "draft", undefined])(
   "keeps a manual entry with the account session that started it (switch during %s)",
   async (resourceToHold) => {
     const response = hold();
@@ -324,16 +324,25 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
     cleanups.push(await connectDatafnRemote(`user:test-focus-manual-${resourceToHold}`, sending.observe));
     const { id } = await saveRunningFocus("test-focus-manual");
     const date = new Date(2026, 0, 2);
-    manualLogStore.set({ manualLogs: [{
-      id: "test-manual-log",
-      objectiveId: id,
+    manualLogStore.reset();
+    manualLogStore.addNew(id);
+    const [draft] = manualLogStore.get().manualLogs;
+    manualLogStore.updateLog({
+      ...draft,
       startDate: date,
       endDate: date,
       startTime: "09:00",
       endTime: "09:15",
       duration: 15 * 60
-    }] });
+    });
     cleanups.push(() => manualLogStore.reset());
+    if (resourceToHold === "draft") {
+      cleanups.push(await connectDatafnRemote("user:test-focus-manual-receiving", receiving.observe));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+      expect(await manualLogStore.save()).toBe(false);
+      expect(receiving.writes).toEqual([]);
+      return;
+    }
     const saving = manualLogStore.save();
     cleanups.push(async () => { await saving; });
 
@@ -347,7 +356,7 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
         expect.objectContaining({
           resource: Resource.sessionLog,
           operation: "insert",
-          record: expect.objectContaining({ objectiveId: id, manualEntryId: "test-manual-log" })
+          record: expect.objectContaining({ objectiveId: id, manualEntryId: draft.id })
         })
       ]));
       expect(receiving.writes).toEqual([]);
@@ -367,7 +376,7 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
       expect.objectContaining({
         resource: Resource.sessionLog,
         operation: "insert",
-        record: expect.objectContaining({ objectiveId: id, manualEntryId: "test-manual-log" })
+        record: expect.objectContaining({ objectiveId: id, manualEntryId: draft.id })
       })
     ]));
     const sessionId = sending.writes.find(
@@ -375,7 +384,7 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
     )?.id;
     expect(sessionId).toBeDefined();
     const result = await datafn.sessionLog.query({ filters: { sessionId }, select: ["*"] });
-    expect(result.data).toMatchObject([{ objectiveId: id, manualEntryId: "test-manual-log" }]);
+    expect(result.data).toMatchObject([{ objectiveId: id, manualEntryId: draft.id }]);
   }
 );
 
