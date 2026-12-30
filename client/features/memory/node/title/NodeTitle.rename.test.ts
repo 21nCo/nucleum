@@ -379,6 +379,28 @@ describe("Titles of a note open in several fields", () => {
     expect(stored).toBe("Second pane title");
   });
 
+  it.each(["debounce", "Duplicate"])("keeps newer body text after a refused save started by %s", async (trigger) => {
+    showNote();
+    const refused = Promise.withResolvers<Record<string, unknown>>();
+    mutate.mockImplementationOnce(() => refused.promise);
+    changeBodyTitle("First title");
+    const copy = vi.fn(async () => stored);
+    let pendingCopy: unknown;
+    if (trigger === "Duplicate") {
+      pendingCopy = new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    } else {
+      saveNoteTitle();
+    }
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    changeBodyTitle("Newer title");
+    refused.resolve({ ok: false, errors: [{ code: "INTERNAL" }] });
+    await pendingCopy;
+    await settle();
+    expect.soft(store.get().label).toBe("Newer title");
+    saveNoteTitle();
+    await waitFor(() => expect(stored).toBe("Newer title"));
+  });
+
   it("duplicates the last saved title after a refused overview save closes", async () => {
     const overview = showOverview();
     let refuse = () => {};
