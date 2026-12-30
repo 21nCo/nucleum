@@ -35,40 +35,43 @@ type NucleumAuthClient = AuthFnRegionalClient &
   AuthFnSocialHandoffClient &
   AuthFnSessionReuseClient;
 
-let sharedClient:
-  | { region: string; accountId?: string; client: NucleumAuthClient }
-  | undefined;
+let sharedClient: { region: string; client: NucleumAuthClient } | undefined;
+/** The stored account at the last call for the shared client. */
+let sharedAccountId: string | undefined;
 let accountIdentityVersion = 0;
 let sessionVersion = 0;
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
+/** How often an overtaken check asks again before it stays undecided. */
+const MAX_SESSION_RECHECKS = 2;
 
 /**
  * Shares one client while its region and cookie prefix apply. The region
- * defaults to the account's (see `resolveAccountRegion`). Another region
- * replaces the client and drops its session answer; it ends the identity only
- * when the stored account has changed since the last call. An account this tab
- * has loaded and stored since then is no change. Isolated operations get a
- * client of their own, which stores no region and moves no account once `signal`
- * has aborted.
+ * defaults to the account's (see `resolveAccountRegion`). Every call compares
+ * the stored account with the one of the last call, before it is recorded:
+ * another account ends the identity, and another region, or an account where
+ * none was known, only drops the session answer. An account this tab has loaded
+ * and stored since then is no change. Isolated operations get a client of their
+ * own, which stores no region and moves no account once `signal` has aborted.
  */
 export const authClient = async (
   params?:
     | { region?: string; isIsolated?: false }
     | { region?: string; isIsolated: true; signal?: AbortSignal }
 ): Promise<NucleumAuthClient> => {
-  const region = params?.region ?? (await resolveAccountRegion());
   if (params?.isIsolated) {
-    return createRegionalAuthClient(region, {
+    return createRegionalAuthClient(params.region ?? (await resolveAccountRegion()), {
       canStoreRegion: () => !params.signal?.aborted
     });
   }
-  const accountId = await readStoredAccountId();
-  if (sharedClient?.region !== region) {
-    if (sharedClient) {
-      const previousId = sharedClient.accountId ?? account.get()?.userInfo?.id;
-      if (previousId === accountId) invalidateAuthSession();
-      else invalidateAccountIdentity();
-    }
+  const { accountId, region } = await readAccountSnapshot(params?.region);
+  const previousId = sharedAccountId ?? (accountId && account.get()?.userInfo?.id);
+  sharedAccountId = accountId;
+  if (previousId !== accountId || (sharedClient && sharedClient.region !== region)) {
+    sharedClient = undefined;
+    if (previousId && previousId !== accountId) invalidateAccountIdentity();
+    else invalidateAuthSession();
+  }
+  if (!sharedClient) {
     sharedClient = {
       region,
       client: fenceSignOut(createRegionalAuthClient(region, { reuseSession: true }))
@@ -77,15 +80,30 @@ export const authClient = async (
       document.addEventListener("visibilitychange", invalidateSessionOnVisibility);
     }
   }
-  sharedClient.accountId = accountId;
   sharedClient.client.setCurrentRegionId(region);
   return sharedClient.client;
 };
 
-/** Reads whose account all tabs share; undefined with none or an unreadable one. */
-async function readStoredAccountId(): Promise<string | undefined> {
-  const stored = await clientStorage.get(ClientStorageKey.USER_INFO).catch(() => null);
-  return resolveStoredUserInformation(stored)?.id;
+/**
+ * Reads the account all tabs share together with its region, or with `region`,
+ * until two reads agree, so that both belong to one moment. An account that
+ * cannot be read counts as the last one.
+ */
+async function readAccountSnapshot(region?: string) {
+  const read = async () => {
+    const stored = await clientStorage.get(ClientStorageKey.USER_INFO).catch(() => undefined);
+    return {
+      accountId:
+        stored === undefined ? sharedAccountId : resolveStoredUserInformation(stored)?.id,
+      region: region ?? (await resolveAccountRegion())
+    };
+  };
+  let snapshot = await read();
+  for (;;) {
+    const next = await read();
+    if (next.accountId === snapshot.accountId && next.region === snapshot.region) return next;
+    snapshot = next;
+  }
 }
 
 /** Drops the session answer and fences pending work that could still publish it. */
@@ -330,8 +348,9 @@ export async function bootstrapNucleusAccount(region: string) {
   }
 }
 
+/** A refused session check is an answer itself; any other 401 calls for a new check. */
 function emitAccountNetworkMetric(metric: AuthFnClientRequestMetric) {
-  if (metric.status === 401) invalidateAuthSession();
+  if (metric.status === 401 && metric.path !== "/session") invalidateAuthSession();
   if (!shouldEmitAccountLatencyMetric()) return;
   logger.debug({
     at: "authfn.account.network",
@@ -424,6 +443,7 @@ export function isRetryableAuthFnError(error: unknown) {
 
 export async function clearStoredCloudAuthState(): Promise<void> {
   sharedClient = undefined;
+  sharedAccountId = undefined;
   await Promise.all([
     clientStorage.remove(ClientStorageKey.AUTHFN_TOKEN),
     clientStorage.remove(ClientStorageKey.AUTHFN_WIDGET_TOKEN),
@@ -479,20 +499,14 @@ async function resolveMissingAuthSession(
  * resolution), what AuthFn returns later, including a region it resolves, is
  * neither stored nor cleared, and every result returned after the abort is
  * signed out, including a stored-session (cached-cloud or offline-only)
- * result whose storage read spanned the abort.
+ * result whose storage read spanned the abort. A check that stays overtaken for
+ * the same account keeps the stored session, as after a failed request.
  */
 export async function resolveAuthSession(options?: {
   signal?: AbortSignal;
   fresh?: boolean;
 }): Promise<AuthSessionResolution> {
-  let resolution = await resolveAuthSessionAttempt(options);
-  if (
-    resolution.status === "superseded" &&
-    !resolution.identityChanged &&
-    !options?.signal?.aborted
-  ) {
-    resolution = await resolveAuthSessionAttempt({ ...options, fresh: true });
-  }
+  const resolution = await resolveSettledAuthSession(options);
   if (
     options?.signal?.aborted ||
     (resolution.status === "superseded" && resolution.identityChanged)
@@ -500,11 +514,30 @@ export async function resolveAuthSession(options?: {
     return { status: "signed-out", storedState: resolution.storedState };
   }
   if (resolution.status === "superseded") {
+    const { storedState } = resolution;
+    const error = new Error("The session check was superseded");
     return {
-      status: "unavailable",
-      storedState: resolution.storedState,
-      error: new Error("The session check was superseded")
+      status: canUseStoredCloudSession(storedState, error, true) ? "cached-cloud" : "unavailable",
+      storedState,
+      error
     };
+  }
+  return resolution;
+}
+
+/** Asks again, fresh and up to a limit, while a check is overtaken for the same account. */
+async function resolveSettledAuthSession(options?: {
+  signal?: AbortSignal;
+  fresh?: boolean;
+}): Promise<AuthSessionAttempt> {
+  let resolution = await resolveAuthSessionAttempt(options);
+  for (let rechecks = 0; rechecks < MAX_SESSION_RECHECKS; rechecks += 1) {
+    if (resolution.status !== "superseded" || resolution.identityChanged) break;
+    if (options?.signal?.aborted) break;
+    resolution = await resolveAuthSessionAttempt(
+      { ...options, fresh: true },
+      resolution.identityVersion
+    );
   }
   return resolution;
 }
@@ -513,13 +546,17 @@ type AuthSessionAttempt = AuthSessionResolution | {
   status: "superseded";
   storedState: StoredAuthSessionState;
   identityChanged: boolean;
+  identityVersion: number;
 };
 
-/** Resolves a session while the caller, identity and reused answer are current. */
-async function resolveAuthSessionAttempt(options?: {
-  signal?: AbortSignal;
-  fresh?: boolean;
-}): Promise<AuthSessionAttempt> {
+/**
+ * Resolves a session while the caller, identity and reused answer are current.
+ * A recheck passes the identity its first check had, and ends with it.
+ */
+async function resolveAuthSessionAttempt(
+  options?: { signal?: AbortSignal; fresh?: boolean },
+  recheckedIdentity?: number
+): Promise<AuthSessionAttempt> {
   const storedState = await resolveStoredAuthSessionState();
   if (typeof window === "undefined") {
     return {
@@ -540,25 +577,34 @@ async function resolveAuthSessionAttempt(options?: {
     };
   }
 
-  let identityVersion = accountIdentityVersion;
+  let identityVersion = recheckedIdentity ?? accountIdentityVersion;
   let version = sessionVersion;
   const isCurrent = () =>
     !options?.signal?.aborted && version === sessionVersion;
+  /** Compares the stored account again, so a change in another tab ends this check. */
+  const isStillCurrent = async (checkedRegion?: string) => {
+    if (isCurrent()) await authClient({ region: checkedRegion });
+    return isCurrent();
+  };
   const superseded = (
     identityChanged = identityVersion !== accountIdentityVersion
-  ): AuthSessionAttempt => ({ status: "superseded", storedState, identityChanged });
+  ): AuthSessionAttempt => ({
+    status: "superseded",
+    storedState,
+    identityChanged,
+    identityVersion
+  });
   try {
     const client = await authClient();
-    if (client !== sharedClient?.client) {
-      return superseded(!sharedClient || identityVersion !== accountIdentityVersion);
+    const isOtherIdentity = !sharedClient || identityVersion !== accountIdentityVersion;
+    if (client !== sharedClient?.client || (recheckedIdentity !== undefined && isOtherIdentity)) {
+      return superseded(isOtherIdentity);
     }
     identityVersion = accountIdentityVersion;
     version = sessionVersion;
     const region = sharedClient.region;
     const session = await client.getSession(options);
-    if (!isCurrent()) {
-      return superseded();
-    }
+    if (!(await isStillCurrent())) return superseded();
     if (!session.ok) {
       return resolveFailedAuthSession(storedState, session.error);
     }
@@ -576,9 +622,7 @@ async function resolveAuthSessionAttempt(options?: {
         home = await lookupClient.resolveRegion({ identifier, forceRefresh: true });
       }
       if (home) activeSession = { ...activeSession, regionId: home.regionId };
-      if (!isCurrent()) {
-        return superseded();
-      }
+      if (!(await isStillCurrent(region))) return superseded();
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
     if (!isCurrent()) return superseded();
@@ -627,7 +671,7 @@ async function resolveAuthSessionAttempt(options?: {
 }
 
 export async function performSessionCheck(): Promise<boolean | undefined> {
-  const resolution = await resolveAuthSessionAttempt({ fresh: true });
+  const resolution = await resolveSettledAuthSession({ fresh: true });
   if (
     resolution.status === "authenticated" ||
     resolution.status === "offline-only" ||
