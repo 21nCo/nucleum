@@ -455,7 +455,9 @@ it.each([false, true])(
       expect(await datafn.kv.get(Resource.sessionFocusItems)).toBeNull();
     } else {
       expect(picker.getByTestId(`focus-session-item:${id}`)).toBeVisible();
-      expect(await datafn.kv.get(Resource.sessionFocusItems)).toMatchObject({ items: [{ id }] });
+      await vi.waitFor(async () => {
+        expect(await datafn.kv.get(Resource.sessionFocusItems)).toMatchObject({ items: [{ id }] });
+      });
     }
   }
 );
