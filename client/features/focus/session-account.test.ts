@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import type {} from "@testing-library/jest-dom/vitest";
 import { render } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
