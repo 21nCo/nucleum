@@ -43,8 +43,7 @@ import {
 } from "@nucleum/datafn/datafn.store";
 import { createDatafnClient, IndexedDbStorageAdapter } from "@datafn/client";
 import { refreshSyncedResourceLists } from "./resource-sync";
-import { nucleumDatafnSchema, resolveNucleumDatafnSearchIndexVersion } from "@nucleum/schema";
-import { createNucleumClientSearchProvider } from "@nucleum/datafn/search-provider";
+import { nucleumDatafnSchema } from "@nucleum/schema";
 import { getDapId } from "@nucleum/persistence/device-id";
 import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
 import {
@@ -341,8 +340,6 @@ async function createLocalCopyCleanupClient({ namespace, storageDbName }: Nucleu
     clientId,
     namespace,
     storage: IndexedDbStorageAdapter.create({ dbName: storageDbName, schema: nucleumDatafnSchema }),
-    searchProvider: createNucleumClientSearchProvider({ dbName: `${storageDbName}-search` }),
-    searchIndexVersion: resolveNucleumDatafnSearchIndexVersion(),
     temporal: { timezone: "user" }
   });
 }
@@ -416,6 +413,9 @@ export async function writeResourceCopy<T extends {
     datafn.currentNamespace() === namespace && get(datafnRuntime) === runtime;
 
   if (!runtime || runtime.namespace !== namespace) throw new Error("The active account changed");
+  const canUseLocalRuntime = () => runtime.mode === "local-only" &&
+    runtime.storageDbName != null && runtime.storageDbName === get(datafnRuntime)?.storageDbName &&
+    datafn.currentNamespace() === namespace;
   const refresh = async () => {
     if (!isCurrent()) return;
     try {
@@ -486,7 +486,7 @@ export async function writeResourceCopy<T extends {
     const failures: unknown[] = [error];
     const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
     for (let start = 0; start < undo.length; start += undoBatchSize) {
-      if (!isolatedClient && !isCurrent()) {
+      if (!isolatedClient && !isCurrent() && !canUseLocalRuntime()) {
         try {
           isolatedClient = await (runtime.mode === "local-only"
             ? createLocalCopyCleanupClient(runtime)
@@ -497,7 +497,7 @@ export async function writeResourceCopy<T extends {
         }
       }
       try {
-        const cleanupTable = isolatedClient ? isolatedClient.table(resource) : table;
+        const cleanupTable = (isolatedClient ?? datafn).table(resource);
         assertDatafnMutationSucceeded(await cleanupTable.mutate(undo.slice(start, start + undoBatchSize)));
       } catch (cleanupError) {
         failures.push(cleanupError);

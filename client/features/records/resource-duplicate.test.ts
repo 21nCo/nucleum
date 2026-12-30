@@ -475,7 +475,7 @@ describe("Duplicate resource", () => {
       expect(copy.isPinnedForQuickFocus).toBeFalsy();
     });
 
-    it("cleans up the original database after the runtime reopens it between batches", async () => {
+    it.each([true, false])("cleans up after a runtime change (same account: %s)", async (sameAccount) => {
       const runtime = get(datafnRuntime);
       const storageDbName = runtime?.storageDbName;
       if (!runtime?.storage || !storageDbName) throw new Error("The local DataFn adapter did not start");
@@ -485,22 +485,37 @@ describe("Duplicate resource", () => {
         contentType: NodeType.SIMPLE_TEXT,
         body: "Interrupted copy"
       }));
+      const activeDbName = sameAccount ? storageDbName : `${storageDbName}-next-account`;
+      const namespace = sameAccount ? runtime.namespace : "user:test-next-account";
       await expect(writeResourceCopy(records, [], [], async (batch) => {
         assertDatafnMutationSucceeded(await datafn.node.mutate(batch.slice(0, 2).map((record) => ({
           operation: "insert", id: record.id, record
         }))));
+        expect(await runtime.storage?.getRecord("node", batch[0].id)).not.toBeNull();
         await runtime.destroy();
         const storage = IndexedDbStorageAdapter.create({
-          dbName: storageDbName, schema: nucleumDatafnSchema
+          dbName: activeDbName, schema: nucleumDatafnSchema
         });
-        await datafn.switchContext({ namespace: runtime.namespace, storage });
-        datafnRuntime.set({ ...runtime, storage, destroy: () => storage.close() });
-        expect(await storage.getRecord("node", batch[0].id)).not.toBeNull();
+        await datafn.switchContext({ namespace, storage });
+        datafnRuntime.set({ ...runtime, namespace, storageDbName: activeDbName, storage, destroy: () => storage.close() });
+        if (!sameAccount) {
+          await storage.upsertRecord("node", { ...batch[0], body: "Other account's record" });
+        }
       })).rejects.toThrow("The active account changed");
-      const activeStorage = get(datafnRuntime)?.storage;
-      expect(await activeStorage?.getRecord("node", records[0].id)).toBeNull();
-      expect(await activeStorage?.getRecord("node", records[1].id)).toBeNull();
-      expect(await activeStorage?.getRecord("node", note.id)).toMatchObject({ label: note.label });
+      const originalStorage = IndexedDbStorageAdapter.create({
+        dbName: storageDbName, schema: nucleumDatafnSchema
+      });
+      try {
+        expect(await originalStorage.getRecord("node", records[0].id)).toBeNull();
+        expect(await originalStorage.getRecord("node", records[1].id)).toBeNull();
+        expect(await originalStorage.getRecord("node", note.id)).toMatchObject({ label: note.label });
+        if (!sameAccount) {
+          expect(await get(datafnRuntime)?.storage?.getRecord("node", records[0].id))
+            .toMatchObject({ body: "Other account's record" });
+        }
+      } finally {
+        await originalStorage.close();
+      }
     });
 
     it.each(["block", "collection", "property"] as const)(
