@@ -32,9 +32,12 @@ const seed = structuredClone(activeSession.get());
 
 /** Holds one stage of a Focus save or read until the test releases it. */
 function hold() {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  cleanups.unshift(resolve);
-  return { promise, release: resolve };
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  cleanups.unshift(release);
+  return { promise, release };
 }
 
 type Write = {

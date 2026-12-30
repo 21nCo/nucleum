@@ -84,7 +84,7 @@ export type NucleumDatafnRuntime = {
   bootResources: string[];
   backgroundResources: string[];
   e2eeKeyRef?: string | null;
-  destroy: () => Promise<void>;
+  destroy: (options?: { releaseWithContext?: boolean }) => Promise<void>;
 };
 
 const initialStatus: NucleumDatafnStatus = {
@@ -404,7 +404,7 @@ export async function initializeNucleumDatafn(
     bootResources,
     backgroundResources,
     e2eeKeyRef: e2ee.settings?.keyRef ?? null,
-    destroy: async () => {
+    destroy: async ({ releaseWithContext = false } = {}) => {
       if (isDestroyed) return;
       isDestroyed = true;
       if (get(runtimeStore) === runtime) {
@@ -412,10 +412,12 @@ export async function initializeNucleumDatafn(
       }
       await flushNucleumDatafnMutations();
       stopNucleumDatafnSync();
-      await closeNucleumDatafnRuntimeStorage(storage);
       const searchProvider = datafnSearchProvider;
       try {
-        await disposeNucleumDatafnSearchProvider(searchProvider);
+        if (!releaseWithContext) {
+          await closeNucleumDatafnRuntimeStorage(storage);
+          await disposeNucleumDatafnSearchProvider(searchProvider);
+        }
       } finally {
         if (datafnSearchProvider === searchProvider) {
           datafnSearchProvider = undefined;
@@ -444,7 +446,7 @@ export async function destroyNucleumDatafn() {
   const existing = get(runtimeStore);
   if (!existing) return;
   try {
-    await existing.destroy();
+    await existing.destroy({ releaseWithContext: true });
   } finally {
     try {
       if (get(runtimeStore) === existing) {

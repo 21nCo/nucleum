@@ -156,7 +156,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
   private finishing?: { account: FocusAccountSession; promise: Promise<unknown> };
-  private finishLoading = false;
+  private finishLoading?: FocusAccountSession;
   /** What the Custom editor starts from after a change of account. */
   readonly accountComposition = writable<SessionComposition | undefined>();
   private signal = datafn.kv.signal<IActiveSessionStore>(
@@ -205,7 +205,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   private clearAccount() {
     this.isInitialized = false;
     if (this.finishLoading) {
-      this.finishLoading = false;
+      this.finishLoading = undefined;
       fullPageLoadingScreen.hide();
     }
     const { currentSessionId, isSessionRunning } = this.get();
@@ -996,7 +996,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
     if (!session.isQuickStartOn) {
-      this.finishLoading = true;
+      this.finishLoading = account;
       fullPageLoadingScreen.show("Finishing session...");
     }
     try {
@@ -1049,10 +1049,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           );
           appEvents.publish(PointronEvent.SESSION_FINISHED);
         }
-        if (this.finishLoading) {
-          this.finishLoading = false;
-          fullPageLoadingScreen.hide();
-        }
+      }
+      if (!session.isQuickStartOn && this.finishLoading === account) {
+        this.finishLoading = undefined;
+        fullPageLoadingScreen.hide();
       }
     }
     return finishedSession ?? session;
@@ -1089,9 +1089,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   async startTask(id: IRecordId) {
-    let session = this.get();
-    let currentFocus = get(currentFocusItem);
+    const account = getFocusAccountSession();
+    const session = this.get();
+    const currentFocus = get(currentFocusItem);
     if (currentFocus) await this._stopCurrentFocusItem();
+    if (account !== getFocusAccountSession()) return;
     const newFocus = { start: new Date().getTime(), id };
     currentFocusItem.set(newFocus);
     this.modify(
@@ -1316,10 +1318,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async focusObjective(objectiveId: IRecordId) {
     if (this.isCurrentFocusItem(objectiveId)) return;
+    const account = getFocusAccountSession();
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
       await focusItemsStore.addObjective(objectiveId);
-      await this.startTask(objectiveId);
+      if (account === getFocusAccountSession()) await this.startTask(objectiveId);
     } else {
       await this.quickStart(objectiveId);
     }
@@ -1327,16 +1330,18 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
     if (this.isCurrentFocusItem(taskId)) return;
+    const account = getFocusAccountSession();
     try {
       await focusItemsStore.addTask(taskId, objectiveId);
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
     }
+    if (account !== getFocusAccountSession()) return;
     const session = this.get();
     if (!session.isSessionRunning) {
       await this.startSession();
     }
-    await this.startTask(taskId);
+    if (account === getFocusAccountSession()) await this.startTask(taskId);
   }
 
   /**
@@ -1503,22 +1508,39 @@ export const focusItemsStore = new FocusItemsStore((id) =>
   lastActiveObjectiveIdForEditing.set(id)
 );
 
-function addToRecentFocusItems(logs: ISessionLogCapture[]) {
+let recentItemsSave: { account: FocusAccountSession; pending: Promise<void> } | undefined;
+
+/** Updates recents in order, so overlapping saves keep both sets of items. */
+function addToRecentFocusItems(
+  logs: ISessionLogCapture[],
+  account = getFocusAccountSession()
+) {
   const newEntries = logs
     .filter((x) => x.objectiveId && !x.taskId)
     .map((log) => ({
       id: log.objectiveId,
       startUnix: log.startUnix
     }));
-  const newVal = [
-    ...newEntries,
-    ...(uiState.getState(UIState.recentFocusItems) ?? [])
-  ]
-    .filter(removeDuplicatesFilter)
-    .slice(0, 15);
-  void datafn.kv.merge(Resource.uiState, { [UIState.recentFocusItems]: newVal })
+  if (!newEntries.length || account !== getFocusAccountSession()) return;
+  const previous = recentItemsSave?.account === account
+    ? recentItemsSave.pending
+    : Promise.resolve();
+  const pending = previous
+    .then(async () => {
+      if (account !== getFocusAccountSession()) return;
+      const saved = await uiState.readState(UIState.recentFocusItems);
+      if (account !== getFocusAccountSession()) return;
+      const items = [...newEntries, ...(saved ?? [])]
+        .filter(removeDuplicatesFilter)
+        .slice(0, 15);
+      const save = datafn.kv.merge(Resource.uiState, {
+        [UIState.recentFocusItems]: items
+      });
+      void focusItemsStore.refreshRecents(items);
+      assertDatafnMutationSucceeded(await save);
+    })
     .catch((error) => logger.error({ at: "saveFocusRecents", error }));
-  focusItemsStore.refreshRecents(newVal);
+  recentItemsSave = { account, pending };
 }
 
 /** Works out the records and item relations that finishing a session writes. */
@@ -1584,7 +1606,7 @@ async function finishFocus(params?: {
   );
   if (account !== getFocusAccountSession()) return;
   assertDatafnMutationSucceeded(logResult);
-  addToRecentFocusItems(logs);
+  addToRecentFocusItems(logs, account);
 }
 
 export const sessionStore = {
