@@ -58,7 +58,6 @@
 
 
   import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
-  import { resolveProductResources } from "@nucleum/datafn/resource.utils";
   import {
     nucleumDatafnStatus,
     initializeNucleumDatafn,
@@ -168,9 +167,7 @@
     if (isStartupCompleted || isDestroyed) return;
     releaseAnalyticsIdentity = initializeUserConfig();
     analyticsAccountNamespace.set(analyticsNamespace);
-    await recentsStore.refresh(
-      resolveProductResources($appStore.product, "search") ?? []
-    );
+    recentsStore.reset();
     $appLoadingState.isBaseLoaded = true;
     isStartupCompleted = true;
     if (typeof onReady === "function") {

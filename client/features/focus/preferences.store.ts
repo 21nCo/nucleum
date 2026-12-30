@@ -15,27 +15,30 @@ import type {
   IPointronPreferences
 } from "@nucleum/features/focus/preferences.type";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, signedOutDatafnNamespace } from "@nucleum/datafn/datafn.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import type { DatafnSignal } from "@datafn/core";
 
-let account = datafn.currentNamespace();
+let accountSession = { namespace: datafn.currentNamespace() };
 let isReloadNeeded = false;
 const unread = new Set<Resource>();
 const reloads = new Map<Resource, () => void>();
 const retries = new Map<Resource, () => void>();
 const afterReads = new Map<Resource, () => void>();
 
-function followAccount() {
-  const current = datafn.currentNamespace();
-  if (current === account) return;
+/** Identifies the current Focus account session across connection changes. */
+export function getFocusAccountSession() {
+  const namespace = datafn.currentNamespace();
+  if (namespace === accountSession.namespace) return accountSession;
   unread.clear();
   afterReads.clear();
   isReloadNeeded = false;
-  if (account !== undefined) for (const key of reloads.keys()) unread.add(key);
-  account = current;
+  if (accountSession.namespace !== undefined)
+    for (const key of reloads.keys()) unread.add(key);
+  accountSession = { namespace };
+  return accountSession;
 }
 
 /**
@@ -51,7 +54,7 @@ export function loadFocusStore<T>(
   let saved: T | undefined;
   reloads.set(key, () => load(structuredClone(saved), true));
   const receive = (value: T) => {
-    followAccount();
+    getFocusAccountSession();
     const isFresh = unread.has(key);
     if (isFresh && (signal.loading ? value !== undefined : signal.error)) return;
     if (unread.size) saved = structuredClone(value);
@@ -84,8 +87,8 @@ export function runAfterFocusReads(key: Resource, action: () => void) {
 
 /** Whether Focus may save yet. Shows the message for a failed save if not, unless quiet. */
 export function canSaveFocus(isQuiet = false) {
-  followAccount();
-  if (!unread.size) return true;
+  const { namespace } = getFocusAccountSession();
+  if (!unread.size && namespace !== signedOutDatafnNamespace) return true;
   if (isQuiet) return false;
   isReloadNeeded = true;
   toasts.trigger({

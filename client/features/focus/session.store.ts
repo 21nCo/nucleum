@@ -22,6 +22,7 @@ import { get, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
   canSaveFocus,
+  getFocusAccountSession,
   loadFocusStore,
   pointronPreferences,
   runAfterFocusReads,
@@ -147,12 +148,15 @@ const seedSessionStore: IActiveSessionStore = {
   }
 };
 
+type FocusAccountSession = ReturnType<typeof getFocusAccountSession>;
+
 class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   timer: any;
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private finishing?: Promise<unknown>;
+  private finishing?: { account: FocusAccountSession; promise: Promise<unknown> };
+  private finishLoading?: FocusAccountSession;
   /** What the Custom editor starts from after a change of account. */
   readonly accountComposition = writable<SessionComposition | undefined>();
   private signal = datafn.kv.signal<IActiveSessionStore>(
@@ -200,6 +204,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   private clearAccount() {
     this.isInitialized = false;
+    if (this.finishLoading) {
+      this.finishLoading = undefined;
+      fullPageLoadingScreen.hide();
+    }
     const { currentSessionId, isSessionRunning } = this.get();
     if (currentSessionId || isSessionRunning) this.reset();
     this._set(deepCopy(seedSessionStore));
@@ -274,6 +282,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   ) {
     let session = this.get();
+    const account = getFocusAccountSession();
 
     if (options.isResetTimer) {
       this.modify({ timeElapsed: 0 });
@@ -284,6 +293,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
     let isFirstRun = true;
     const tick = () => {
+      if (account !== getFocusAccountSession()) return;
       session = this.get();
       const sessionStart =
         resolveSessionDate(session.start) ??
@@ -712,6 +722,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   ) {
     let session = this.get();
+    const account = getFocusAccountSession();
     let currentFocus = get(currentFocusItem);
     if (!currentFocus) return;
     let end = props?.end ?? new Date().getTime();
@@ -719,6 +730,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       start: currentFocus.start,
       end
     });
+    if (account !== getFocusAccountSession()) return;
     currentFocusItem.set(undefined);
     return this.modify(
       {
@@ -819,16 +831,20 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   private markSessionClosed(sessionId: IRecordId | undefined) {
     if (!sessionId) return;
+    const { namespace } = getFocusAccountSession();
     uiState.setState(UIState.closedFocusSessionId, String(sessionId), {
-      scope: UIStateScope.DAP
+      scope: UIStateScope.DAP,
+      subVariables: namespace ? [namespace] : undefined
     });
   }
 
   private isClosedSession(session: IActiveSessionStore) {
     if (!session.currentSessionId) return false;
+    const { namespace } = getFocusAccountSession();
     return (
       uiState.getState(UIState.closedFocusSessionId, {
-        scope: UIStateScope.DAP
+        scope: UIStateScope.DAP,
+        subVariables: namespace ? [namespace] : undefined
       }) === String(session.currentSessionId)
     );
   }
@@ -961,15 +977,17 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     });
   }
 
-  /** Finishes the session. Quick Focus waits until every running finish ended. */
-  finishSession(params?: Parameters<typeof this.runFinish>[0]) {
+  /** Finishes the session and lets Quick Focus wait for finishes in its account session. */
+  finishSession(params?: Parameters<typeof this.runFinish>[1]) {
     if (!canSaveFocus()) return Promise.resolve(this.get());
-    const finish = this.runFinish(params);
-    this.finishing = Promise.allSettled([this.finishing, finish]);
+    const account = getFocusAccountSession();
+    const previous = this.finishing?.account === account ? this.finishing.promise : undefined;
+    const finish = this.runFinish(account, params);
+    this.finishing = { account, promise: Promise.allSettled([previous, finish]) };
     return finish;
   }
 
-  private async runFinish(params?: {
+  private async runFinish(account: FocusAccountSession, params?: {
     isClose?: boolean;
     isQuickStartSwitch?: boolean;
   }) {
@@ -977,8 +995,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     let currentFocus = get(currentFocusItem);
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
-    if (!session.isQuickStartOn)
+    if (!session.isQuickStartOn) {
+      this.finishLoading = account;
       fullPageLoadingScreen.show("Finishing session...");
+    }
     try {
       const now = new Date().getTime();
       const end = this.resolveEffectiveFinishEnd(now);
@@ -989,6 +1009,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           isSessionFinish: true,
           end: end.getTime()
         });
+      if (account !== getFocusAccountSession()) return session;
 
       finishedSession = this.resolveFinishedSession(end);
       const result = isRunOut
@@ -1005,28 +1026,34 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         if (stored?.ok === false)
           logger.error({ at: "storeFinishResult", error: stored.error });
       }
+      if (account !== getFocusAccountSession()) return session;
       await sessionStore.finishFocus({ end: end.getTime(), result });
       isLogged = true;
     } catch (err) {
       logger.error({ at: "finishSession", error: err });
     } finally {
-      if (params?.isClose) {
-        this.closeSession({ isMarkClosed: isLogged });
-      } else if (!params?.isQuickStartSwitch) {
-        this.shallowReset();
+      if (account === getFocusAccountSession()) {
+        if (params?.isClose) {
+          this.closeSession({ isMarkClosed: isLogged });
+        } else if (!params?.isQuickStartSwitch) {
+          this.shallowReset();
 
-        currentFocusItem.set(undefined);
-        this.modify(
-          finishedSession ?? {
-            isSessionRunning: false,
-            state: SessionState.FINISHED,
-            currentFocusItem: undefined,
-            isQuickStartOn: false
-          }
-        );
-        appEvents.publish(PointronEvent.SESSION_FINISHED);
+          currentFocusItem.set(undefined);
+          this.modify(
+            finishedSession ?? {
+              isSessionRunning: false,
+              state: SessionState.FINISHED,
+              currentFocusItem: undefined,
+              isQuickStartOn: false
+            }
+          );
+          appEvents.publish(PointronEvent.SESSION_FINISHED);
+        }
       }
-      fullPageLoadingScreen.hide();
+      if (!session.isQuickStartOn && this.finishLoading === account) {
+        this.finishLoading = undefined;
+        fullPageLoadingScreen.hide();
+      }
     }
     return finishedSession ?? session;
   }
@@ -1062,9 +1089,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   async startTask(id: IRecordId) {
-    let session = this.get();
-    let currentFocus = get(currentFocusItem);
+    const account = getFocusAccountSession();
+    const session = this.get();
+    const currentFocus = get(currentFocusItem);
     if (currentFocus) await this._stopCurrentFocusItem();
+    if (account !== getFocusAccountSession()) return;
     const newFocus = { start: new Date().getTime(), id };
     currentFocusItem.set(newFocus);
     this.modify(
@@ -1289,10 +1318,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async focusObjective(objectiveId: IRecordId) {
     if (this.isCurrentFocusItem(objectiveId)) return;
+    const account = getFocusAccountSession();
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
       await focusItemsStore.addObjective(objectiveId);
-      await this.startTask(objectiveId);
+      if (account === getFocusAccountSession()) await this.startTask(objectiveId);
     } else {
       await this.quickStart(objectiveId);
     }
@@ -1300,16 +1330,18 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
     if (this.isCurrentFocusItem(taskId)) return;
+    const account = getFocusAccountSession();
     try {
       await focusItemsStore.addTask(taskId, objectiveId);
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
     }
+    if (account !== getFocusAccountSession()) return;
     const session = this.get();
     if (!session.isSessionRunning) {
       await this.startSession();
     }
-    await this.startTask(taskId);
+    if (account === getFocusAccountSession()) await this.startTask(taskId);
   }
 
   /**
@@ -1318,17 +1350,17 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
-    const account = datafn.currentNamespace();
+    const account = getFocusAccountSession();
     if (this.get().isSessionRunning && !canSaveFocus()) return;
-    let finishing: Promise<unknown> | undefined;
-    while (finishing !== this.finishing) {
+    let finishing: typeof this.finishing;
+    while (this.finishing?.account === account && this.finishing !== finishing) {
       finishing = this.finishing;
-      await finishing;
+      await finishing.promise;
     }
-    if (account !== datafn.currentNamespace() || !canSaveFocus()) return;
+    if (account !== getFocusAccountSession() || !canSaveFocus()) return;
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
-    if (account !== datafn.currentNamespace()) return;
+    if (account !== getFocusAccountSession()) return;
     let n = this.reset();
     focusItemsStore.reset();
     try {
@@ -1357,7 +1389,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         { isPersist: false }
       );
       await focusItemsStore.addObjective(objectiveId);
-      return this.startSession(true);
+      if (account === getFocusAccountSession()) return this.startSession(true);
     } catch (err) {
       logger.error({ at: "quickStart", error: err });
     }
@@ -1476,21 +1508,24 @@ export const focusItemsStore = new FocusItemsStore((id) =>
   lastActiveObjectiveIdForEditing.set(id)
 );
 
-function addToRecentFocusItems(logs: ISessionLogCapture[]) {
+/** Updates recents immediately for the account session that saved the logs. */
+function addToRecentFocusItems(
+  logs: ISessionLogCapture[],
+  account: FocusAccountSession
+) {
+  if (account !== getFocusAccountSession()) return;
   const newEntries = logs
     .filter((x) => x.objectiveId && !x.taskId)
     .map((log) => ({
       id: log.objectiveId,
       startUnix: log.startUnix
     }));
-  const newVal = [
-    ...newEntries,
-    ...(uiState.getState(UIState.recentFocusItems) ?? [])
-  ]
+  const items = [...newEntries, ...(uiState.getState(UIState.recentFocusItems) ?? [])]
     .filter(removeDuplicatesFilter)
     .slice(0, 15);
-  uiState.setState(UIState.recentFocusItems, newVal);
-  focusItemsStore.refreshRecents(newVal);
+  const save = uiState.modify({ [UIState.recentFocusItems]: items }, { saveImmediately: true });
+  if (account === getFocusAccountSession()) void focusItemsStore.refreshRecents(items);
+  return save;
 }
 
 /** Works out the records and item relations that finishing a session writes. */
@@ -1516,6 +1551,7 @@ async function finishFocus(params?: {
   end?: number;
   result?: SessionFinishResult;
 }) {
+  const account = getFocusAccountSession();
   const { session, logs, items, mutationIds }: SessionFinishResult =
     params?.result ??
     buildFinishResult(activeSession.get(), focusItemsStore.get(), params?.end);
@@ -1537,6 +1573,7 @@ async function finishFocus(params?: {
       ...repeatable(mutationIds?.items)
     }
   ]);
+  if (account !== getFocusAccountSession()) return;
   assertDatafnMutationSucceeded(sessionResult);
   const logResult = await datafn.sessionLog.mutate(
     logs.map((record, index) => ({
@@ -1552,8 +1589,9 @@ async function finishFocus(params?: {
       ...repeatable(mutationIds?.logs[index])
     }))
   );
+  if (account !== getFocusAccountSession()) return;
   assertDatafnMutationSucceeded(logResult);
-  addToRecentFocusItems(logs);
+  addToRecentFocusItems(logs, account);
 }
 
 export const sessionStore = {

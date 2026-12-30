@@ -342,6 +342,7 @@
     } else if (
       type === "keyup" &&
       !isRenderMentionSearch &&
+      ($view.isConstrainedWidth || event.key !== "Enter") &&
       mentionTriggerFromText
     ) {
       mentionTriggerKey = mentionTriggerFromText;
@@ -863,11 +864,23 @@
     }
     hidePopover();
   }
-  async function onMentionSearch(searchQuery: string) {
+  async function onMentionSearch(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
+  ) {
     mentionSearchQuery = searchQuery;
-    const results = await queryLinkingSearchResults(searchQuery, {
-      exclude: [nodeContext?.id]
-    });
+    const results = await queryLinkingSearchResults(
+      searchQuery,
+      { exclude: [nodeContext?.id] },
+      onLateResults && ((lateResults) => onLateResults(withoutOwnBlocks(lateResults))),
+      signal
+    );
+    return withoutOwnBlocks(results);
+  }
+
+  /** Leaves out the blocks of the note that this text belongs to. */
+  function withoutOwnBlocks(results: any[]) {
     return results.filter((item: any) => {
       if (!nodeContext?.id) return true;
       const mdParent = item?.mdParent;
@@ -923,6 +936,9 @@
 
 <Popover
   bind:this={popoverRef}
+  onHide={() => {
+    isRenderMentionSearch = false;
+  }}
   options={{
     isPlaceAtCaret: $view.isConstrainedWidth ? false : true,
     offsetInPx: 10,
@@ -984,6 +1000,7 @@
           id={mentionSearchPopoverId}
           isAlwaysShowSearchFeedback={true}
           searchCallback={onMentionSearch}
+          hasLateResults={true}
           shortcutTriggers={["@", "["]}
           onSelect={onMentionSelect}
           onReset={() => {
@@ -1015,6 +1032,7 @@
         isAlwaysShowSearchFeedback: true,
         id: mentionSearchPopoverId,
         searchCallback: onMentionSearch,
+        hasLateResults: true,
         shortcutTriggers: ["@", "["],
         onSelect: onMentionSelect,
         isApplyPopoverStyling: true,

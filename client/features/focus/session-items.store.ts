@@ -12,6 +12,7 @@ import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import {
   canSaveFocus,
+  getFocusAccountSession,
   loadFocusStore,
   runAfterFocusReads,
   saveFocus
@@ -43,7 +44,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     { defaultValue: { ...seedFocusItemsStore } }
   );
 
-  private accountChanges = 0;
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set(structuredClone(seedFocusItemsStore));
@@ -55,7 +55,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   loader(data: IFocusItemsStore | undefined) {
     if (!data) {
       this.isInitialized = false;
-      this.accountChanges++;
       this._set({ items: [], removedItems: [] });
       return;
     }
@@ -101,14 +100,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   /** Shows one message when any of these saves is refused, unless the account changed. */
   private async reportRefusal(...saves: Promise<unknown>[]) {
-    const account = datafn.currentNamespace();
+    const account = getFocusAccountSession();
     try {
       await Promise.all(
         saves.map(async (save) => assertDatafnMutationSucceeded(await save))
       );
     } catch (error) {
       logger.error({ at: "saveFocusItems", error });
-      if (account === datafn.currentNamespace() && !isAccountMismatch(error))
+      if (account === getFocusAccountSession() && !isAccountMismatch(error))
         toasts.error("Couldn't save the focus item change. Try again.");
     }
   }
@@ -124,8 +123,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async refreshRecents(items: { id: IRecordId; startUnix: number }[]) {
-    const account = datafn.currentNamespace();
-    const accountChanges = this.accountChanges;
+    const account = getFocusAccountSession();
     const objectivesResult = await datafn.objective.query({
       select: ["*", "children.*", "tasks.*"],
       filters: {
@@ -135,8 +133,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         }
       }
     });
-    if (account !== datafn.currentNamespace() || accountChanges !== this.accountChanges)
-      return;
+    if (account !== getFocusAccountSession()) return;
     if (!canSaveFocus(true)) {
       runAfterFocusReads(
         Resource.sessionFocusItems,
@@ -165,9 +162,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
     if (!canSaveFocus()) return [];
+    const account = getFocusAccountSession();
     let id = generateResourceId(Resource.task);
     const listing = this.listTask(id, objectiveId);
     await Promise.resolve();
+    if (account !== getFocusAccountSession()) {
+      void listing.catch(() => undefined);
+      return [];
+    }
     const task: ITaskCapture = {
       id,
       label,

@@ -85,7 +85,7 @@ export type NucleumDatafnRuntime = {
   bootResources: string[];
   backgroundResources: string[];
   e2eeKeyRef?: string | null;
-  destroy: () => Promise<void>;
+  destroy: (options?: { releaseWithContext?: boolean }) => Promise<void>;
 };
 
 const initialStatus: NucleumDatafnStatus = {
@@ -112,6 +112,9 @@ const CHANGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const runtimeStore = writable<NucleumDatafnRuntime | null>(null);
 
 export const datafnRuntime = runtimeStore;
+
+/** The DataFn context between ended and newly opened account sessions. */
+export const signedOutDatafnNamespace = "signed-out";
 
 export const nucleumDatafnStatus = writable<NucleumDatafnStatus>(initialStatus);
 
@@ -432,7 +435,7 @@ export async function initializeNucleumDatafn(
     bootResources,
     backgroundResources,
     e2eeKeyRef: e2ee.settings?.keyRef ?? null,
-    destroy: async () => {
+    destroy: async ({ releaseWithContext = false } = {}) => {
       if (isDestroyed) return;
       isDestroyed = true;
       if (get(runtimeStore) === runtime) {
@@ -440,10 +443,12 @@ export async function initializeNucleumDatafn(
       }
       await flushNucleumDatafnMutations();
       stopNucleumDatafnSync();
-      await closeNucleumDatafnRuntimeStorage(storage);
       const searchProvider = datafnSearchProvider;
       try {
-        await disposeNucleumDatafnSearchProvider(searchProvider);
+        if (!releaseWithContext) {
+          await closeNucleumDatafnRuntimeStorage(storage);
+          await disposeNucleumDatafnSearchProvider(searchProvider);
+        }
       } finally {
         if (datafnSearchProvider === searchProvider) {
           datafnSearchProvider = undefined;
@@ -465,19 +470,31 @@ let connectivityTransition = Promise.resolve<
   NucleumDatafnRuntime | null | undefined
 >(undefined);
 
+/** Ends the runtime and its account context. */
 export async function destroyNucleumDatafn() {
   connectivityGeneration += 1;
   await connectivityTransition.catch(() => undefined);
   const existing = get(runtimeStore);
   if (!existing) return;
   try {
-    await existing.destroy();
+    await existing.destroy({ releaseWithContext: true });
   } finally {
-    if (get(runtimeStore) === existing) {
-      runtimeStore.set(null);
+    try {
+      if (get(runtimeStore) === existing) {
+        await datafn.switchContext({
+          namespace: signedOutDatafnNamespace,
+          clientId: "nucleum-bootstrap",
+          storage: null,
+          sync: { mode: "local-only" },
+          searchProvider: null,
+          e2ee: null
+        });
+      }
+    } finally {
+      if (get(runtimeStore) === existing) runtimeStore.set(null);
+      clearNucleumDatafnStatusBinding();
+      nucleumDatafnStatus.set(initialStatus);
     }
-    clearNucleumDatafnStatusBinding();
-    nucleumDatafnStatus.set(initialStatus);
   }
 }
 

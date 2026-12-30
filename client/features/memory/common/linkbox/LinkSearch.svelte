@@ -17,6 +17,7 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
   let {
     accessPoint = ResourceAccessPoint.CAPTURE,
     isCollectionsLane = false,
@@ -109,31 +110,44 @@
     }
   }
 
-  function onsearch(searchQuery: string) {
+  /** The resource an input searches, or undefined for nodes and collections. */
+  function resolveSearchResource(value: string) {
+    if (isCollectionsLane) return Resource.collection;
+    if (accessPoint === ResourceAccessPoint.NODE_LINKS) return Resource.node;
+    return value?.startsWith("@") ? Resource.collection : undefined;
+  }
+
+  function onsearch(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
+  ) {
     let query = searchQuery;
-    let resource = isCollectionsLane
-      ? Resource.collection
-      : accessPoint === ResourceAccessPoint.NODE_LINKS
-        ? Resource.node
-        : undefined;
-    if (
+    const resource = resolveSearchResource(searchQuery);
+    if (isNameMissing(searchQuery)) {
+      query = "";
+    } else if (
       searchQuery?.startsWith("@") &&
       accessPoint !== ResourceAccessPoint.NODE_LINKS
     ) {
-      resource = Resource.collection;
       query = searchQuery.slice(1);
     }
     if (extensionSearch) return extensionSearch(query, resource);
-    return queryLinkingSearchResults(query, {
-      resource,
-      exclude: excludeFromSearch,
-      collectionResource:
-        accessPoint === ResourceAccessPoint.OBJECTIVE
-          ? [Resource.objective]
-          : accessPoint === ResourceAccessPoint.NODE
-            ? [Resource.node]
-            : undefined
-    });
+    return queryLinkingSearchResults(
+      query,
+      {
+        resource,
+        exclude: excludeFromSearch,
+        collectionResource:
+          accessPoint === ResourceAccessPoint.OBJECTIVE
+            ? [Resource.objective]
+            : accessPoint === ResourceAccessPoint.NODE
+              ? [Resource.node]
+              : undefined
+      },
+      onLateResults,
+      signal
+    );
   }
 
   function handleSelect(e: CustomEvent) {
@@ -178,10 +192,36 @@
     }
   }
 
+  /**
+   * Whether the input names nothing, such as a bare `@` prefix. It then lists
+   * the recent records, and Enter creates nothing before they were read.
+   */
+  function isNameMissing(value: string | undefined) {
+    const hasPrefix =
+      isCollectionsLane || accessPoint !== ResourceAccessPoint.NODE_LINKS;
+    return !(hasPrefix ? value?.replace(/^@/, "") : value)?.trim();
+  }
+
+  /** Whether the recent records this input lists could not be read so far. */
+  function isRecentReadMissing(value: string) {
+    const resource = resolveSearchResource(value);
+    const types = resource ? [resource] : [Resource.node, Resource.collection];
+    return types.some((type) => recentsStore.isReadMissing(type));
+  }
+
   async function onEmptyEnter(
-    e: CustomEvent<{ event: KeyboardEvent; value: string }>
+    e: CustomEvent<{
+      event: KeyboardEvent;
+      value: string;
+      isSearchInProgress: boolean;
+    }>
   ) {
     if (!e.detail.event || !e.detail.value) return;
+    if (
+      isNameMissing(e.detail.value) &&
+      (e.detail.isSearchInProgress || isRecentReadMissing(e.detail.value))
+    )
+      return;
     isCreationInProgress = true;
     let result: any;
     if (
@@ -272,6 +312,7 @@
   {onEmptyEnter}
   onFocus={handleFocus}
   searchCallback={onsearch}
+  hasLateResults={true}
   {placeholder}
   isShowPopoverOnFocus={true}
   bottomMessage={resolveBottomMessage(accessPoint)}

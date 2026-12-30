@@ -238,40 +238,59 @@ async function queryLinkableTasks(query: string) {
   return tasks;
 }
 
+/** The recent records a blank linking search shows. */
+function resolveRecentItems(
+  params: LinkingSearchParams | undefined,
+  collectionResource: Resource[] | undefined
+) {
+  let items = [];
+  if (params?.resource) {
+    items = recentsStore.resolve({
+      type: params?.resource,
+      exclude: params?.exclude
+    });
+  } else {
+    const recentNodes = recentsStore.resolve({
+      type: Resource.node,
+      exclude: params?.exclude
+    });
+    const recentCollections = recentsStore.resolve({
+      type: Resource.collection,
+      exclude: params?.exclude
+    });
+    items = [...recentNodes, ...recentCollections];
+  }
+  if (params?.subType && params.resource === Resource.node) {
+    items = items.filter((x) => x.contentType === params.subType);
+  } else if (params?.subType && params.resource === Resource.collection) {
+    items = items.filter((x) => x.type === params.subType);
+  }
+  if (params?.resource === Resource.collection && collectionResource) {
+    items = items.filter((x) => collectionResource.includes(x.resource));
+  }
+  return items;
+}
+
+/**
+ * Finds the records to link for a query, or the recent ones for a blank query.
+ * `onLateResults` gets the recent ones again when more arrive afterwards.
+ */
 export async function queryLinkingSearchResults(
   query: string,
-  params?: LinkingSearchParams
+  params?: LinkingSearchParams,
+  onLateResults?: (results: any[]) => void,
+  signal?: AbortSignal
 ) {
   logger.log({ at: "queryLinkingSearchResults", query, params });
   const collectionResource =
     params?.collectionResource ?? resolveCollectionResource(get(appStore).product);
   if (!isValidString(query)) {
-    let items = [];
-    if (params?.resource) {
-      items = recentsStore.resolve({
-        type: params?.resource,
-        exclude: params?.exclude
-      });
-    } else {
-      const recentNodes = recentsStore.resolve({
-        type: Resource.node,
-        exclude: params?.exclude
-      });
-      const recentCollections = recentsStore.resolve({
-        type: Resource.collection,
-        exclude: params?.exclude
-      });
-      items = [...recentNodes, ...recentCollections];
-    }
-    if (params?.subType && params.resource === Resource.node) {
-      items = items.filter((x) => x.contentType === params.subType);
-    } else if (params?.subType && params.resource === Resource.collection) {
-      items = items.filter((x) => x.type === params.subType);
-    }
-    if (params?.resource === Resource.collection && collectionResource) {
-      items = items.filter((x) => collectionResource.includes(x.resource));
-    }
-    return items;
+    const resolveItems = () => resolveRecentItems(params, collectionResource);
+    await recentsStore.ensureLoaded(
+      onLateResults && (() => onLateResults(resolveItems())),
+      signal
+    );
+    return resolveItems();
   }
   const nodes =
     params?.resource === Resource.node || !params?.resource

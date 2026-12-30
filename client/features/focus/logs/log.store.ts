@@ -22,13 +22,17 @@ import { resolveUnixTimestamp } from "@21n/shared-utils/time.utils";
 import { deepCopy } from "@21n/shared-utils/obj.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { createSessionItemRelationRefs } from "@nucleum/features/focus/logs/session-items.utils";
+import { getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
 
 class ManualLogStore extends ObservableStore<IManualLogStore> {
+  private draftAccount?: ReturnType<typeof getFocusAccountSession>;
+
   constructor() {
     super("manualLogStore");
   }
 
   reset() {
+    this.draftAccount = undefined;
     this.set({
       manualLogs: []
     });
@@ -54,6 +58,7 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
 
   addNew(objectiveId?: string) {
     this.update((n) => {
+      if (n.manualLogs.length === 0) this.draftAccount = getFocusAccountSession();
       let newLog = this.generateNewLog(objectiveId);
       n.manualLogs.push(newLog);
       return n;
@@ -76,6 +81,8 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
   }
 
   async save() {
+    const account = getFocusAccountSession();
+    if (account !== this.draftAccount) return false;
     let n = this.get();
     let sessionEntries: ISessionCapture[] = [];
     let logEntries: ISessionLogCapture[] = [];
@@ -129,54 +136,54 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
       sessionEntries.push(session);
       logEntries.push(log);
     });
-    await datafn.session.mutate(
-      sessionEntries.flatMap((record) => {
-        const log = logEntries.find((log) => log.sessionId === record.id);
-        const relationItems = log?.objectiveId
-          ? [
-              {
-                id: log.objectiveId,
-                blocks: [
-                  {
-                    start: record.startUnix,
-                    end: record.endUnix
-                  }
-                ]
-              }
-            ]
-          : [];
-        return [
-          {
-            operation: "insert",
-            id: record.id,
-            record,
-            context: PointronAction.MANUAL_FOCUS_ENTRY
-          },
-          {
-            operation: "relate",
-            id: record.id,
-            relations: {
-              items: createSessionItemRelationRefs(relationItems)
-            },
-            context: PointronAction.MANUAL_FOCUS_ENTRY
-          }
-        ];
-      })
-    );
-    await datafn.sessionLog.mutate(
-      logEntries.map((record) => ({
-        operation: "insert",
+    const sessionWrites = sessionEntries.flatMap((record) => {
+      const log = logEntries.find((log) => log.sessionId === record.id);
+      const relationItems = log?.objectiveId
+        ? [
+            {
+              id: log.objectiveId,
+              blocks: [
+                {
+                  start: record.startUnix,
+                  end: record.endUnix
+                }
+              ]
+            }
+          ]
+        : [];
+      const mutation = {
+        resource: Resource.session,
+        version: datafn.session.version,
         id: record.id,
-        record: {
-          objectiveId: "",
-          sessionId: "",
-          taskId: "",
-          ...record
-        },
         context: PointronAction.MANUAL_FOCUS_ENTRY
-      }))
-    );
-    sessionStore.addToRecentFocusItems(logEntries);
+      };
+      return [
+        { ...mutation, operation: "insert", record },
+        {
+          ...mutation,
+          operation: "relate",
+          relations: {
+            items: createSessionItemRelationRefs(relationItems)
+          }
+        }
+      ];
+    });
+    const logWrites = logEntries.map((record) => ({
+      resource: Resource.sessionLog,
+      version: datafn.sessionLog.version,
+      operation: "insert",
+      id: record.id,
+      record: {
+        objectiveId: "",
+        sessionId: "",
+        taskId: "",
+        ...record
+      },
+      context: PointronAction.MANUAL_FOCUS_ENTRY
+    }));
+    await datafn.mutate([...sessionWrites, ...logWrites]);
+    if (account !== getFocusAccountSession()) return false;
+    sessionStore.addToRecentFocusItems(logEntries, account);
     this.reset();
     toasts.success("Manual log added successfully");
     return true;
