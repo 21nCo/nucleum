@@ -411,8 +411,12 @@ describe("Titles of a note open in several fields", () => {
         await settle();
         changeBodyTitle("Later body title");
         await type(topBar, "Same title as final rename");
-        if (confirm === "Enter") await fireEvent.keyDown(await field(topBar), { key: "Enter" });
-        else await leave(topBar);
+        if (confirm === "Enter") {
+          await fireEvent.keyDown(await field(topBar), { key: "Enter" });
+        } else {
+          await leave(topBar);
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       } finally {
         finish();
       }
