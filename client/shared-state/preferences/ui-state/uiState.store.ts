@@ -39,6 +39,22 @@ let queuedUiStateChanges: Partial<IUIStateStore> | null = null;
 let queuedUiStateTokens: Array<Map<string, symbol>> = [];
 let queuedUiStateMutation: Promise<unknown> | null = null;
 
+/** Restores the saved value when a merge fails. */
+function mergeUiState(
+  changes: Partial<IUIStateStore>,
+  tokens: Array<Map<string, symbol>>
+) {
+  const mutation = datafn.kv.merge(Resource.uiState, changes);
+  const rollback = () => {
+    tokens.forEach((token) => removeOptimisticKvEntries(pendingUiStateValues, token));
+    refreshUiStateLocal();
+  };
+  void mutation.then((result) => {
+    if (!result.ok) rollback();
+  }, rollback);
+  return mutation;
+}
+
 function queueUiStateMerge(
   changes: Partial<IUIStateStore>,
   tokens: Map<string, symbol>
@@ -53,17 +69,7 @@ function queueUiStateMerge(
         queuedUiStateChanges = null;
         queuedUiStateTokens = [];
         queuedUiStateMutation = null;
-        const mutation = datafn.kv.merge(Resource.uiState, payload);
-        const rollbackPendingValues = () => {
-          batchTokens.forEach((batchToken) =>
-            removeOptimisticKvEntries(pendingUiStateValues, batchToken)
-          );
-          refreshUiStateLocal();
-        };
-        void mutation.then((result) => {
-          if (!result.ok) rollbackPendingValues();
-        }, rollbackPendingValues);
-        resolve(mutation);
+        resolve(mergeUiState(payload, batchTokens));
       });
     });
   }
@@ -254,14 +260,16 @@ export const uiState = {
     logger.log({ context: "uiState.store - setResourceState", key, value });
   },
   /**
-   * Updates UI state at once locally and saves it with the other changes
-   * made in the same tick as one merge, instead of one write per call.
+   * Updates UI state at once locally. `saveImmediately` binds the merge to
+   * the current DataFn client before notifying subscribers. Otherwise writes
+   * made in the same tick are merged together.
    */
-  modify(n: Partial<IUIStateStore>) {
+  modify(n: Partial<IUIStateStore>, { saveImmediately = false } = {}) {
     scopePendingUiStateValues();
     const mutationTokens = addOptimisticKvEntries(pendingUiStateValues, n);
+    const mutation = saveImmediately ? mergeUiState(n, [mutationTokens]) : undefined;
     uiStateLocal.update((current) => ({ ...current, ...n }));
-    return queueUiStateMerge(n, mutationTokens);
+    return mutation ?? queueUiStateMerge(n, mutationTokens);
   },
   loader(data: IUIStateStore) {
     if (!data || typeof data !== "object" || Array.isArray(data)) return;

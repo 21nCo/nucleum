@@ -21,7 +21,7 @@
     resourceInList
   } from "@nucleum/datafn/resource.utils";
   import type { ITaskThumb } from "@nucleum/features/focus/tasks/task.type";
-  import { canSaveFocus } from "@nucleum/features/focus/preferences.store";
+  import { canSaveFocus, getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -138,6 +138,7 @@
 
   async function onCreateObjective(event: any) {
     if (!canSaveFocus()) return;
+    const account = getFocusAccountSession();
     const label = event.detail;
     const objective = {
       id: generateResourceId(Resource.objective),
@@ -151,6 +152,7 @@
       id: objective.id,
       record: objective
     });
+    if (account !== getFocusAccountSession()) return;
     toasts.success("New objective created successfully");
     await focusItemsStore.addObjective(objective.id);
   }
