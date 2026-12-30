@@ -15,6 +15,7 @@
     createEnterPress,
     registerTitleRenamer
   } from "@nucleum/features/records/title-rename";
+  type LabelChange = (label: string) => void | Promise<void>;
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
@@ -25,7 +26,7 @@
     node: IActiveNode;
     accessPoint?: ResourceAccessPoint;
     isCopyDraftEnabled?: boolean;
-    onLabelChange?: ((label: string) => void | Promise<void>) | undefined;
+    onLabelChange?: LabelChange | undefined;
     onEditModeChange?: ((value: boolean) => void) | undefined;
   } = $props();
   let previousLabel = node.label;
@@ -37,7 +38,8 @@
 
   const labelDraft = createCopyEditDraft(
     () => node.id,
-    async (label: string) => onLabelChange?.(label)
+    async ({ label, save }: { label: string; save: LabelChange | undefined }) =>
+      save?.(label)
   );
   onDestroy(() => {
     if (isAutosaveDraft) saveLabel();
@@ -48,7 +50,7 @@
     node.label = label;
     if (isCopyDraftEnabled) {
       isAutosaveDraft = autosave;
-      labelDraft.schedule(label ?? "");
+      labelDraft.schedule({ label: label ?? "", save: onLabelChange });
     }
   }
 
