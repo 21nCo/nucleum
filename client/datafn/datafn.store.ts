@@ -112,6 +112,9 @@ const runtimeStore = writable<NucleumDatafnRuntime | null>(null);
 
 export const datafnRuntime = runtimeStore;
 
+/** The DataFn context between ended and newly opened account sessions. */
+export const signedOutDatafnNamespace = "signed-out";
+
 export const nucleumDatafnStatus = writable<NucleumDatafnStatus>(initialStatus);
 
 let datafnSearchProvider: SearchProvider | undefined;
@@ -434,6 +437,7 @@ let connectivityTransition = Promise.resolve<
   NucleumDatafnRuntime | null | undefined
 >(undefined);
 
+/** Ends the runtime and its account context. */
 export async function destroyNucleumDatafn() {
   connectivityGeneration += 1;
   await connectivityTransition.catch(() => undefined);
@@ -442,11 +446,22 @@ export async function destroyNucleumDatafn() {
   try {
     await existing.destroy();
   } finally {
-    if (get(runtimeStore) === existing) {
-      runtimeStore.set(null);
+    try {
+      if (get(runtimeStore) === existing) {
+        await datafn.switchContext({
+          namespace: signedOutDatafnNamespace,
+          clientId: "nucleum-bootstrap",
+          storage: null,
+          sync: { mode: "local-only" },
+          searchProvider: null,
+          e2ee: null
+        });
+      }
+    } finally {
+      if (get(runtimeStore) === existing) runtimeStore.set(null);
+      clearNucleumDatafnStatusBinding();
+      nucleumDatafnStatus.set(initialStatus);
     }
-    clearNucleumDatafnStatusBinding();
-    nucleumDatafnStatus.set(initialStatus);
   }
 }
 
