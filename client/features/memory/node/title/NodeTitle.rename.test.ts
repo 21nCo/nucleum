@@ -412,11 +412,15 @@ describe("Titles of a note open in several fields", () => {
         changeBodyTitle(label);
         await vi.advanceTimersByTimeAsync(1000);
         saveNoteTitle();
+        await settle();
+        expect.soft(mutate).toHaveBeenCalledWith(expect.objectContaining({
+          record: expect.objectContaining({ label })
+        }));
       }
       await fireEvent.input(input, { target: { value: "Overview rename" } });
       await fireEvent.keyDown(input, { key: "Enter" });
       await fireEvent.keyUp(input, { key: "Enter" });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(7000);
       expect(stored).toBe("Overview rename");
     } finally {
       vi.useRealTimers();
