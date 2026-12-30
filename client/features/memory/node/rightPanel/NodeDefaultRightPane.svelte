@@ -77,7 +77,7 @@
   const notesDraft = createCopyEditDraft(() => node.id, async (notes: string) => {
     try {
       if (isNotesReadOnly) throw new Error("The side note is read-only");
-      await node.modify({ notes });
+      await node.modifyChecked({ notes });
       if (pendingNotes === notes) pendingNotes = undefined;
     } catch (error) {
       toasts.error("Couldn't save side note");
@@ -241,7 +241,9 @@
         <NodeTitle
           node={$node}
           isCopyDraftEnabled={$node.contentType === NodeType.NODULAR_MARKDOWN}
-          onLabelChange={(label) => node.modify({ label })}
+          onLabelChange={(label) => $node.contentType === NodeType.NODULAR_MARKDOWN
+            ? node.modifyChecked({ label })
+            : node.modify({ label })}
           onEditModeChange={(value) => {
             node.toggleEditMode(value);
           }}

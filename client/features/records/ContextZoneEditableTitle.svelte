@@ -12,6 +12,7 @@
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
+    modifyChecked?(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
   };
 </script>
@@ -166,7 +167,7 @@
     const assertOwner = assertDraftOwner;
     const result = queue.submit(next, (label) => {
       assertOwner();
-      return original.modify({ label });
+      return original.modifyChecked?.({ label }) ?? original.modify({ label });
     });
     trackCopyEdit(store.id, result.save);
     return result;

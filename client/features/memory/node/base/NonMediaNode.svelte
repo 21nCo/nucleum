@@ -149,7 +149,7 @@
 
   const titleInput = createCopyEditInput(
     () => node.id,
-    () => node.modify({ label: ($node.label ?? "").trim() })
+    () => node.modifyChecked({ label: ($node.label ?? "").trim() })
   );
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
@@ -167,8 +167,10 @@
     }
   }
 
-  function handleCoverPhotoChange(e: CustomEvent) {
-    return node.modify({ cover: e.detail });
+  async function handleCoverPhotoChange(e: CustomEvent) {
+    await node.modify({
+      cover: e.detail
+    });
   }
 
   async function closeCoverPicker() {
@@ -179,7 +181,8 @@
     e.stopPropagation();
     await node.modify({
       cover: ""
-    }).then(() => node.toggleCoverPicker(false), () => {});
+    });
+    node.toggleCoverPicker(false);
   }
 </script>
 

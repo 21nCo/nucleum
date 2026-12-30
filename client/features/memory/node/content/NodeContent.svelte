@@ -292,7 +292,7 @@
   }
 
   onMount(async () => {
-    if (!(await prepareNoteContentWithRetry().catch(() => false))) {
+    if (!(await prepareNoteContentWithRetry())) {
       if (!isDestroyed) isPreparationAbandoned = true;
       return;
     }

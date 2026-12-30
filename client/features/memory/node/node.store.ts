@@ -587,24 +587,31 @@ export class ActiveNodeStore extends CollectibleStore<
     return result;
   };
 
-  modify(val: Partial<INode>, params?: IResourceMutationParams) {
+  /** Saves an editor draft that needs to know whether the write was accepted. */
+  modifyChecked(val: Partial<INode>) {
+    return this.modify(val, undefined, true);
+  }
+
+  modify(val: Partial<INode>, params?: IResourceMutationParams, requireSuccess = false) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
     const previous = shouldUpdateActive ? this.get() : undefined;
     if (shouldUpdateActive) {
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
-    const write = this.updateBlockPropagator(this.id, val, params).then((result) => {
+    const savedLabel = this.get()?.label;
+    const write = this.updateBlockPropagator(this.id, val, params);
+    const checked = write.then((result) => {
       if (result) assertDatafnMutationSucceeded(result);
     }, (error) => {
-      const current = this.get();
-      if (previous && current) {
-        const fields = (Object.keys(val) as (keyof INode)[])
-          .filter((field) => Object.is(current[field], val[field]));
-        this.set({ ...current, ...Object.fromEntries(fields.map((field) => [field, previous[field]])) });
-      }
+      const label = this.get()?.label;
+      if (previous) this.set(typeof label === "string" && label !== savedLabel ? { ...previous, label } : previous);
       throw error;
     });
-    return trackCopyEdit(this.id, write);
+    trackCopyEdit(this.id, checked);
+    if (requireSuccess) return checked;
+    const save = write.then(() => {});
+    void save.catch(() => {});
+    return save;
   }
 
   init = async (params: {

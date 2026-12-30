@@ -341,6 +341,29 @@ describe("Titles of a note open in several fields", () => {
     expect(await copy.mock.results[0]?.value).toBe(title);
   });
 
+  it.each(["body", "Overview", "top bar"])("fails Duplicate when the waiting %s title is refused", async (editor) => {
+    const title = `Refused ${editor} title`;
+    mutate.mockResolvedValueOnce({ ok: false });
+    if (editor === "body") {
+      showNote();
+      changeBodyTitle(title);
+    } else {
+      await type(editor === "Overview" ? showOverview() : showTopBarTitle(), title);
+    }
+    const copy = vi.fn(async () => stored);
+    const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    try {
+      await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+      expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+        record: expect.objectContaining({ label: title })
+      }));
+      expect(copy).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith("Couldn't duplicate this item");
+    } finally {
+      toast.mockRestore();
+    }
+  });
+
   function changeBodyTitle(text: string) {
     typeInNote(text);
     noteTitle.props.onChange?.(new CustomEvent("change", { detail: text }));
@@ -411,14 +434,16 @@ describe("Titles of a note open in several fields", () => {
     const response = Promise.withResolvers<Record<string, unknown>>();
     mutate.mockImplementationOnce(() => response.promise);
     const save = store.modify({ [field]: draft });
-    const failure = expect(save).rejects.toThrow(throws ? "Test save failed" : "DataFn mutation failed");
+    const result = throws
+      ? expect(save).rejects.toThrow("Test save failed")
+      : expect(save).resolves.toBeUndefined();
     await waitFor(() => expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
       record: expect.objectContaining({ [field]: draft })
     })));
     changeBodyTitle("Newer title");
     if (throws) response.reject(new Error("Test save failed"));
     else response.resolve({ ok: false });
-    await failure;
+    await result;
     expect.soft(store.get()).toMatchObject({
       label: "Newer title",
       [field]: throws ? before : draft
@@ -427,23 +452,41 @@ describe("Titles of a note open in several fields", () => {
     await waitFor(() => expect(stored).toBe("Newer title"));
   });
 
-  it("fails Duplicate while a pending side note save returns a refusal", async () => {
+  it.each([
+    ["side note", { notes: "Edited note" }],
+    ["cover", { cover: "" }],
+    ["title", { label: "Edited title" }]
+  ] as const)("fails Duplicate while a pending %s save returns a refusal", async (_editor, change) => {
     const response = Promise.withResolvers<Record<string, unknown>>();
     mutate.mockImplementationOnce(() => response.promise);
-    const save = store.modify({ notes: "Edited note" });
-    const failure = expect(save).rejects.toThrow("DataFn mutation failed");
+    const save = expect(store.modify(change)).resolves.toBeUndefined();
     const copy = vi.fn(async () => stored);
     const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
     try {
       const duplicate = new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
       response.resolve({ ok: false });
-      await failure;
+      await save;
       await duplicate;
       expect(copy).not.toHaveBeenCalled();
       expect(toast).toHaveBeenCalledWith("Couldn't duplicate this item");
     } finally {
       toast.mockRestore();
     }
+  });
+
+  it("reopens the Overview field with the typed title when saving throws", async () => {
+    const response = Promise.withResolvers<Record<string, unknown>>();
+    mutate.mockImplementationOnce(() => response.promise);
+    const overview = showOverview();
+    await type(overview, "Unsaved Overview title");
+    const input = await field(overview);
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await fireEvent.keyUp(input, { key: "Enter" });
+    expect(store.get().isInEditMode).toBe(false);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    response.reject(new Error("Test save failed"));
+    expect((await field(overview)).value).toBe("Unsaved Overview title");
+    expect(store.get().isInEditMode).toBe(true);
   });
 
   it("duplicates the last saved title after a refused overview save closes", async () => {
@@ -643,6 +686,28 @@ describe("Saving a side note from its overview", () => {
     expect(toast).toHaveBeenCalledWith("Couldn't save side note");
     switchPanel.mockRestore();
     toast.mockRestore();
+  });
+
+  it.each(["expand", "Duplicate"])("stays in the overview when %s gets a refused side note", async (action) => {
+    mutate.mockResolvedValueOnce({ ok: false });
+    const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    const switchPanel = vi.spyOn(store, "switchPanel").mockImplementation(() => {});
+    const copy = vi.fn();
+    showOverview();
+    typeSideNote("Keep these words");
+    try {
+      if (action === "expand") {
+        await fireEvent.click(screen.getByTestId("overview-side-note-expand"));
+      } else {
+        await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+        expect(copy).not.toHaveBeenCalled();
+      }
+      await waitFor(() => expect(toast).toHaveBeenCalledWith("Couldn't save side note"));
+      expect(switchPanel).not.toHaveBeenCalled();
+    } finally {
+      switchPanel.mockRestore();
+      toast.mockRestore();
+    }
   });
 
   it("reports a refused draft and keeps the stored note when it becomes read-only", async () => {
