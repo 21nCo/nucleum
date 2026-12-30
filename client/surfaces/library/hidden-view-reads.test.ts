@@ -407,11 +407,12 @@ it("keeps the Library mounted through a copy refresh and pages without a fresh c
   await screen.findByText("Showing 51 of 51 nodes");
 });
 
-it("waits for a fresh first page before paging and retries the read on reveal", async () => {
+it.each([false, true])("waits for a fresh first page before paging and retries on reveal (fails while covered: %s)", async (failsWhileCovered) => {
   await disconnect();
   const namespace = "user:test-library-copy-retry";
   const rejectedPage = vi.fn();
   const laterPage = vi.fn();
+  const heldPage = Promise.withResolvers<void>();
   let copied = false;
   let canReadFirstPage = false;
   disconnect = await connectDatafnRemote(namespace, async (request) => {
@@ -423,6 +424,7 @@ it("waits for a fresh first page before paging and retries the read on reveal", 
     if (query.offset) laterPage();
     else if (!canReadFirstPage) {
       rejectedPage();
+      if (failsWhileCovered) await heldPage.promise;
       return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test page refused" } }, { status: 500 });
     }
   });
@@ -445,9 +447,13 @@ it("waits for a fresh first page before paging and retries the read on reveal", 
   expect(originalRow).toBeVisible();
 
   contextZone.setVisibleLayers(PAGE_LAYERS);
+  heldPage.resolve();
+  await untilQuiet();
   canReadFirstPage = true;
   contextZone.setVisibleLayers(BASE_LAYERS);
   expect(await screen.findByText("Retry copy")).toBeVisible();
+  scrollToEnd();
+  await vi.waitFor(() => expect(laterPage).toHaveBeenCalled());
 });
 
 const views = [

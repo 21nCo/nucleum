@@ -395,6 +395,83 @@ describe("Titles of a note open in several fields", () => {
     expect(await copy.mock.results[0]?.value).toBe(STORED);
   });
 
+  it("keeps the Overview rename after two body debounces on a slow connection", async () => {
+    showNote();
+    const overview = showOverview();
+    const input = await field(overview);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      mutate.mockImplementation(async ({ record }) => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 3000));
+        stored = (record as { label: string }).label;
+        return {};
+      });
+      for (const label of ["Body one", "Body two"]) {
+        changeBodyTitle(label);
+        await vi.advanceTimersByTimeAsync(1000);
+        saveNoteTitle();
+      }
+      await fireEvent.input(input, { target: { value: "Overview rename" } });
+      await fireEvent.keyDown(input, { key: "Enter" });
+      await fireEvent.keyUp(input, { key: "Enter" });
+      await vi.runAllTimersAsync();
+      expect(stored).toBe("Overview rename");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the newer body title when a top-bar confirmation is still saving", async () => {
+    showNote();
+    const topBar = showTopBarTitle();
+    const finish = holdWrite();
+    await type(topBar, "First top-bar title");
+    await leave(topBar);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    await type(topBar, "Confirmed top-bar title");
+    await fireEvent.keyDown(await field(topBar), { key: "Enter" });
+    changeBodyTitle("Newer body title");
+    saveNoteTitle();
+    const duplicate = new ResourceActions(store.get()).duplicate(async () => stored)[0];
+    const pendingCopy = duplicate.callback?.();
+    await settle();
+    finish();
+    await pendingCopy;
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    expect(stored).toBe("Newer body title");
+  });
+
+  it("saves the reopened Overview field only when its next title is confirmed", async () => {
+    const overview = showOverview();
+    const finish = holdWrite();
+    let confirmed = false;
+    mutate.mockImplementation(async (operation) => {
+      const label = (operation.record as { label: string }).label;
+      if (label === "Second Overview title" && !confirmed) {
+        throw new Error("Test unconfirmed title refused");
+      }
+      await writes.shift();
+      stored = label;
+      return {};
+    });
+    async function enterTitle() {
+      const input = await field(overview);
+      await fireEvent.keyDown(input, { key: "Enter" });
+      await fireEvent.keyUp(input, { key: "Enter" });
+    }
+    await type(overview, "First Overview title");
+    await enterTitle();
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    store.toggleEditMode(true);
+    await type(overview, "Second Overview title");
+    finish();
+    await settle();
+    expect.soft(mutate).toHaveBeenCalledTimes(1);
+    confirmed = true;
+    await enterTitle();
+    await waitFor(() => expect(stored).toBe("Second Overview title"));
+  });
+
   it.each(["Enter", "blur"] as const)(
     "saves a top-bar rename via %s that matches a superseded body draft",
     async (confirm) => {
