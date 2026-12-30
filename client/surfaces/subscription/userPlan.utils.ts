@@ -1,4 +1,7 @@
-import { determineIfPlanIsActive } from "@nucleum/client/runtime/account/plan.utils";
+import {
+  determineIfPlanIsActive,
+  determineIfSubscriptionExpired
+} from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
 import { PlanStatus, type IUserPlan } from "@nucleum/schema/account/subscription";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
@@ -92,6 +95,79 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
   }
 ];
 
+const [newProMonthly, newProYearly] = rates.slice(6);
+
+/**
+ * The new Pro offer: monthly or yearly, renewing, never for a lifetime. It exists
+ * only when `VITE_PLANS` names its two prices after the six of today's offer. Add
+ * them once Dodo has the prices and the purchase goes through BillFn, because the
+ * old payment routes would sell the old product.
+ */
+const NEW_PRO_PLAN: IPlan | undefined =
+  newProMonthly && newProYearly
+    ? {
+        ...SUBSCRIPTION_PLANS[1],
+        price: {
+          [BillingCycle.MONTHLY]: newProMonthly,
+          [BillingCycle.YEARLY]: newProYearly
+        },
+        firstYearDiscount: 35
+      }
+    : undefined;
+
+/**
+ * The plans to offer. Customers of the plan called Nucleus keep today's offer with
+ * their prices, and so do Apple purchases, whose prices the App Store sets.
+ */
+export function resolveOfferedPlans(
+  currentPlan: IUserPlan | undefined,
+  isAppleContext: boolean
+): IPlan[] {
+  if (!NEW_PRO_PLAN || isAppleContext || isNucleusCustomer(currentPlan)) {
+    return SUBSCRIPTION_PLANS;
+  }
+  return [SUBSCRIPTION_PLANS[0], NEW_PRO_PLAN];
+}
+
+function isNucleusCustomer(plan: IUserPlan | undefined) {
+  if (plan?.plan !== PlanType.NUCLEUS || plan.status === PlanStatus.REFUNDED)
+    return false;
+  const { isExpired, isWithinBuffer } = determineIfSubscriptionExpired(plan);
+  return !isExpired || !!isWithinBuffer;
+}
+
+/** Percent the yearly price saves against twelve monthly payments. */
+export function resolveYearlySaving({ price }: IPlan) {
+  const monthly = price[BillingCycle.MONTHLY] * 12;
+  return Math.round((1 - price[BillingCycle.YEARLY] / monthly) * 100);
+}
+
+/** What a buyer of a renewing yearly plan pays today, what later years cost, and when it first renews. */
+export function resolveYearlyTerms(
+  { price, firstYearDiscount }: IPlan,
+  currentPlan: IUserPlan | undefined,
+  purchaseDate = new Date()
+) {
+  if (!firstYearDiscount) return undefined;
+  const yearly = price[BillingCycle.YEARLY];
+  const renewalDate = new Date(purchaseDate);
+  renewalDate.setFullYear(renewalDate.getFullYear() + 1);
+  return {
+    firstYear: currentPlan?.discount?.first
+      ? (yearly * (100 - firstYearDiscount)) / 100
+      : yearly,
+    yearly,
+    renewalDate
+  };
+}
+
+/** The terms of a renewing yearly plan in one sentence, shown before the payment. */
+export function resolveYearlyTermsLabel(
+  terms: NonNullable<ReturnType<typeof resolveYearlyTerms>>
+) {
+  return `$${terms.firstYear} today, then $${terms.yearly} every year from ${parseAndFormatDate(terms.renewalDate)}.`;
+}
+
 export function resolveLicenseString(userInfo: any) {
   if (userInfo?.licenseType) {
     switch (userInfo?.licenseType) {
@@ -158,6 +234,12 @@ export function resolveDiscountLabel(plan: IUserPlan) {
   if (!plan?.discount) return null;
   if (plan.discount.first) {
     const discount = plan.discount.first;
+    const newPro = resolveOfferedPlans(plan, false).find(
+      ({ firstYearDiscount }) => firstYearDiscount
+    );
+    if (newPro) {
+      return `You get ${discount}% off annual/lifetime Sync plans, and ${newPro.firstYearDiscount}% off your first year of ${newPro.name}`;
+    }
     if (discount === 50) {
       return "As a early adopter, you get 50% off for annual/lifetime plans on your first purchase";
     } else if (discount === 35) {
@@ -176,6 +258,10 @@ export function resolveNextRenewalDate(plan: IUserPlan) {
     plan.cycle === BillingCycle.LIFETIME
   )
     return null;
+  if (plan.cycle === BillingCycle.YEARLY && plan.renewalDate) {
+    const renewalDate = new Date(plan.renewalDate);
+    if (!Number.isNaN(renewalDate.getTime())) return renewalDate;
+  }
   const paymentDate = new Date(plan.paymentDate);
   let multiplier = 1;
   if (plan.cycle === BillingCycle.MONTHLY) {

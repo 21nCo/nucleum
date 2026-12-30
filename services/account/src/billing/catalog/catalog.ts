@@ -86,6 +86,34 @@ const PLAN_SOURCES = {
   }
 } satisfies Record<string, PlanSource>;
 
+/**
+ * What the owner creates at Dodo for the new Pro prices in one environment.
+ * `null` means "not created yet"; it is never filled with an old or invented value.
+ */
+export interface ProDodoProducts {
+  monthly: string | null;
+  yearly: string | null;
+  /** Discount code that takes `PRO_FIRST_YEAR_DISCOUNT` percent off one cycle of the yearly price. */
+  firstYearCode: string | null;
+}
+
+/** The Dodo products of the new Pro prices, for each Dodo environment. */
+export const PRO_DODO_PRODUCTS: Record<DodoEnvironment, ProDodoProducts> = {
+  test_mode: { monthly: null, yearly: null, firstYearCode: null },
+  live_mode: { monthly: null, yearly: null, firstYearCode: null }
+};
+
+/** The price IDs of new Pro, monthly and yearly. */
+export const PRO_PRICE_IDS = ["nucleus_pro_monthly", "nucleus_pro_yearly"] as const;
+
+const PRO_LIST_PRICE = { monthly: 30, yearly: 300 };
+
+/**
+ * What an account with any first-purchase discount saves on its first year of Pro,
+ * in percent. An early adopter's 50% never applies to the new Pro prices.
+ */
+export const PRO_FIRST_YEAR_DISCOUNT = 35;
+
 /** The BillFn plan keys Nucleum sells. */
 export type BillingPlanKey = keyof typeof PLAN_SOURCES;
 
@@ -108,13 +136,23 @@ export const BILLING_PLAN_IDENTITIES = Object.fromEntries(
  * each carries the tag of its tier. BillFn sells a tagged price only through
  * the host's `checkout.isPriceEligible`, which the account service does not set
  * yet, so it refuses every one of them. `createAccountBillFn` keeps checkout
- * closed for every price, monthly included. Only monthly renews: a yearly plan is a
- * one-time payment, as in the legacy checkout.
+ * closed for every price, monthly included. Monthly prices and the new yearly Pro
+ * price renew; every other yearly plan is a one-time payment, as in the legacy checkout.
  *
- * The yearly prices take their one-year term from BILL-99, which comes before
- * checkout opens.
+ * The new Pro prices belong to the `nucleus` plan under their own price IDs, which
+ * tell new Pro customers from present Nucleus customers. A price is listed only once
+ * it exists at Dodo, so BillFn refuses a checkout for a missing one. They come first,
+ * because BillFn sells the first untagged price of an interval by default. The old
+ * Nucleus prices stay listed, because present customers' subscriptions name them.
+ * `isSoldToNewCustomers` says which prices a new customer may buy.
+ *
+ * The one-time yearly prices take their one-year term from BILL-99, which comes
+ * before checkout opens.
  */
-export function createBillingCatalog(environment: DodoEnvironment): BillFnCatalog {
+export function createBillingCatalog(
+  environment: DodoEnvironment,
+  proProducts: ProDodoProducts = PRO_DODO_PRODUCTS[environment]
+): BillFnCatalog {
   return {
     plans: planEntries.map(([planKey, source]) => ({
       productKey: source.product,
@@ -124,6 +162,7 @@ export function createBillingCatalog(environment: DodoEnvironment): BillFnCatalo
       limits: {},
       metadata: { ...BILLING_PLAN_IDENTITIES[planKey] },
       prices: [
+        ...(planKey === "nucleus" ? proPrices(proProducts) : []),
         {
           priceId: `${planKey}_monthly`,
           provider: "dodo",
@@ -140,6 +179,32 @@ export function createBillingCatalog(environment: DodoEnvironment): BillFnCatalo
       ]
     }))
   };
+}
+
+/**
+ * Whether a new customer may buy a catalog price. Once both new Pro prices are
+ * listed, the old Nucleus prices, lifetime included, are for present customers only.
+ */
+export function isSoldToNewCustomers(catalog: BillFnCatalog, priceId: string): boolean {
+  const plan = catalog.plans.find(({ prices }) => prices.some((price) => price.priceId === priceId));
+  if (!plan) return false;
+  const isNewProOnSale = PRO_PRICE_IDS.every((id) => plan.prices.some((price) => price.priceId === id));
+  return !isNewProOnSale || PRO_PRICE_IDS.some((id) => id === priceId);
+}
+
+/** The new Pro prices that exist at Dodo. Yearly also needs its code, or a new account would pay the full first year. */
+function proPrices({ monthly, yearly, firstYearCode }: ProDodoProducts): BillFnPriceDefinition[] {
+  const [monthlyId, yearlyId] = PRO_PRICE_IDS;
+  const firstYearAmount = (PRO_LIST_PRICE.yearly * (100 - PRO_FIRST_YEAR_DISCOUNT)) / 100;
+  const renewing = { provider: "dodo", currency: "USD", kind: "subscription" } as const;
+  return [
+    ...(monthly
+      ? [{ ...renewing, priceId: monthlyId, providerProductId: monthly, amount: PRO_LIST_PRICE.monthly, interval: "month" as const }]
+      : []),
+    ...(yearly && firstYearCode
+      ? [{ ...renewing, priceId: yearlyId, providerProductId: yearly, amount: PRO_LIST_PRICE.yearly, interval: "year" as const, metadata: { firstYearAmount } }]
+      : [])
+  ];
 }
 
 function discountedPrice(

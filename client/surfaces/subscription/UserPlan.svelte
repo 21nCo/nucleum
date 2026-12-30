@@ -11,7 +11,11 @@
   import FullScreenCloseButton from "@nucleum/shell/navigation/components/FullScreenCloseButton.svelte";
   import { Action } from "@nucleum/client/config/action.enum";
   import account from "@nucleum/client/runtime/account/account.store";
-  import { SUBSCRIPTION_PLANS } from "@nucleum/surfaces/subscription/userPlan.utils";
+  import {
+    resolveOfferedPlans,
+    resolveYearlyTerms,
+    resolveYearlyTermsLabel
+  } from "@nucleum/surfaces/subscription/userPlan.utils";
   import BillingAddressCapture from "@nucleum/surfaces/subscription/BillingAddressCapture.svelte";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -31,14 +35,12 @@
   let billingAddress: IBillingAddress | undefined = undefined;
   let isRedirecting = false;
   let isSwitching = false;
-  const billingPeriods = [
-    { value: BillingCycle.MONTHLY, label: "Billed monthly" },
-    {
-      value: BillingCycle.YEARLY,
-      label: "Billed yearly",
-      badge: "-20%"
-    }
-  ];
+  $: offeredPlans = resolveOfferedPlans($account.plan, resolveIsAppleContext());
+  $: isNewProOffered = offeredPlans.some((plan) => plan.firstYearDiscount);
+  $: selectedTerms =
+    selectedPlan && selectedCycle === BillingCycle.YEARLY
+      ? resolveYearlyTerms(selectedPlan, $account.plan)
+      : undefined;
 
   function resolveIsAppleContext() {
     return (
@@ -48,8 +50,16 @@
     );
   }
 
-  function resolveBillingPeriods() {
-    const periods = [...billingPeriods];
+  /** The yearly badge holds for both plans of today's offer; with new Pro each card shows its own saving. */
+  function resolveBillingPeriods(isSavingOnCards: boolean) {
+    const periods = [
+      { value: BillingCycle.MONTHLY, label: "Billed monthly" },
+      {
+        value: BillingCycle.YEARLY,
+        label: "Billed yearly",
+        badge: isSavingOnCards ? undefined : "-20%"
+      }
+    ];
     if (!resolveIsAppleContext()) {
       periods.push({ value: BillingCycle.LIFETIME, label: "Lifetime" });
     }
@@ -122,8 +132,13 @@
     }
   }
 
+  /** The old payment routes sell only the old Nucleus products, so new Pro never reaches them. */
   async function onProceed() {
     if (!selectedPlan || !billingAddress) {
+      return;
+    }
+    if (selectedPlan.firstYearDiscount) {
+      showPurchaseError(undefined);
       return;
     }
     if (isSwitching) {
@@ -160,6 +175,11 @@
     loadingText="Redirecting to payment..."
   />
 {:else if isBillingAddressCapture}
+  {#if selectedTerms}
+    <p class="max-w-3xl w-full px-4 pt-6 text-b2 text-fgs1">
+      {selectedPlan?.name} yearly: {resolveYearlyTermsLabel(selectedTerms)}
+    </p>
+  {/if}
   <BillingAddressCapture bind:billingAddress {onProceed} />
 {:else}
   <div
@@ -174,13 +194,15 @@
           <div
             class="cw:text-b3 text-b2 px-2 py-1 rounded-md bg-bgs2 text-ags1 font-medium border border-brs3"
           >
-            Early Member - {$account.plan?.discount?.first}% discount applied.
+            Early Member - {$account.plan?.discount?.first}% discount applied{isNewProOffered
+              ? " to Sync"
+              : ""}.
           </div>
         {/if}
       </div>
       <div>
         <DropDown
-          items={resolveBillingPeriods()}
+          items={resolveBillingPeriods(isNewProOffered)}
           isDisableSearch={true}
           bind:value={selectedCycle}
           size={Size.sm}
@@ -191,13 +213,14 @@
 
     <div class="flex-1 px-4 pb-3 dp:pb-12 w-full">
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mx-auto h-full">
-        {#each SUBSCRIPTION_PLANS as plan}
+        {#each offeredPlans.filter((plan) => plan.price[selectedCycle]) as plan (plan.type)}
           <PlanCard
-            plans={SUBSCRIPTION_PLANS}
+            plans={offeredPlans}
             {plan}
             currentPlan={$account.plan}
             period={selectedCycle}
             isPreventDiscounting={resolveIsAppleContext()}
+            isShowYearlySaving={isNewProOffered}
             onSwitch={() => onSwitch(plan)}
             onChoose={() => onChoose(plan)}
             onCancel={() => onCancel()}

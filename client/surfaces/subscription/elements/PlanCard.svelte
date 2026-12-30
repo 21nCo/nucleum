@@ -16,6 +16,12 @@
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import { properCase } from "@21n/shared-utils/text.utils";
   import view from "@21n/ui/environment/view.store";
+  import Badge from "@21n/ui/elements/text/Badge.svelte";
+  import {
+    resolveYearlySaving,
+    resolveYearlyTerms,
+    resolveYearlyTermsLabel
+  } from "@nucleum/surfaces/subscription/userPlan.utils";
   let {
     plans,
     plan,
@@ -23,6 +29,7 @@
     currentPlan = undefined,
     isCurrentPage = false,
     isPreventDiscounting = false,
+    isShowYearlySaving = false,
     onCancel = undefined,
     onChoose = undefined,
     onSwitch = undefined
@@ -33,6 +40,7 @@
     currentPlan?: IUserPlan | undefined;
     isCurrentPage?: boolean;
     isPreventDiscounting?: boolean;
+    isShowYearlySaving?: boolean;
     onCancel?: ((event: CustomEvent<void>) => void) | undefined;
     onChoose?: ((event: CustomEvent<void>) => void) | undefined;
     onSwitch?: ((event: CustomEvent<void>) => void) | undefined;
@@ -49,10 +57,15 @@
   const actualPrice = $derived(
     period === BillingCycle.YEARLY
       ? plan.price[BillingCycle.YEARLY] / 12
-      : plan.price[period]
+      : (plan.price[period] ?? 0)
+  );
+  const yearlyTerms = $derived(
+    period === BillingCycle.YEARLY
+      ? resolveYearlyTerms(plan, $account.plan)
+      : undefined
   );
   const discountedPrice = $derived(
-    !isPreventDiscounting && $account.plan?.discount
+    !plan.firstYearDiscount && !isPreventDiscounting && $account.plan?.discount
       ? resolveDiscountedPrice(actualPrice, $account.plan?.discount)
       : null
   );
@@ -191,6 +204,9 @@
                 ? "/year"
                 : "/month"}
           </span>
+          {#if isShowYearlySaving && period === BillingCycle.YEARLY}
+            <Badge text={`-${resolveYearlySaving(plan)}%`} />
+          {/if}
         </div>
       </div>
       <Divider />
@@ -279,6 +295,9 @@
           {/if}
         </b>
         per month billed yearly
+        {#if yearlyTerms}
+          <div>{resolveYearlyTermsLabel(yearlyTerms)}</div>
+        {/if}
       {:else if period === BillingCycle.LIFETIME}
         Get lifetime for the price of just 3 years!
       {/if}
