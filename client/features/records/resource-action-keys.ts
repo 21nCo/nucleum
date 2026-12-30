@@ -121,9 +121,13 @@ export function hasHighlightedMoveAction() {
 
 /**
  * Adds the default single-key hints to a resource menu, preserving explicit
- * hints and opt-outs. While single-key shortcuts are off it returns the menu as is.
+ * hints and opt-outs. An omitted key belongs to the surrounding page. While
+ * single-key shortcuts are off it returns the menu as is.
  */
-export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
+export function withResourceActionKeys(
+  menu: IContextMenu,
+  omittedKey?: string
+): IContextMenu {
   if (!areSingleKeyShortcutsEnabled()) return menu;
   return menu.map((group) =>
     group.option
@@ -133,7 +137,7 @@ export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
           items: group.items.map((item) => {
             if (Object.hasOwn(item, "hotKey")) return item;
             const hotKey = resolveResourceActionKey(item.value);
-            return hotKey ? { ...item, hotKey } : item;
+            return hotKey && hotKey !== omittedKey ? { ...item, hotKey } : item;
           })
         }
   );

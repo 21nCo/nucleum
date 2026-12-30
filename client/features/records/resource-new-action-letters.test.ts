@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet } from "svelte";
 import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
+import { Action } from "@nucleum/client/config/action.enum";
+import { ActionType } from "@nucleum/client/config/action.type";
 import { itemNavigation } from "@21n/ui/actions/itemNavigation.action";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
@@ -27,11 +29,14 @@ import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { syncSingleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
+import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-host";
+import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import { configureActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
 import {
   configureResourceActionHost,
   type ResourceActionHost
 } from "@nucleum/shared-state/resources/resource-action-host";
+import ShortcutRunner from "@nucleum/shell/shortcuts/ShortcutRunner.svelte";
 import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
 import { BASE_CONTEXT_ZONE_PANE } from "@nucleum/shell/topNav/contextZone/context-zone";
 import CmdResults from "@nucleum/surfaces/commandBar/CmdResults.svelte";
@@ -233,6 +238,7 @@ describe("letters for Rename, Move to, and Duplicate", () => {
   it("gives the active Calendar scale D and M even with a note highlighted", async () => {
     const duplicate = vi.fn();
     const selectScale = vi.fn();
+    configureShortcutHost({ defaults: {}, configurableActions: () => [] });
     render(ContextActionKeys);
     render(ClassicCalendarHeaderLeftOptions, {
       props: { isScopeHidden: true, onScaleSelection: selectScale }
@@ -259,6 +265,46 @@ describe("letters for Rename, Move to, and Duplicate", () => {
     );
     expect(duplicate).not.toHaveBeenCalled();
   });
+
+  it.each(["d", "m"])(
+    "runs the saved shortcut for %s without changing the Calendar scale",
+    async (key) => {
+      const runAction = vi.fn();
+      const selectScale = vi.fn();
+      const duplicate = vi.fn();
+      configureCommandHost({
+        runAction,
+        resolveAction: vi.fn((action) =>
+          action === Action.SEARCH ? { action, type: ActionType.FUNCTION } : null
+        ),
+        runResourceAction: vi.fn()
+      });
+      configureShortcutHost({ defaults: {}, configurableActions: () => [] });
+      const saved = vi
+        .spyOn(keyboardShortcuts, "get")
+        .mockReturnValue({ [Action.SEARCH]: { key } });
+      release.push(() => saved.mockRestore());
+      render(ClassicCalendarHeaderLeftOptions, {
+        props: { isScopeHidden: true, onScaleSelection: selectScale }
+      });
+      render(ShortcutRunner);
+      render(ContextActionKeys);
+      await highlightNote(
+        () => [
+          {
+            group: "actions",
+            items: [{ value: "duplicate", callback: duplicate }]
+          }
+        ],
+        ResourceAccessPoint.CALENDAR
+      );
+
+      await fireEvent.keyDown(document.body, { key });
+      expect(runAction).toHaveBeenCalledExactlyOnceWith(Action.SEARCH);
+      expect(selectScale).not.toHaveBeenCalled();
+      expect(duplicate).not.toHaveBeenCalled();
+    }
+  );
 
   it("gives M to a highlighted collection item before the Focus panel", async () => {
     const runAction = vi.fn();

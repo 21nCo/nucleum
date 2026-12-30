@@ -11,6 +11,8 @@
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { singleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
+  import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+  import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
   import {
     areSingleKeyShortcutsEnabled,
     isKeyTargetPane,
@@ -118,27 +120,39 @@
   const ownPane = getContextZonePane();
   let rootRef = $state<HTMLDivElement | undefined>();
 
+  $effect(() => {
+    const root = keyRoot;
+    if (!root || !switchOptions.some((option) => option?.value === TimeScaleUnit.DAY))
+      return;
+    root.setAttribute("data-calendar-day-key", "");
+    return () => root.removeAttribute("data-calendar-day-key");
+  });
+
   /**
    * D, W, M and Y pick the scale whose switcher shows that letter. The
    * calendar page passes its own pane and element, since these options may
-   * draw in the top bar, outside the page.
+   * draw in the top bar, outside the page. D and M run during capture to
+   * take precedence over resource and panel keys, unless a global shortcut
+   * already binds the key.
    */
-  function onScaleKey(event: KeyboardEvent) {
+  function onScaleKey(event: KeyboardEvent, capture = false) {
     if (!isPlainPageKey(event)) return;
     if (!isKeyTargetPane(keyPane ?? ownPane, keyRoot ?? rootRef)) return;
-    const letter = `text:${event.key.toUpperCase()}`;
+    const key = event.key.toUpperCase();
+    if (capture !== (key === "D" || key === "M")) return;
+    const letter = `text:${key}`;
     const option = switchOptions.find((item) => item?.icon === letter);
     if (!option) return;
+    if (capture) {
+      const { shortcut } = keyboardShortcuts.resolveShortcut(event, {
+        isRegistered: (action) => !!requireCommandHost().resolveAction(action)
+      });
+      if (shortcut) return;
+    }
     event.preventDefault();
     handleScaleSelection(
       new CustomEvent("select", { detail: option.value as TimeScaleUnit })
     );
-  }
-
-  /** Gives the active Calendar's D and M keys priority over resource and panel keys. */
-  function onPriorityScaleKey(event: KeyboardEvent) {
-    const key = event.key.toLowerCase();
-    if (key === "d" || key === "m") onScaleKey(event);
   }
 
   const scaleSubViews = useContextZoneSubViews(() => ({
@@ -186,7 +200,7 @@
   }
 </script>
 
-<svelte:document onkeydowncapture={onPriorityScaleKey} />
+<svelte:document onkeydowncapture={(event) => onScaleKey(event, true)} />
 <svelte:window onkeydown={onScaleKey} />
 
 <div bind:this={rootRef} class="flex items-center gap-2">
