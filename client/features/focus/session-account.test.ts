@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { render } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Product } from "@nucleum/client/config/product.type";
@@ -30,6 +31,18 @@ import { SessionState } from "./sessionState.enum";
 const cleanups: Array<() => void | Promise<void>> = [];
 const runAction = vi.fn();
 const seed = structuredClone(activeSession.get());
+
+const createPickerObjective = vi.hoisted(() => vi.fn<(event: CustomEvent<string>) => Promise<void>>());
+
+vi.mock("./elements/focusitem/AddFocusItem.svelte", () => ({
+  default: (_: unknown, props: { onCreateObjective: typeof createPickerObjective }) => {
+    createPickerObjective.mockImplementation(props.onCreateObjective);
+  }
+}));
+vi.mock("./elements/focusitem/FocusItem.svelte", () => ({ default: () => {} }));
+vi.mock("@nucleum/shared-state/resources/record-renderer", () => ({
+  requireRecordRenderer: () => () => {}
+}));
 
 /** Holds one stage of a Focus save or read until the test releases it. */
 function hold() {
@@ -198,10 +211,11 @@ it.each([false, true])("saves Focus in the signed-in session after its first rea
   await vi.waitFor(() => expect(uiState.getState(UIState.recentFocusItems)).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: priorFocus.id })])
   ));
-  const snapshot = await datafn.kv.get(Resource.pointSessionSnapshotv2);
-  expect(snapshot).toMatchObject({
-    isSessionRunning: false,
-    state: isClose ? SessionState.NOT_STARTED : SessionState.FINISHED
+  await vi.waitFor(async () => {
+    expect(await datafn.kv.get(Resource.pointSessionSnapshotv2)).toMatchObject({
+      isSessionRunning: false,
+      state: isClose ? SessionState.NOT_STARTED : SessionState.FINISHED
+    });
   });
   expect(uiState.getState(UIState.closedFocusSessionId, {
     scope: UIStateScope.DAP,
@@ -399,6 +413,49 @@ it.each([false, true])(
       await vi.waitFor(async () => {
         expect(await datafn.kv.get(Resource.uiState)).toMatchObject({ [UIState.recentFocusItems]: recentItems });
       });
+    }
+  }
+);
+
+it.each([false, true])(
+  "adds a new picker objective only to the account session that created it (switch: %s)",
+  async (switchAccount) => {
+    const response = hold();
+    const inserting = vi.fn();
+    const sending = recordWrites(async ({ id, resource, operation }) => {
+      if (resource === Resource.objective && operation === "insert") {
+        inserting(id);
+        await response.promise;
+      }
+    });
+    const receiving = recordWrites();
+    cleanups.push(await connectDatafnRemote(`user:test-focus-picker-${switchAccount}`, sending.observe));
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const { default: FocusItemList } = await import("./elements/focusitem/FocusItemList.svelte");
+    createPickerObjective.mockReset();
+    const picker = render(FocusItemList);
+    cleanups.push(() => picker.unmount());
+    await vi.waitFor(() => expect(createPickerObjective.getMockImplementation()).toBeDefined());
+    const saving = createPickerObjective(new CustomEvent("createObjective", { detail: "Test picker objective" }));
+    cleanups.push(async () => { await saving; });
+    await vi.waitFor(() => expect(inserting).toHaveBeenCalledOnce());
+    const id = inserting.mock.calls[0][0];
+
+    if (switchAccount) {
+      cleanups.push(await connectDatafnRemote("user:test-focus-picker-receiving", receiving.observe));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    }
+    response.release();
+    await saving;
+    await datafn.flushAll();
+
+    if (switchAccount) {
+      expect(focusItemsStore.get().items).toEqual([]);
+      expect(receiving.writes).toEqual([]);
+      expect(await datafn.kv.get(Resource.sessionFocusItems)).toBeNull();
+    } else {
+      expect(picker.getByTestId(`focus-session-item:${id}`)).toBeVisible();
+      expect(await datafn.kv.get(Resource.sessionFocusItems)).toMatchObject({ items: [{ id }] });
     }
   }
 );
