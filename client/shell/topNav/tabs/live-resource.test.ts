@@ -86,6 +86,27 @@ describe("liveResource", () => {
     expect(states.at(-1)).toBe(true);
   });
 
+  it("drops the old tab resource while a new account's record loads", () => {
+    signalValue = [{ id: "node:a", label: "Previous", text: "Previous text" }];
+    signal.set({ data: signalValue, loading: false });
+    const store = liveResource("node:a");
+    const unsubscribe = store.subscribe(() => {});
+    expect(get(store).resource?.label).toBe("Previous");
+
+    signalValue = undefined;
+    signal.set({ data: [], loading: true });
+    expect(get(store)).toMatchObject({ resource: undefined, isResolved: false });
+
+    signalValue = [{ id: "node:a", label: "Current" }];
+    signal.set({ data: signalValue, loading: false });
+    expect(get(store)).toMatchObject({
+      resource: { label: "Current" },
+      isResolved: true
+    });
+    expect(get(store).resource?.text).toBeUndefined();
+    unsubscribe();
+  });
+
   it("resolves at once from a signal that already settled empty", () => {
     signalValue = [];
     const value = get(liveResource("node:gone"));

@@ -72,7 +72,7 @@ File binaries follow [file transport](../../client/runtime/files/file-transport.
 
 [Domain schema](../../schema/datafn.ts) feeds the account [generation entry](../../services/account/src/datafn/sync.datafn.ts) and [generated Drizzle mappings](../../services/account/src/db/generated/datafn). Physical changes require a forward migration in [drizzle/datafn](../../services/account/drizzle/datafn). Generation alone does not upgrade a database.
 
-The `@datafn/svelte` override in the root [package.json](../../package.json) is required because `@datafn/svelte` 0.1.1 declares `@datafn/core` 0.1.0 while the app uses `@datafn/core` 0.3.0.
+`@datafn/svelte` 0.1.2 declares `@datafn/core` 0.3.0 directly, matching the override in the root [package.json](../../package.json).
 
 Relevant verification entrypoints are declared in the [account package](../../services/account/package.json): `typecheck`, `test:datafn:migrations`, and ApiFn memory, multi-region, rate-limit and PostgreSQL suites. The `account` Vitest project in [tests](../../tests/projects/vitest.account.config.ts) runs the app-scope tests through the DataFn HTTP routes. Use isolated test databases for migration and integration tests. Verify fresh creation and upgrade from committed history when changing physical schema.
 

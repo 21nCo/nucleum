@@ -72,6 +72,8 @@ beforeEach(async () => {
   vi.stubGlobal("Notification", { permission: "granted" });
   stores = await import("./session.store");
   await openAccount();
+  const { canSaveFocus } = await import("./preferences.store");
+  await waitFor(() => expect(canSaveFocus(true)).toBe(true));
   stores.focusItemsStore.reset();
 });
 

@@ -21,7 +21,7 @@
     resourceInList
   } from "@nucleum/datafn/resource.utils";
   import type { ITaskThumb } from "@nucleum/features/focus/tasks/task.type";
-  import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import { canSaveFocus } from "@nucleum/features/focus/preferences.store";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -111,12 +111,7 @@
   async function onCreateNewObjectiveTask(event: any) {
     try {
       const { label, objectiveId } = event.detail;
-      const result = await focusItemsStore.addNewTask(label, objectiveId);
-      if (isValidArrayWithData(result)) {
-        return;
-      } else {
-        toasts.error(ErrorMessage.DEFAULT);
-      }
+      await focusItemsStore.addNewTask(label, objectiveId);
     } catch (error) {
       toasts.error(ErrorMessage.DEFAULT);
     }
@@ -142,6 +137,7 @@
   }
 
   async function onCreateObjective(event: any) {
+    if (!canSaveFocus()) return;
     const label = event.detail;
     const objective = {
       id: generateResourceId(Resource.objective),
