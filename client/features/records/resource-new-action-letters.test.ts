@@ -2,8 +2,11 @@ import "@tests/fixtures/match-media";
 import "fake-indexeddb/auto";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRawSnippet } from "svelte";
+import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
 import { itemNavigation } from "@21n/ui/actions/itemNavigation.action";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
@@ -13,8 +16,10 @@ import {
 } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import ClassicCalendarHeaderLeftOptions from "@nucleum/features/calendar/classic/ClassicCalendarHeaderLeftOptions.svelte";
 import { resolveCollectionContextMenu } from "@nucleum/features/collections/collection.store";
 import type { ICollection } from "@nucleum/features/collections/collection.type";
+import Focus from "@nucleum/features/focus/Focus.svelte";
 import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
 import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
 import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
@@ -22,6 +27,7 @@ import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { syncSingleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
+import { configureActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
 import {
   configureResourceActionHost,
   type ResourceActionHost
@@ -29,7 +35,6 @@ import {
 import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
 import { BASE_CONTEXT_ZONE_PANE } from "@nucleum/shell/topNav/contextZone/context-zone";
 import CmdResults from "@nucleum/surfaces/commandBar/CmdResults.svelte";
-import "@nucleum/surfaces/commandBar/CmdResults.test.mocks";
 import { stubCommandBarBrowser } from "@nucleum/surfaces/commandBar/CommandBar.test.browser";
 import ContextActionKeys from "@nucleum/surfaces/commandBar/ContextActionKeys.svelte";
 import ResourceThumbnailBase from "./ResourceThumbnailBase.svelte";
@@ -76,6 +81,30 @@ function itemKey(menu: IContextMenu, value: string) {
   return withResourceActionKeys(menu)
     .flatMap((group) => group.items ?? [])
     .find((item) => item.value === value)?.hotKey;
+}
+
+async function highlightNote(
+  menuResolver: () => IContextMenu,
+  accessPoint = ResourceAccessPoint.COLLECTION
+) {
+  const list = document.createElement("div");
+  document.body.append(list);
+  render(ResourceThumbnailBase, {
+    target: list,
+    props: { item: note, accessPoint, menuResolver }
+  });
+  const item = list.querySelector<HTMLElement>("[data-id]")!;
+  const bounds = new DOMRect(0, 0, 100, 40);
+  item.getBoundingClientRect = () => bounds;
+  const visibleRects = () => [bounds] as unknown as DOMRectList;
+  list.getClientRects = visibleRects;
+  item.getClientRects = visibleRects;
+  item.scrollIntoView = vi.fn();
+  const navigation = itemNavigation(list, { itemSelector: "[data-id]" });
+  release.push(() => navigation.destroy());
+
+  await fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  expect(item.hasAttribute("data-item-highlighted")).toBe(true);
 }
 
 describe("letters for Rename, Move to, and Duplicate", () => {
@@ -187,36 +216,100 @@ describe("letters for Rename, Move to, and Duplicate", () => {
     expect(runAction).not.toHaveBeenCalled();
     expect(requestMove).not.toHaveBeenCalled();
 
-    const list = document.createElement("div");
-    document.body.append(list);
     const accessPoint = ResourceAccessPoint.COLLECTION;
     const resolve = () =>
       resolveNodeContextMenu(note, accessPoint, {
         accessPointId: collection.id
       });
-    render(ResourceThumbnailBase, {
-      target: list,
-      props: { item: note, accessPoint, menuResolver: resolve }
-    });
-    const item = list.querySelector<HTMLElement>("[data-id]")!;
-    const bounds = new DOMRect(0, 0, 100, 40);
-    item.getBoundingClientRect = () => bounds;
-    const visibleRects = () => [bounds] as unknown as DOMRectList;
-    list.getClientRects = visibleRects;
-    item.getClientRects = visibleRects;
-    item.scrollIntoView = vi.fn();
-    const navigation = itemNavigation(list, { itemSelector: "[data-id]" });
-    release.push(() => navigation.destroy());
-
     expect(itemKey(resolve(), "moveTo")).toBe("m");
-    await fireEvent.keyDown(document.body, { key: "ArrowDown" });
-    expect(item.hasAttribute("data-item-highlighted")).toBe(true);
+    await highlightNote(resolve, accessPoint);
     await fireEvent.keyDown(document.body, { key: "m" });
     expect(requestMove).toHaveBeenCalledExactlyOnceWith({
       item: { id: note.id },
       collectionId: collection.id
     });
   });
+
+  it("gives the active Calendar scale D and M even with a note highlighted", async () => {
+    const duplicate = vi.fn();
+    const selectScale = vi.fn();
+    render(ContextActionKeys);
+    render(ClassicCalendarHeaderLeftOptions, {
+      props: { isScopeHidden: true, onScaleSelection: selectScale }
+    });
+    await highlightNote(
+      () => [
+        {
+          group: "actions",
+          items: [{ value: "duplicate", callback: duplicate }]
+        }
+      ],
+      ResourceAccessPoint.BROWSER
+    );
+
+    await fireEvent.keyDown(document.body, { key: "d" });
+    expect(selectScale).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ detail: TimeScaleUnit.DAY })
+    );
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(selectScale).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ detail: TimeScaleUnit.MONTH })
+    );
+    expect(duplicate).not.toHaveBeenCalled();
+  });
+
+  it("gives M to a highlighted collection item before the Focus panel", async () => {
+    const runAction = vi.fn();
+    configureCommandHost({
+      runAction,
+      resolveAction: vi.fn(() => null),
+      runResourceAction: vi.fn()
+    });
+    const requestMove = vi.fn();
+    configureResourceActionHost({
+      requestMove
+    } as unknown as ResourceActionHost);
+    configureActionRenderer(() => ({}));
+    render(ContextActionKeys);
+    const empty = createRawSnippet(() => ({ render: () => "<span></span>" }));
+    render(Focus, { props: { nonPadded: empty, right: empty } });
+
+    let accessPointId: ICollection["id"] | undefined = collection.id;
+    await highlightNote(() =>
+      resolveNodeContextMenu(note, ResourceAccessPoint.COLLECTION, {
+        accessPointId
+      })
+    );
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(requestMove).toHaveBeenCalledExactlyOnceWith({
+      item: { id: note.id },
+      collectionId: collection.id
+    });
+    expect(runAction).not.toHaveBeenCalled();
+
+    accessPointId = undefined;
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(
+      PointronAction.MANUAL_FOCUS_ENTRY
+    );
+    expect(requestMove).toHaveBeenCalledOnce();
+  });
+
+  it.each(["i", "m", "d"])(
+    "leaves an absent %s key available without running the open resource's action",
+    async (key) => {
+      const callback = vi.fn();
+      listenOn(note.id.toString(), [
+        { group: "edit", items: [{ value: "action", hotKey: key, callback }] }
+      ]);
+      await highlightNote(() => []);
+
+      expect(await fireEvent.keyDown(document.body, { key })).toBe(true);
+      expect(callback).not.toHaveBeenCalled();
+    }
+  );
 
   it("preserves explicit keys and opt-outs", () => {
     const menu = [
@@ -249,29 +342,26 @@ describe("letters for Rename, Move to, and Duplicate", () => {
       shown: false
     },
     { value: "star", label: "Star", search: "sta", key: "S", shown: true }
-  ])("filters to $label and shows its hint only as allowed", async ({
-    value,
-    label,
-    search,
-    key,
-    shown
-  }) => {
-    stubCommandBarBrowser();
-    const callback = vi.fn(async () => undefined);
-    listenOn(note.id.toString(), [
-      { group: "edit", items: [{ value, label, callback }] }
-    ]);
-    const view = render(CmdResults);
-    const hint = { name: `Press ${key} on the page` };
+  ])(
+    "filters to $label and shows its hint only as allowed",
+    async ({ value, label, search, key, shown }) => {
+      stubCommandBarBrowser();
+      const callback = vi.fn(async () => undefined);
+      listenOn(note.id.toString(), [
+        { group: "edit", items: [{ value, label, callback }] }
+      ]);
+      const view = render(CmdResults);
+      const hint = { name: `Press ${key} on the page` };
 
-    expect(view.getByRole("img", hint)).toBeTruthy();
-    await view.rerender({ search });
-    expect(Boolean(view.queryByRole("img", hint))).toBe(shown);
-    await fireEvent.click(view.getByText(label, { exact: true }));
-    expect(callback).toHaveBeenCalledOnce();
-    await view.rerender({ search: "" });
-    expect(view.getByRole("img", hint)).toBeTruthy();
-  });
+      expect(view.getByRole("img", hint)).toBeTruthy();
+      await view.rerender({ search });
+      expect(Boolean(view.queryByRole("img", hint))).toBe(shown);
+      await fireEvent.click(view.getByText(label, { exact: true }));
+      expect(callback).toHaveBeenCalledOnce();
+      await view.rerender({ search: "" });
+      expect(view.getByRole("img", hint)).toBeTruthy();
+    }
+  );
 
   it("ignores I while typing and hides its hint when shortcuts are off", async () => {
     const rename = vi.fn();

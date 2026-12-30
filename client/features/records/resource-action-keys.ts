@@ -4,6 +4,8 @@ import type {
   IContextMenuItem
 } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
+import { resolveHighlightedItem } from "@21n/ui/actions/itemNavigation.action";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import {
@@ -17,16 +19,9 @@ import {
 } from "@nucleum/shell/topNav/contextZone/context-actions";
 import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 
-/**
- * Menu item values that run with a single key while a resource is open or its
- * list item is highlighted.
- */
-export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
+const reservedHighlightedItemKeys = {
   star: "s",
   [ResourceActionType.EDIT]: "e",
-  rename: "i",
-  moveTo: "m",
-  duplicate: "d",
   [ResourceActionType.TOGGLE_READ_MODE]: "r",
   [GlobalEvent.FOCUS_MODE]: "f",
   [ResourceActionType.LINK]: "l",
@@ -38,6 +33,17 @@ export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
   [ResourceActionType.DELETE]: KeyboardKey.BACKSPACE,
   [ResourceActionType.RESTORE]: KeyboardKey.BACKSPACE,
   [ResourceActionType.UNLINK]: "u"
+};
+
+/**
+ * Menu item values that run with a single key while a resource is open or its
+ * list item is highlighted.
+ */
+export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
+  ...reservedHighlightedItemKeys,
+  rename: "i",
+  moveTo: "m",
+  duplicate: "d"
 };
 
 /** Menu item values whose key asks for confirmation before running. */
@@ -59,9 +65,9 @@ export function resolveResourceActionKey(
     : undefined;
 }
 
-/** Whether a pressed key is one of the resource action keys. */
-export function isResourceActionKey(key: string) {
-  return Object.values(RESOURCE_ACTION_KEYS).some(
+/** Whether a highlight reserves this key even when its menu has no matching action. */
+export function isReservedHighlightedItemKey(key: string) {
+  return Object.values(reservedHighlightedItemKeys).some(
     (actionKey) => actionKey.toLowerCase() === key.toLowerCase()
   );
 }
@@ -85,6 +91,32 @@ export function requestItemActions(
   const detail: ItemActionsRequest = {};
   element.dispatchEvent(new CustomEvent(itemActionsEvent, { detail }));
   return detail.actions;
+}
+
+/** Whether the highlighted item offers a runnable Move to action on M. */
+export function hasHighlightedMoveAction() {
+  const highlighted = resolveHighlightedItem();
+  if (!highlighted) return false;
+  try {
+    const entry = requestItemActions(highlighted);
+    return Boolean(
+      entry
+        ?.resolve()
+        .some((group) =>
+          group.items?.some(
+            (item) =>
+              item.value === "moveTo" &&
+              item.hotKey?.toLowerCase() === RESOURCE_ACTION_KEYS.moveTo &&
+              !item.isDisabled &&
+              !item.secondStepComponent &&
+              (item.callback || item.action || entry.onAction)
+          )
+        )
+    );
+  } catch (error) {
+    logger.error({ at: "hasHighlightedMoveAction", error });
+    return false;
+  }
 }
 
 /**

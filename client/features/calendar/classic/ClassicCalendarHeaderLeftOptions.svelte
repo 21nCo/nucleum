@@ -135,6 +135,12 @@
     );
   }
 
+  /** Gives the active Calendar's D and M keys priority over resource and panel keys. */
+  function onPriorityScaleKey(event: KeyboardEvent) {
+    const key = event.key.toLowerCase();
+    if (key === "d" || key === "m") onScaleKey(event);
+  }
+
   const scaleSubViews = useContextZoneSubViews(() => ({
     values: switchOptions.map((option) => String(option?.value)),
     active: selectedView,
@@ -180,6 +186,7 @@
   }
 </script>
 
+<svelte:document onkeydowncapture={onPriorityScaleKey} />
 <svelte:window onkeydown={onScaleKey} />
 
 <div bind:this={rootRef} class="flex items-center gap-2">

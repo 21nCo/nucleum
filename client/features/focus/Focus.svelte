@@ -39,6 +39,10 @@
   import type { IContainer } from "@nucleum/shell/layout.type";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { resolveMinWidth } from "@nucleum/shell/layout.utils";
+  import { hasHighlightedMoveAction } from "@nucleum/features/records/resource-action-keys";
+  import type { IKeyboardShortcut } from "@21n/ui/elements/keyboard/shortcut.type";
+  import context from "@nucleum/client/runtime/context.store";
+  import { Embed } from "@nucleum/client/runtime/context.type";
 
   const container =
     getContext<Writable<IContainer | undefined>>(Context.CONTAINER) ||
@@ -96,6 +100,19 @@
   }
   async function onStartSessionClicked() {
     await activeSession.startSession();
+  }
+
+  /** Gives the active page and its highlighted Move to action first use of M. */
+  function checkFocusShortcut(
+    event: KeyboardEvent,
+    shortcut: string | IKeyboardShortcut
+  ) {
+    if (!keyboardShortcuts.checkPageShortcut(event, shortcut)) return false;
+    return (
+      shortcut !== manualLogHotKey ||
+      (!event.defaultPrevented &&
+        ($context.embed === Embed.HANDSET || !hasHighlightedMoveAction()))
+    );
   }
 
   const hostVisibility = resolveHostVisibility();
@@ -194,7 +211,7 @@
 {/if}
 {#if $hostVisibility}
   <ComponentShortcutListener
-    checkShortcut={keyboardShortcuts.checkPageShortcut.bind(keyboardShortcuts)}
+    checkShortcut={checkFocusShortcut}
     shortcuts={[
       {
         shortcut: manualLogHotKey,
