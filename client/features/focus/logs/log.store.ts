@@ -22,6 +22,7 @@ import { resolveUnixTimestamp } from "@21n/shared-utils/time.utils";
 import { deepCopy } from "@21n/shared-utils/obj.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { createSessionItemRelationRefs } from "@nucleum/features/focus/logs/session-items.utils";
+import { getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
 
 class ManualLogStore extends ObservableStore<IManualLogStore> {
   constructor() {
@@ -76,6 +77,7 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
   }
 
   async save() {
+    const account = getFocusAccountSession();
     let n = this.get();
     let sessionEntries: ISessionCapture[] = [];
     let logEntries: ISessionLogCapture[] = [];
@@ -163,6 +165,7 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
         ];
       })
     );
+    if (account !== getFocusAccountSession()) return false;
     await datafn.sessionLog.mutate(
       logEntries.map((record) => ({
         operation: "insert",
@@ -176,7 +179,8 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
         context: PointronAction.MANUAL_FOCUS_ENTRY
       }))
     );
-    sessionStore.addToRecentFocusItems(logEntries);
+    if (account !== getFocusAccountSession()) return false;
+    sessionStore.addToRecentFocusItems(logEntries, account);
     this.reset();
     toasts.success("Manual log added successfully");
     return true;

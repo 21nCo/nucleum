@@ -1508,39 +1508,24 @@ export const focusItemsStore = new FocusItemsStore((id) =>
   lastActiveObjectiveIdForEditing.set(id)
 );
 
-let recentItemsSave: { account: FocusAccountSession; pending: Promise<void> } | undefined;
-
-/** Updates recents in order, so overlapping saves keep both sets of items. */
+/** Updates recents immediately for the account session that saved the logs. */
 function addToRecentFocusItems(
   logs: ISessionLogCapture[],
-  account = getFocusAccountSession()
+  account: FocusAccountSession
 ) {
+  if (account !== getFocusAccountSession()) return;
   const newEntries = logs
     .filter((x) => x.objectiveId && !x.taskId)
     .map((log) => ({
       id: log.objectiveId,
       startUnix: log.startUnix
     }));
-  if (!newEntries.length || account !== getFocusAccountSession()) return;
-  const previous = recentItemsSave?.account === account
-    ? recentItemsSave.pending
-    : Promise.resolve();
-  const pending = previous
-    .then(async () => {
-      if (account !== getFocusAccountSession()) return;
-      const saved = await uiState.readState(UIState.recentFocusItems);
-      if (account !== getFocusAccountSession()) return;
-      const items = [...newEntries, ...(saved ?? [])]
-        .filter(removeDuplicatesFilter)
-        .slice(0, 15);
-      const save = datafn.kv.merge(Resource.uiState, {
-        [UIState.recentFocusItems]: items
-      });
-      void focusItemsStore.refreshRecents(items);
-      assertDatafnMutationSucceeded(await save);
-    })
-    .catch((error) => logger.error({ at: "saveFocusRecents", error }));
-  recentItemsSave = { account, pending };
+  const items = [...newEntries, ...(uiState.getState(UIState.recentFocusItems) ?? [])]
+    .filter(removeDuplicatesFilter)
+    .slice(0, 15);
+  const save = uiState.modify({ [UIState.recentFocusItems]: items }, { saveImmediately: true });
+  if (account === getFocusAccountSession()) void focusItemsStore.refreshRecents(items);
+  return save;
 }
 
 /** Works out the records and item relations that finishing a session writes. */

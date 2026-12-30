@@ -21,8 +21,9 @@ import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-stat
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
 import { ObjectiveStatus, ObjectiveType } from "./goals/goal.type";
-import { canSaveFocus } from "./preferences.store";
-import { activeSession, currentFocusItem, focusItemsStore } from "./session.store";
+import { manualLogStore } from "./logs/log.store";
+import { canSaveFocus, getFocusAccountSession } from "./preferences.store";
+import { activeSession, currentFocusItem, focusItemsStore, sessionStore } from "./session.store";
 import { BlockType } from "./session.type";
 import { SessionState } from "./sessionState.enum";
 
@@ -292,3 +293,112 @@ it("waits for a running Finish within its own account session before starting Qu
   await Promise.all([targetQuick, sourceQuick, finishing]);
   expect(get(currentFocusItem)?.id).toBe("objective:test-focus-quick-second");
 });
+
+it.each([Resource.session, Resource.sessionLog, undefined])(
+  "keeps a manual entry with the account session that started it (switch during %s)",
+  async (resourceToHold) => {
+    const response = hold();
+    const requested = vi.fn();
+    const sending = recordWrites(async ({ resource, operation }) => {
+      if (resource === resourceToHold && operation === "insert") {
+        requested();
+        await response.promise;
+      }
+    });
+    const receiving = recordWrites();
+    cleanups.push(await connectDatafnRemote(`user:test-focus-manual-${resourceToHold}`, sending.observe));
+    const { id } = await saveRunningFocus("test-focus-manual");
+    const date = new Date(2026, 0, 2);
+    manualLogStore.set({ manualLogs: [{
+      id: "test-manual-log",
+      objectiveId: id,
+      startDate: date,
+      endDate: date,
+      startTime: "09:00",
+      endTime: "09:15",
+      duration: 15 * 60
+    }] });
+    cleanups.push(() => manualLogStore.reset());
+    const saving = manualLogStore.save();
+    cleanups.push(async () => { await saving; });
+
+    if (resourceToHold) {
+      await vi.waitFor(() => expect(requested).toHaveBeenCalled());
+      cleanups.push(await connectDatafnRemote("user:test-focus-manual-receiving", receiving.observe));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+      response.release();
+      expect(await saving).toBe(false);
+      expect(receiving.writes).toEqual([]);
+      expect(await datafn.kv.get(Resource.uiState)).toBeNull();
+      return;
+    }
+
+    expect(await saving).toBe(true);
+    await vi.waitFor(async () => {
+      expect(await datafn.kv.get(Resource.uiState)).toMatchObject({
+        [UIState.recentFocusItems]: [{ id }]
+      });
+    });
+    expect(sending.writes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ resource: Resource.session, operation: "insert" }),
+      expect.objectContaining({ resource: Resource.session, operation: "relate" }),
+      expect.objectContaining({
+        resource: Resource.sessionLog,
+        operation: "insert",
+        record: expect.objectContaining({ objectiveId: id, manualEntryId: "test-manual-log" })
+      })
+    ]));
+  }
+);
+
+it.each([false, true])(
+  "shows recents immediately and saves them within their account session (switch: %s)",
+  async (switchAccount) => {
+    const response = hold();
+    const requested = vi.fn();
+    const sending = recordWrites(async ({ id }) => {
+      if (id === `kv:${Resource.uiState}`) {
+        requested();
+        await response.promise;
+      }
+    });
+    const receiving = recordWrites();
+    cleanups.push(await connectDatafnRemote(`user:test-focus-recents-${switchAccount}`, sending.observe));
+    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    const account = getFocusAccountSession();
+    const first = {
+      id: "sessionLog:test-recents-first",
+      objectiveId: "objective:test-recents-first",
+      startUnix: 10
+    };
+    const second = {
+      id: "sessionLog:test-recents-second",
+      objectiveId: "objective:test-recents-second",
+      startUnix: 20
+    };
+    const recentItems = [second, first].map(({ objectiveId: id, startUnix }) => ({ id, startUnix }));
+    const firstSave = sessionStore.addToRecentFocusItems([first], account);
+    cleanups.push(async () => { await firstSave; });
+    await vi.waitFor(() => expect(requested).toHaveBeenCalled());
+    const secondSave = sessionStore.addToRecentFocusItems([second], account);
+    cleanups.push(async () => { await secondSave; });
+    expect(uiState.getState(UIState.recentFocusItems)).toEqual(recentItems);
+
+    if (switchAccount) {
+      cleanups.push(await connectDatafnRemote("user:test-focus-recents-receiving", receiving.observe));
+      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    }
+    response.release();
+    await Promise.all([firstSave, secondSave]);
+
+    if (switchAccount) {
+      expect(receiving.writes).toEqual([]);
+      expect(await datafn.kv.get(Resource.uiState)).toBeNull();
+      expect(uiState.getState(UIState.recentFocusItems)).toBeUndefined();
+    } else {
+      await vi.waitFor(async () => {
+        expect(await datafn.kv.get(Resource.uiState)).toMatchObject({ [UIState.recentFocusItems]: recentItems });
+      });
+    }
+  }
+);
