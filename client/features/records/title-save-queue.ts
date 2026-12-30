@@ -12,8 +12,11 @@ export type TitleSaveQueue = {
    */
   submit(
     next: string,
-    save: (label: string) => Promise<unknown>
+    save: (label: string) => Promise<unknown>,
+    isDraftCurrent?: () => boolean
   ): { save: Promise<unknown>; sequence: number };
+  /** Tracks a deferred input until a newer input or an explicit rename replaces it. */
+  beginDraft(): () => boolean;
   /** Whether the save at `sequence` is the last one submitted. */
   isLatest(sequence: number): boolean;
   /** Position of the last submitted save, or 0 before any. */
@@ -42,15 +45,19 @@ function createTitleSaveQueue(): TitleSaveQueue {
   let saves: Promise<unknown> = Promise.resolve();
   let queued = 0;
   let sequence = 0;
+  let draftRevision = 0;
   let submitted: string | undefined;
   let latestSave: Promise<unknown> | undefined;
   let session = 0;
   return {
-    submit(next, save) {
+    submit(next, save, isDraftCurrent) {
+      if (!isDraftCurrent) draftRevision += 1;
       const position = ++sequence;
       submitted = next;
       queued += 1;
-      const pending = saves.then(() => save(next));
+      const pending = saves.then(() => {
+        if (isDraftCurrent?.() !== false) return save(next);
+      });
       latestSave = pending;
       pending.catch(() => {
         if (position === sequence) submitted = undefined;
@@ -61,6 +68,10 @@ function createTitleSaveQueue(): TitleSaveQueue {
           queued -= 1;
         });
       return { save: pending, sequence: position };
+    },
+    beginDraft() {
+      const revision = ++draftRevision;
+      return () => revision === draftRevision;
     },
     isLatest(position) {
       return position === sequence;

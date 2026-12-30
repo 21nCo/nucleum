@@ -887,11 +887,10 @@ export class ResourceActions<T extends IActionableResource> {
         icon: resolveResourceActionIcon(ResourceActionType.DUPLICATE),
         callback: async () => {
           try {
-            const runtime = get(datafnRuntime);
             const registry = resolveCopyEdits();
             const edits = registry.get(this.resource.id.toString()) ?? [];
             await Promise.all([...edits].map((flush) => flush()));
-            if (resolveCopyEdits() !== registry || get(datafnRuntime) !== runtime) {
+            if (resolveCopyEdits() !== registry) {
               throw new Error("The active account changed");
             }
             await copy();

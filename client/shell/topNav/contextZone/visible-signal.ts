@@ -399,7 +399,7 @@ export function signalWhileVisible<T>(
       isShown = next;
       if (!next) {
         cancelFollowing();
-        if (isReadDue) letGo();
+        if (isReadDue || (catchUpStore && source?.error)) letGo();
       } else if (!unfollow) {
         setCatchingUp(true);
         returnedAt = performance.now();

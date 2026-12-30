@@ -151,34 +151,21 @@
       .callback?.();
   }
 
-  let lastBodySave: { id: string; sequence: number } | undefined;
-  const titleDraft = createCopyEditDraft(() => node.id, async ({ label, assertOwner }: {
-    label: string;
-    assertOwner: () => void;
-  }) => {
-    const originalNode = node;
-    const id = node.id.toString();
-    const result = resolveTitleSaveQueue(id).submit(label, (next) => {
-      assertOwner();
-      return originalNode.modify({ label: next });
-    });
-    lastBodySave = { id, sequence: result.sequence };
-    await result.save;
-  }, 1000);
+  const titleDraft = createCopyEditDraft(
+    () => node.id, (save: () => Promise<unknown>) => save(), 1000
+  );
   onDestroy(titleDraft.dispose);
 
   function changeBodyTitle(label: string) {
-    const id = node.id.toString();
-    const queue = resolveTitleSaveQueue(id);
-    const sequence = queue.latestSequence;
-    const isCurrent = () => node.id.toString() === id && (
-      queue.isLatest(sequence) || (lastBodySave?.id === id && queue.isLatest(lastBodySave.sequence))
-    );
+    const original = node;
+    const queue = resolveTitleSaveQueue(original.id.toString());
+    const isCurrent = queue.beginDraft();
+    const assertOwner = captureCopyEditOwner(() => node.id);
     isBodyTitleCurrent = isCurrent;
-    titleDraft.schedule({
-      label: label.trim(),
-      assertOwner: captureCopyEditOwner(() => node.id)
-    }, () => !isCurrent());
+    titleDraft.schedule(() => queue.submit(label.trim(), (next) => {
+      assertOwner();
+      return original.modify({ label: next });
+    }, isCurrent).save, () => !isCurrent());
   }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {

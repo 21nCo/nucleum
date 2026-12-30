@@ -4,7 +4,7 @@
     createLibraryQuery,
     resolveLibraryReadResources
   } from "./library-query";
-  import { readable, writable } from "svelte/store";
+  import { derived, readable, toStore, writable } from "svelte/store";
   import {
     LIBRARY_DEFAULT_SUBTYPE,
     resolveLibrarySubTypeOptions
@@ -118,7 +118,6 @@
 
   const isVisible = resolveHostVisibility();
   const isCatchingUp = writable(false);
-  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -237,6 +236,11 @@
       { initialData: [] as any[] }
     );
   });
+  const canReadPages = derived(
+    [canReadLaterPages(isVisible, isCatchingUp), toStore(() => !lastCopyId ||
+      (!$recordStore.loading && !$recordStore.error))],
+    ([canRead, isFirstPageReady]) => canRead && isFirstPageReady
+  );
   /** Later pages of the current list query; a new query starts a fresh pager. */
   const recordPager = $derived.by(() => {
     const table = datafn.table(listQuery.resource);
