@@ -5,7 +5,7 @@
     ReadingWidth,
     resolveReadingWidth
   } from "@nucleum/features/memory/node/reading-width";
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import {
     isNodeContentShownNarrow,
     isNodeSidePanelOpen
@@ -25,8 +25,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
-  import { captureCopyEditOwner, createCopyEditDraft, ResourceActions } from "@nucleum/features/records/resource.actions";
-  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import { createCopyEditInput, ResourceActions } from "@nucleum/features/records/resource.actions";
   import {
     bodyTitleKey,
     observeBodyTitle
@@ -134,12 +133,9 @@
    */
   let titleRevision = $state(0);
   let wasRenaming = false;
-  let isBodyTitleCurrent: (() => boolean) | undefined;
   $effect(() => {
     const isRenaming = !!$node.isInEditMode;
-    if (wasRenaming && !isRenaming && !isBodyTitleCurrent?.()) {
-      untrack(() => titleRevision++);
-    }
+    if (wasRenaming && !isRenaming) untrack(() => titleRevision++);
     wasRenaming = isRenaming;
   });
 
@@ -151,22 +147,10 @@
       .callback?.();
   }
 
-  const titleDraft = createCopyEditDraft(
-    () => node.id, (save: () => Promise<unknown>) => save(), 1000
+  const titleInput = createCopyEditInput(
+    () => node.id,
+    () => node.modify({ label: ($node.label ?? "").trim() })
   );
-  onDestroy(titleDraft.dispose);
-
-  function changeBodyTitle(label: string) {
-    const original = node;
-    const queue = resolveTitleSaveQueue(original.id.toString());
-    const isCurrent = queue.beginDraft();
-    const assertOwner = captureCopyEditOwner(() => node.id);
-    isBodyTitleCurrent = isCurrent;
-    titleDraft.schedule(() => queue.submit(label.trim(), (next) => {
-      assertOwner();
-      return original.modify({ label: next });
-    }, isCurrent).save, () => !isCurrent());
-  }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
     selectedView = e.detail;
@@ -352,6 +336,7 @@
                       </span>
                       <span
                         class="node-title flex gap-3 font-medium text-start mo:ml-0 cw:ml-0 ml-12 py-3 userdata text-h2"
+                        {@attach isReadOnlyMode ? undefined : () => titleInput.clear}
                       >
                         {#if !isReadOnlyMode}
                           {#key titleRevision}
@@ -363,7 +348,8 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onChange={(e) => changeBodyTitle(e.detail ?? "")}
+                              onChange={titleInput.capture}
+                              onDebouncedChange={titleInput.save}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {

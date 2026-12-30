@@ -397,9 +397,10 @@ export function signalWhileVisible<T>(
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;
+      if (catchUpStore && source?.error) letGo();
       if (!next) {
         cancelFollowing();
-        if (isReadDue || (catchUpStore && source?.error)) letGo();
+        if (isReadDue) letGo();
       } else if (!unfollow) {
         setCatchingUp(true);
         returnedAt = performance.now();

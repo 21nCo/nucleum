@@ -9,7 +9,7 @@
   import context from "@nucleum/client/runtime/context.store";
   import TextInputOnKeyboardToolbar from "@21n/ui/elements/input/TextInputOnKeyboardToolbar.svelte";
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
-  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import { createCopyEditInput } from "@nucleum/features/records/resource.actions";
   import {
     createEnterPress,
     registerTitleRenamer
@@ -34,21 +34,18 @@
   let textInputRef: TextInput;
   const enterPress = createEnterPress();
 
-  const labelDraft = createCopyEditDraft(
+  const titleInput = createCopyEditInput(
     () => node.id,
-    async ({ label, save }: { label: string; save: LabelChange | undefined }) =>
-      save?.(label)
+    () => onLabelChange?.(node.label ?? "")
   );
 
   function updateLabel(label: string | undefined) {
     node.label = label;
-    if (isCopyDraftEnabled) {
-      labelDraft.schedule({ label: label ?? "", save: onLabelChange });
-    }
+    if (isCopyDraftEnabled) titleInput.capture();
   }
 
   function saveLabel(label = node.label ?? "") {
-    if (isCopyDraftEnabled) void labelDraft.flush().catch(() => undefined);
+    if (isCopyDraftEnabled) titleInput.save();
     else void onLabelChange?.(label);
   }
 
@@ -65,7 +62,7 @@
     const unregister = registerTitleRenamer(nodeId, () => textInputRef?.focus());
     return () => {
       unregister();
-      labelDraft.dispose();
+      titleInput.clear();
     };
   });
 </script>
@@ -90,11 +87,10 @@
             keyboardEditorRef?.focus();
           }}
           onSave={() => {
-            if (isCopyDraftEnabled) saveLabel();
             propagateEditModeChange(false);
           }}
           onCancel={() => {
-            updateLabel(previousLabel);
+            node.label = previousLabel;
             isKeyboardEditorMounted = false;
             saveLabel();
             propagateEditModeChange(false);
@@ -124,7 +120,7 @@
           propagateEditModeChange(false);
         }}
         onCancel={() => {
-          updateLabel(previousLabel);
+          node.label = previousLabel;
           saveLabel();
           propagateEditModeChange(false);
         }}

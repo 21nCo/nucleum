@@ -6,7 +6,6 @@ import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
-import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
@@ -329,13 +328,17 @@ describe("Titles of a note open in several fields", () => {
     expect(stored).toBe("Newer top-bar title");
   });
 
-  it("flushes a current body title before copying", async () => {
-    showNote();
-    typeInNote("Current body title");
-    noteTitle.props.onChange?.(new CustomEvent("change", { detail: "Current body title" }));
+  it.each(["body", "Overview"])("flushes a current %s title before copying", async (editor) => {
+    const title = `Current ${editor} title`;
+    if (editor === "body") {
+      showNote();
+      changeBodyTitle(title);
+    } else {
+      await type(showOverview(), title);
+    }
     const copy = vi.fn(async () => stored);
     await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
-    expect(await copy.mock.results[0]?.value).toBe("Current body title");
+    expect(await copy.mock.results[0]?.value).toBe(title);
   });
 
   function changeBodyTitle(text: string) {
@@ -345,18 +348,22 @@ describe("Titles of a note open in several fields", () => {
 
   it("saves the third body title when the first write is slow", async () => {
     showNote();
-    const duplicate = new ResourceActions(store.get()).duplicate(async () => stored)[0].callback!;
-    const finish = holdWrite();
-    changeBodyTitle("First body title");
-    const first = duplicate();
-    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
-    changeBodyTitle("Second body title");
-    const second = duplicate();
-    await settle();
-    changeBodyTitle("Third body title");
-    finish();
-    await Promise.all([first, second]);
-    await waitFor(() => expect(stored).toBe("Third body title"));
+    const labels = ["First body title", "Second body title", "Third body title"];
+    const finish = labels.map(() => holdWrite());
+    try {
+      for (const label of labels) {
+        changeBodyTitle(label);
+        saveNoteTitle();
+        await waitFor(() => expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+          record: expect.objectContaining({ label })
+        })));
+      }
+    } finally {
+      finish.forEach((resolve) => resolve());
+    }
+    const copy = vi.fn(async () => stored);
+    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    expect(await copy.mock.results[0]?.value).toBe("Third body title");
   });
 
   it("copies the newest body title when a note is open in two panes", async () => {
@@ -478,42 +485,9 @@ describe("Titles of a note open in several fields", () => {
     await waitFor(() => expect(stored).toBe("Second Overview title"));
   });
 
-  it.each(["Enter", "blur"] as const)(
-    "saves a top-bar rename via %s that matches a superseded body draft",
-    async (confirm) => {
-      showNote();
-      const topBar = showTopBarTitle();
-      const finish = holdWrite();
-      let pendingCopy: Promise<unknown> | undefined;
-      try {
-        await type(topBar, "Slow title save");
-        await leave(topBar);
-        await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
-        changeBodyTitle("Same title as final rename");
-        const action = new ResourceActions(store.get()).duplicate(async () => stored)[0];
-        pendingCopy = Promise.resolve(action.callback?.());
-        await settle();
-        changeBodyTitle("Later body title");
-        await type(topBar, "Same title as final rename");
-        if (confirm === "Enter") {
-          await fireEvent.keyDown(await field(topBar), { key: "Enter" });
-        } else {
-          const queue = resolveTitleSaveQueue(NOTE_ID.toString());
-          const beforeBlur = queue.latestSequence;
-          await leave(topBar);
-          await waitFor(() => expect(queue.latestSequence).toBeGreaterThan(beforeBlur));
-        }
-      } finally {
-        finish();
-      }
-      await pendingCopy;
-      await settle();
-      expect(stored).toBe("Same title as final rename");
-    }
-  );
-
   it("autosaves a newer body title after a top-bar rename remounts the editor", async () => {
     showNote();
+    const debounce = noteTitle.props.onDebouncedChange;
     const finish = holdWrite();
     const topBar = showTopBarTitle();
     await type(topBar, "Top-bar title");
@@ -522,11 +496,12 @@ describe("Titles of a note open in several fields", () => {
     changeBodyTitle("Newer body title");
     finish();
     await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    debounce?.(new CustomEvent("debouncedChange", { detail: "Newer body title" }));
     await waitFor(() => expect(stored).toBe("Newer body title"), { timeout: 2000 });
     expect(noteTitle.text).toBe("Newer body title");
   });
 
-  it("does not send a queued body title through another account", async () => {
+  it("does not send an unsent body title through another account", async () => {
     const { datafn } = await import("@nucleum/datafn/datafn.store");
     const namespace = datafn.currentNamespace();
     showNote();
@@ -538,10 +513,10 @@ describe("Titles of a note open in several fields", () => {
       await type(topBar, "Top-bar title in original account");
       await leave(topBar);
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
-      changeBodyTitle("Private title in original account");
       pendingCopy = Promise.resolve(new ResourceActions(store.get()).duplicate(copy)[0].callback?.());
-      await settle();
+      changeBodyTitle("Private title in original account");
       await datafn.switchContext({ namespace: "user:test-title-other-account" });
+      saveNoteTitle();
     } finally {
       finish();
     }

@@ -245,6 +245,31 @@ export function trackCopyEdit<T>(id: IRecordId, save: Promise<T>): Promise<T> {
   return save;
 }
 
+/** Lets Duplicate submit unsent input without changing the editor's normal save timing. */
+export function createCopyEditInput(
+  getId: () => IRecordId,
+  save: () => Promise<unknown> | void
+) {
+  let assertOwner: (() => void) | undefined;
+  let release = () => {};
+
+  async function submit() {
+    release();
+    assertOwner?.();
+    return save();
+  }
+
+  return {
+    capture() {
+      release();
+      assertOwner = captureCopyEditOwner(getId);
+      release = registerCopyEdit(getId(), submit);
+    },
+    save: () => void submit().catch((error) => logger.error({ at: "createCopyEditInput", error })),
+    clear: () => release()
+  };
+}
+
 /** Owns an editor's latest input until it saves, is replaced, or the editor disposes it. */
 export function createCopyEditDraft<T>(
   getId: () => IRecordId | undefined,
@@ -256,7 +281,6 @@ export function createCopyEditDraft<T>(
     id?: string;
     assertOwner: () => void;
     value: T;
-    isSuperseded?: () => boolean;
     pending: boolean;
     running: boolean;
     saving?: Promise<unknown>;
@@ -273,13 +297,13 @@ export function createCopyEditDraft<T>(
   }
 
   async function drain(active: Edit) {
-    while (active === edit && active.pending && !active.isSuperseded?.()) {
+    while (active === edit && active.pending) {
       active.pending = false;
       try {
         active.assertOwner();
         await save(active.value);
       } catch (error) {
-        if (!active.pending && !active.isSuperseded?.()) throw error;
+        if (!active.pending) throw error;
       }
     }
     if (active === edit) cancel();
@@ -287,7 +311,6 @@ export function createCopyEditDraft<T>(
 
   async function flush(active = edit) {
     if (!active || active !== edit) return;
-    if (active.isSuperseded?.()) return cancel();
     delayed.cancel();
     active.assertOwner();
     if (active.pending && !active.running) {
@@ -300,7 +323,7 @@ export function createCopyEditDraft<T>(
   }
 
   return {
-    schedule(value: T, isSuperseded?: () => boolean) {
+    schedule(value: T) {
       const id = getId()?.toString();
       const registry = resolveCopyEdits();
       if (!edit || edit.id !== id || edit.registry !== registry) {
@@ -313,7 +336,6 @@ export function createCopyEditDraft<T>(
         edit = active;
       }
       edit.value = value;
-      edit.isSuperseded = isSuperseded;
       edit.pending = true;
       if (delay !== undefined) delayed();
     },
