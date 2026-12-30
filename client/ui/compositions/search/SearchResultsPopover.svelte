@@ -208,7 +208,7 @@
 
   export function keydown(event: KeyboardEvent) {
     logger.log({ at: "SearchResultsPopover - keydown", event });
-    if (selectedIndex === undefined && results.length === 0 &&
+    if (results.length === 0 &&
         (event.key === KeyboardKey.ARROW_DOWN || event.key === KeyboardKey.ARROW_UP))
       return event.preventDefault();
     if (event.key === KeyboardKey.ARROW_DOWN) {
@@ -259,7 +259,8 @@
     } else if (event.key === KeyboardKey.ENTER) {
       if (selectedIndex === undefined) return;
       if (results && results.length > 0) {
-        onSearchResultSelection(results[selectedIndex]);
+        const selected = results[selectedIndex];
+        if (selected) onSearchResultSelection(selected);
       } else {
         const emptyEnterEvent = new CustomEvent("empty-enter", {
           detail: { event, value, isSearchInProgress: isSearchInProgress || isSearchQueued }

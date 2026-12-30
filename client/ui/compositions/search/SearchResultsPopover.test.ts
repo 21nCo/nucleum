@@ -243,3 +243,42 @@ it("reports a queued search during empty Enter before the callback starts", asyn
     isSearchInProgress: true
   });
 });
+
+it.each(["ArrowDown", "ArrowUp"])(
+  "ignores %s while the list is empty and selects the late result on Enter",
+  async (key) => {
+    let showLate: (results: unknown[]) => void = () => {};
+    const searchCallback = async (_: string, onLateResults: typeof showLate) => {
+      showLate = onLateResults;
+      return [];
+    };
+    const onSelect = vi.fn();
+    const { component } = render(SearchResultsPopover, {
+      searchCallback,
+      hasLateResults: true,
+      onSelect
+    });
+    await component.search("");
+    component.keydown(new KeyboardEvent("keydown", { key }));
+    const late = { id: "node:late", label: "Fake late record" };
+    showLate([late]);
+    component.keyup(new KeyboardEvent("keyup", { key: "Enter" }));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onSelect.mock.calls[0][0].detail.item).toEqual(late);
+  }
+);
+
+it("does nothing on Enter while no result is highlighted", async () => {
+  const onSelect = vi.fn();
+  const onHide = vi.fn();
+  const { component } = render(SearchResultsPopover, {
+    searchCallback: async () => [{ id: "node:first", label: "First choice" }],
+    isPreventAutoSelectZeroIndex: true,
+    onSelect,
+    onHide
+  });
+  await component.search("");
+  component.keyup(new KeyboardEvent("keyup", { key: "Enter" }));
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onHide).not.toHaveBeenCalled();
+});

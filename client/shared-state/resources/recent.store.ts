@@ -92,6 +92,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   /** The number of the load that callers wait for, or 0 when none runs. */
   private runningLoad = 0;
   private timedOutLoad = 0;
+  /** Whether the load that ended last missed some resources. */
+  private isLoadFailed = false;
   /** Loads up to this number belong to an earlier session. */
   private endedLoad = 0;
   /** The number of the latest load that read each resource. */
@@ -115,6 +117,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     this.loading = undefined;
     this.runningLoad = 0;
     this.endedLoad = this.latestLoad;
+    this.isLoadFailed = false;
     this.lateListeners.forEach(({ stop }) => stop());
     this.replaceWith(new Map());
     this.publish(false);
@@ -210,6 +213,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     const taken = [...rows].filter(([type]) => !isReadLater(type));
     if (!isRunning && taken.length === 0) return;
     if (isRunning) this.runningLoad = 0;
+    if (isRunning || !error) this.isLoadFailed = Boolean(error);
     if (!error) {
       this.loading ??= Promise.resolve();
     } else if (isRunning) {
@@ -262,6 +266,14 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     }
     this.replaceWith(rows);
     this.publish(true);
+  }
+
+  /**
+   * Whether loading failed and this resource was never read in this session,
+   * so that an empty list does not mean that there are no such records.
+   */
+  isReadMissing(type: Resource): boolean {
+    return this.isLoadFailed && !this.readBy.has(type);
   }
 
   resolve(params?: { type?: Resource; exclude?: IRecordId[] }) {

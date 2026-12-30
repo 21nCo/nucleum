@@ -732,3 +732,41 @@ describe("a load without an answer", () => {
     expect(ids(store)).toEqual(fails ? ["node:remote"] : []);
   });
 });
+
+it("reports a resource as unread until one read of it has succeeded", async () => {
+  useLocalTables([Resource.collection]);
+  const node = { data: [{ id: "node:fake", updatedAt: 1000 }] };
+  mocks.query.mockImplementation(async (queries: { resource: Resource }[]) => {
+    if (queries[0].resource === Resource.collection)
+      throw new Error("Test read failed");
+    return [node, { data: [] }];
+  });
+  const store = new RecentsStore();
+  expect(store.isReadMissing(Resource.collection)).toBe(false);
+  await store.ensureLoaded();
+  expect(store.isReadMissing(Resource.node)).toBe(false);
+  expect(store.isReadMissing(Resource.collection)).toBe(true);
+
+  mocks.query.mockImplementation(async (queries: unknown[]) =>
+    queries.map(() => ({ data: [] }))
+  );
+  await store.ensureLoaded();
+  expect(store.isReadMissing(Resource.collection)).toBe(false);
+});
+
+it("reports a resource as unread after the time limit until its late answer", async () => {
+  vi.useFakeTimers();
+  try {
+    const query = deferredQuery();
+    const store = new RecentsStore();
+    const loading = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await loading;
+    expect(store.isReadMissing(Resource.collection)).toBe(true);
+    query.resolve(resources.map(() => ({ data: [] })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.isReadMissing(Resource.collection)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
