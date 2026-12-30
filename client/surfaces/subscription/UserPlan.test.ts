@@ -40,19 +40,19 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
 }));
 vi.mock(
   "@nucleum/shell/navigation/components/FullScreenCloseButton.svelte",
-  async () => import("@tests/fixtures/components/EmptyStub.svelte")
+  async () => import("../../../tests/fixtures/components/EmptyStub.svelte")
 );
 vi.mock(
   "@nucleum/surfaces/subscription/elements/PlanIcon.svelte",
-  async () => import("@tests/fixtures/components/EmptyStub.svelte")
+  async () => import("../../../tests/fixtures/components/EmptyStub.svelte")
 );
 vi.mock(
   "@nucleum/surfaces/subscription/BillingAddressCapture.svelte",
-  async () => import("@tests/fixtures/components/BillingAddressStub.svelte")
+  async () => import("../../../tests/fixtures/components/BillingAddressStub.svelte")
 );
 vi.mock(
   "@21n/ui/elements/dropdown/DropDown.svelte",
-  async () => import("@tests/fixtures/components/DropDownStub.svelte")
+  async () => import("../../../tests/fixtures/components/DropDownStub.svelte")
 );
 
 import UserPlan from "./UserPlan.svelte";

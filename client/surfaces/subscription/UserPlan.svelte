@@ -32,7 +32,15 @@
   let selectedCycle: BillingCycle = BillingCycle.YEARLY;
   let isBillingAddressCapture = false;
   let selectedPlan: IPlan | null = null;
-  let billingAddress: IBillingAddress | undefined = undefined;
+  let billingAddress: IBillingAddress = {
+    name: "",
+    email: "",
+    street: "",
+    city: "",
+    state: "",
+    country: "",
+    zipcode: ""
+  };
   let isRedirecting = false;
   let isSwitching = false;
   $: offeredPlans = resolveOfferedPlans($account.plan, resolveIsAppleContext());
@@ -134,7 +142,7 @@
 
   /** The old payment routes sell only the old Nucleus products, so new Pro never reaches them. */
   async function onProceed() {
-    if (!selectedPlan || !billingAddress) {
+    if (!selectedPlan) {
       return;
     }
     if (selectedPlan.firstYearDiscount) {
@@ -175,12 +183,14 @@
     loadingText="Redirecting to payment..."
   />
 {:else if isBillingAddressCapture}
-  {#if selectedTerms}
-    <p class="max-w-3xl w-full px-4 pt-6 text-b2 text-fgs1">
-      {selectedPlan?.name} yearly: {resolveYearlyTermsLabel(selectedTerms)}
-    </p>
-  {/if}
-  <BillingAddressCapture bind:billingAddress {onProceed} />
+  <div class="flex flex-col items-center h-full w-full overflow-auto">
+    {#if selectedTerms}
+      <p class="max-w-3xl w-full px-4 pt-6 text-b2 text-fgs1">
+        {selectedPlan?.name} yearly: {resolveYearlyTermsLabel(selectedTerms)}
+      </p>
+    {/if}
+    <BillingAddressCapture bind:billingAddress {onProceed} />
+  </div>
 {:else}
   <div
     class="flex flex-col gap-8 h-full w-full overflow-auto max-w-4xl mx-auto"

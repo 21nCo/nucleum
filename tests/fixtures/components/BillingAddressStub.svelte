@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { billingAddress = $bindable(), onProceed } = $props();
+  let { billingAddress = $bindable({}), onProceed } = $props();
 </script>
 
 <button

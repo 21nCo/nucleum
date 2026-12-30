@@ -285,7 +285,7 @@
         />
       {/if}
     </div>
-    <div class="mt-2 mx-auto text-b3 text-fgs2">
+    <div class="mt-2 mx-auto text-center text-b3 text-fgs2">
       {#if period === BillingCycle.YEARLY}
         That's <b>
           {#if discountedPrice}
