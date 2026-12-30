@@ -6,6 +6,7 @@ import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
@@ -414,8 +415,10 @@ describe("Titles of a note open in several fields", () => {
         if (confirm === "Enter") {
           await fireEvent.keyDown(await field(topBar), { key: "Enter" });
         } else {
+          const queue = resolveTitleSaveQueue(NOTE_ID.toString());
+          const beforeBlur = queue.latestSequence;
           await leave(topBar);
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          await waitFor(() => expect(queue.latestSequence).toBeGreaterThan(beforeBlur));
         }
       } finally {
         finish();
