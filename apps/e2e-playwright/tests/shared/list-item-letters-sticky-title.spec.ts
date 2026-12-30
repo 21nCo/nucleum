@@ -83,11 +83,30 @@ async function highlightAboveFold(page: Page, items: Locator, title: Locator) {
   throw new Error("Arrow navigation never reached a row under the sticky title");
 }
 
+/** Compare the pixels with the note present and hidden, including its pointer-transparent outline. */
+async function expectTitleCoversNote(title: Locator) {
+  const options = { animations: "disabled", scale: "css" } as const;
+  const painted = await title.screenshot(options);
+  const withoutNote = await title.screenshot({
+    ...options,
+    style: "[data-item-highlighted] { visibility: hidden !important; }"
+  });
+  expect(painted.equals(withoutNote), "The note and its outline leave no pixels on the title").toBe(true);
+}
+
 test.describe("letters under sticky collection titles", () => {
   test.skip(isStaticE2EBuild, "Collection fixtures require the Vite DataFn module");
 
-  for (const grouped of [false, true]) {
-    test(`S follows the visible highlight in a ${grouped ? "grouped board" : "single-view collection"}`, async ({
+  const cases = [
+    { grouped: false, width: 960, theme: "light" },
+    { grouped: true, width: 960, theme: "light" },
+    { grouped: true, width: 960, theme: "dark" },
+    { grouped: true, width: 1440, theme: "light" },
+    { grouped: true, width: 1440, theme: "dark" }
+  ] as const;
+
+  for (const { grouped, width, theme } of cases) {
+    test(`S follows the visible highlight in a ${grouped ? "grouped board" : "single-view collection"} (${width}px, ${theme})`, async ({
       page,
       seed
     }, testInfo) => {
@@ -98,7 +117,8 @@ test.describe("letters under sticky collection titles", () => {
       );
       test.setTimeout(90_000);
       await blockExternalAuthRequests(page);
-      await page.setViewportSize({ width: 960, height: 680 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: 680 });
       await ensureInAppOnHome(page);
 
       const collection = await seed.collections.collection({ resource: "node" });
@@ -157,6 +177,7 @@ test.describe("letters under sticky collection titles", () => {
       }).toBe(true);
 
       await showBelowTitle(item, title, 0);
+      if (grouped) await expectTitleCoversNote(title);
       await page.keyboard.press("s");
       await expectCollectionStar(page, true);
       await expect(star).toHaveCount(1);
