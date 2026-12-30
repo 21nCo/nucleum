@@ -50,6 +50,40 @@ export class CollectionSeed {
     );
   }
 
+  /** Seeds a note collection with a list view, optionally grouped by status. */
+  async noteList(grouped: boolean) {
+    let groupBy = "none";
+    if (grouped) {
+      groupBy = this.transport.createId("property");
+      await this.transport.mutate("property", {
+        operation: "insert",
+        id: groupBy,
+        record: {
+          id: groupBy,
+          label: "Status",
+          type: "single-select",
+          resource: "node",
+          config: { options: [], groups: [] },
+          order: 0
+        }
+      });
+    }
+    const collection = await this.collection({ resource: "node" });
+    if (grouped) {
+      await this.transport.mutate("collection", {
+        operation: "relate",
+        id: collection.id,
+        relations: { properties: [{ $ref: groupBy, sortOrder: 0 }] }
+      });
+    }
+    await this.transport.mutate("view", {
+      operation: "merge",
+      id: collection.viewId,
+      record: { groupBy, arrangement: "LIST", density: 1 }
+    });
+    return collection;
+  }
+
   /** Seeds multiple collections with valid default views. */
   async collections(count: number, options: SeedCollectionOptions = {}) {
     const collections = Array.from({ length: count }, (_, index) => {

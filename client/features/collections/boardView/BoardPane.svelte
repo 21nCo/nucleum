@@ -98,8 +98,9 @@
     }}
   >
     <div
+      data-item-navigation-sticky-title
       class={cn(
-        "board-title sticky top-0 flex items-center w-full justify-between py-4",
+        "board-title sticky top-0 z-11 flex items-center w-full justify-between py-4",
         {
           "bg-bgs1": !dev_isRenderColors,
           "bg-ccs5": dev_isRenderColors
