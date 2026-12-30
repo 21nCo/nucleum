@@ -134,6 +134,7 @@ async function expectOutlineBelowTitle(page: Page, title: Locator) {
 }
 
 test.describe("letters under sticky collection titles", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
   test.skip(isStaticE2EBuild, "Collection fixtures require the Vite DataFn module");
 
   const cases = [
@@ -158,7 +159,7 @@ test.describe("letters under sticky collection titles", () => {
       await blockExternalAuthRequests(page);
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width, height: 680 });
-      await ensureInAppOnHome(page);
+      await ensureInAppOnHome(page, "offline");
       const themeLayer = page.locator("#ntheme");
       if (theme === "dark") {
         await expect(themeLayer).toHaveClass(/\bdark\b/);
@@ -166,10 +167,9 @@ test.describe("letters under sticky collection titles", () => {
         await expect(themeLayer).not.toHaveClass(/\bdark\b/);
       }
 
-      const collection = await seed.collections.collection({ resource: "node" });
+      const collection = await seed.collections.noteList(grouped);
       const nodes = await seed.memory.nodes(24, { prefix: "Sticky title note" });
       await seed.collections.addNodes(collection.id, nodes.map(({ id }) => id));
-      await seed.collections.configureNoteList(collection, grouped);
 
       await openResourceRecord(page, project, "collection", { id: collection.id });
       const surface = page.getByTestId("resource-record-surface");
