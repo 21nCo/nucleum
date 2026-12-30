@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet, mount, unmount, type Component } from "svelte";
 import { fromStore, writable, type Writable } from "svelte/store";
 import { page } from "$app/stores";
+import { Product } from "@nucleum/client/config/product.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -17,6 +18,7 @@ import {
 import AnalyticsChartStandalone from "@nucleum/features/focus/analytics/page/AnalyticsChartStandalone.svelte";
 import LogsPane from "@nucleum/features/focus/logs/LogsPane.svelte";
 import CalendarColumnTasksPanel from "@nucleum/features/calendar/column/CalendarColumnTasksPanel.svelte";
+import { writeResourceCopy } from "@nucleum/features/records/resource.actions";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import LibraryRecordsPane from "./LibraryRecordsPane.svelte";
 
@@ -313,6 +315,40 @@ function showLibrary(props: Record<string, unknown>) {
     ...props
   });
 }
+
+it("shows a direct-cloud copy when refreshing the Library count fails", async () => {
+  await disconnect();
+  const namespace = "user:test-library-copy";
+  const failedCount = vi.fn();
+  let copyCommitted = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copyCommitted = true;
+    if (copyCommitted && route.endsWith("/query") && (await request.json()).count) {
+      failedCount();
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test count failed" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace,
+    mode: "sync-direct",
+    product: Product.NUCLEUM,
+    storageDbName: null,
+    remoteUrl: "https://datafn.test/datafn",
+    bootResources: [],
+    backgroundResources: [],
+    destroy: disconnect
+  });
+  const original = { id: noteId, label: "First", contentType: NodeType.NODULAR_MARKDOWN, body: "" };
+  await datafn.node.mutate({ operation: "insert", id: original.id, record: original });
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  await screen.findByText("First");
+
+  await writeResourceCopy([{ ...original, id: "node:test-library-copy", label: "First (copy)" }], [], []);
+
+  await vi.waitFor(() => expect(failedCount).toHaveBeenCalled());
+  expect(await screen.findByText("First (copy)")).toBeVisible();
+});
 
 const views = [
   {

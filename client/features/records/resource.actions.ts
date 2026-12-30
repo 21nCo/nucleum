@@ -42,6 +42,7 @@ import {
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
 import { createDatafnClient, IndexedDbStorageAdapter } from "@datafn/client";
+import { getJoinStoreKey } from "@datafn/core";
 import { refreshSyncedResourceLists } from "./resource-sync";
 import { nucleumDatafnSchema } from "@nucleum/schema";
 import { getDapId } from "@nucleum/persistence/device-id";
@@ -303,6 +304,54 @@ type CopyPropertyValue = {
   value: unknown;
   $relation_metadata?: { collectionId?: IRecordId; value: unknown };
 };
+
+/** Reads memberships without expanding their targets, or fails before the copy is written. */
+export async function readCopyMemberships(
+  runtime: NucleumDatafnRuntime,
+  resource: Resource.node | Resource.objective,
+  id: IRecordId
+) {
+  let memberships: { collections?: unknown; propertyValues?: unknown } | undefined;
+  if (runtime.storageDbName !== null) {
+    const storage = runtime.storage;
+    if (!storage || await storage.getHydrationState(resource) !== "ready") {
+      throw new Error("The item's memberships are not fully available");
+    }
+    const [collections, propertyValues] = await Promise.all([
+      storage.getJoinRows(getJoinStoreKey(resource, "collections", "collection"), id),
+      storage.getJoinRows(getJoinStoreKey(resource, "propertyValues", "property"), id)
+    ]);
+    if (await storage.getHydrationState(resource) !== "ready") {
+      throw new Error("The item's memberships are not fully available");
+    }
+    memberships = { collections, propertyValues };
+  } else {
+    memberships = await datafn.table(resource).select(id, {
+      select: ["collections.#", "propertyValues.#"],
+      metadata: { includeArchived: true, includeAncestorInactive: true }
+    });
+  }
+  const readLinks = (rows: unknown) => {
+    if (!Array.isArray(rows)) throw new Error("The item's memberships are not fully available");
+    return rows.map((row) => {
+      if (row?.from !== id || typeof row.to !== "string" || !row.to ||
+          (row.collectionId != null && typeof row.collectionId !== "string")) {
+        throw new Error("An item's membership could not be read");
+      }
+      return {
+        to: row.to as IRecordId,
+        collectionId: (row.collectionId ?? undefined) as IRecordId | undefined,
+        value: row.value as unknown
+      };
+    });
+  };
+  return {
+    collections: readLinks(memberships?.collections).map(({ to }) => to),
+    propertyValues: readLinks(memberships?.propertyValues).map(({ to, collectionId, value }) => ({
+      id: to, collectionId, value
+    }))
+  };
+}
 
 /** Sends long copies through the original account without using its offline queue. */
 async function createDirectCopyClient(

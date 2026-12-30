@@ -18,6 +18,7 @@ import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import {
   copyBlockText,
+  readCopyMemberships,
   ResourceActions,
   trackCopyEdit,
   writeResourceCopy
@@ -60,7 +61,7 @@ import { CollectibleStore } from "@nucleum/features/collections/collectible.stor
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import type { ILink } from "@nucleum/datafn/link.type";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { insertCapturedNodes } from "@nucleum/features/memory/capture/capture-persistence";
@@ -204,6 +205,7 @@ async function selectNode(
 async function expandNodeMdChildOrder(
   mdChildOrder: Array<IRecordId | INode>,
   parentId?: IRecordId,
+  select = ["*", "parent.*", "file.*"],
   seen = new Set<IRecordId>()
 ): Promise<INode[]> {
   if (mdChildOrder.some((child) => child && typeof child === "object")) {
@@ -227,7 +229,7 @@ async function expandNodeMdChildOrder(
   for (let offset = 0; offset < childIds.length; offset += pageSize) {
     const ids = childIds.slice(offset, offset + pageSize);
     childRecords.push(...await queryNodes({
-      select: ["*", "parent.*", "file.*"],
+      select,
       filters: { id: { $in: ids } },
       limit: ids.length,
       metadata: {
@@ -251,6 +253,7 @@ async function expandNodeMdChildOrder(
           child.children = await expandNodeMdChildOrder(
             child.mdChildOrder,
             child.id,
+            select,
             seen
           );
         }
@@ -301,24 +304,21 @@ function nestExpandedNodeChildren(
 }
 
 /** Loads a note's blocks, nested as the editor expects, from its stored block order. */
-export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId) {
-  return expandNodeMdChildOrder(mdChildOrder, noteId);
+export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId, select?: string[]) {
+  return expandNodeMdChildOrder(mdChildOrder, noteId, select);
 }
 
 /** Copies the note and its block tree, preserving references to external media. */
 async function duplicateNote(sourceId: IRecordId) {
-  const namespace = datafn.currentNamespace();
+  const runtime = get(datafnRuntime);
+  if (!runtime) throw new Error("The active account changed");
   await datafn.flushAll();
-  const source = await selectNode(sourceId, [
-    "*",
-    "collections",
-    "propertyValues.*#"
-  ]);
+  const source = await selectNode(sourceId, ["*"]);
   if (!source || isTrashedResource(source) || source.contentType !== NodeType.NODULAR_MARKDOWN) {
     throw new Error("The note is no longer available");
   }
   const originalOrder = normalizeMdChildOrderIds(source.mdChildOrder);
-  const tree = await loadNoteBlocks(originalOrder, sourceId) as NodeWithExpandedChildren[];
+  const tree = await loadNoteBlocks(originalOrder, sourceId, ["*", "file"]) as NodeWithExpandedChildren[];
   const isComplete = originalOrder.length
     ? hasEveryStoredBlock(originalOrder, tree)
     : canCreateFirstBlock(await readStoredNoteBlocks(sourceId));
@@ -331,6 +331,9 @@ async function duplicateNote(sourceId: IRecordId) {
     parents: IRecordId[]
   ): PlannedNoteBlock[] {
     return blocks.filter((block) => !isTrashedResource(block)).map((block) => {
+      if (block.file !== null && typeof block.file !== "string") {
+        throw new Error("A block's attachment could not be read");
+      }
       const id = generateResourceId(Resource.node);
       const copy: PlannedNoteBlock = { id, block: copyBlockText(block), parents, children: [] };
       planned.push(copy);
@@ -354,8 +357,7 @@ async function duplicateNote(sourceId: IRecordId) {
         ? ""
         : block.body ?? { text: "" }
     })) as Parameters<typeof generateMarkdownText>[0]);
-  const collections = source.collections ?? [];
-  const propertyValues = source.propertyValues ?? [];
+  const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.node, sourceId);
   const note = {
     id,
     metaType: "",
@@ -378,9 +380,7 @@ async function duplicateNote(sourceId: IRecordId) {
     metadata: block.metadata,
     notes: stripResourceMentions(block.notes),
     url: block.url,
-    file: typeof block.file === "string"
-      ? block.file
-      : (block.file as unknown as { id?: IRecordId } | undefined)?.id,
+    file: block.file ?? undefined,
     cover: block.cover,
     avatar: block.avatar,
     config: block.config,
@@ -392,7 +392,9 @@ async function duplicateNote(sourceId: IRecordId) {
     mdChildOrder: remapOrder(block.mdChildOrder)
   }));
   const context = ResourceActionType.DUPLICATE;
-  if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
+  if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+    throw new Error("The active account changed");
+  }
   await writeResourceCopy([note, ...blocks], collections, propertyValues, (batch) =>
     insertCapturedNodes(batch, { context, deferRelations: true })
   );

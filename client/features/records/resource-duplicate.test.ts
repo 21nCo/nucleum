@@ -4,6 +4,7 @@ import { get } from "svelte/store";
 import { IndexedDbStorageAdapter, MemoryStorageAdapter } from "@datafn/client";
 import { nucleumDatafnSchema } from "@nucleum/schema";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
@@ -182,6 +183,41 @@ const noteMetadata = {
 };
 
 describe("Duplicate resource", () => {
+  it("removes only the target when the mention ends at a fallback bracket", () => {
+    expect(stripResourceMentions("[draft] see [Happy :] day](resource=node:test-plan)"))
+      .toBe("[draft] see [Happy :] day]");
+  });
+
+  it("preserves literal text and brackets across short combinations around a mention", () => {
+    const tokens = ["[", "]", "(", ")", " word ", "[draft]"];
+    const prefixes = [""];
+    let previous = [""];
+    for (let length = 1; length <= 4; length += 1) {
+      previous = previous.flatMap((prefix) => tokens.map((token) => prefix + token));
+      prefixes.push(...previous);
+    }
+    for (const prefix of prefixes) {
+      for (const label of ["Plan", "Happy :] day", "Plan [old]", "Happy :]"]) {
+        const bracketed = `${prefix}[${label}]`;
+        const target = "(resource=node:test-plan)";
+        const text = bracketed + target + " then (details) [end]";
+        const allowed = [bracketed];
+        const openings: number[] = [];
+        for (const [index, char] of [...bracketed].entries()) {
+          if (char === "[") openings.push(index);
+          if (char === "]") {
+            const opening = openings.pop();
+            if (opening !== undefined && /^\]*$/.test(bracketed.slice(index + 1))) {
+              allowed.push(bracketed.slice(0, opening) + bracketed.slice(opening + 1, -1));
+            }
+          }
+        }
+        expect(allowed.map((value) => value + " then (details) [end]"), text)
+          .toContain(stripResourceMentions(text));
+      }
+    }
+  });
+
   it.each([ResourceAccessPoint.SELF, ResourceAccessPoint.LIBRARY])(
     "offers Duplicate in the %s menu",
     (point) => {
@@ -256,6 +292,74 @@ describe("Duplicate resource", () => {
       vi.restoreAllMocks();
       await destroyNucleumDatafn();
     });
+
+    it("preserves note attachments and property links before target rows arrive", async () => {
+        await seedNote();
+        const storage = get(datafnRuntime)!.storage!;
+        const file = "file:test-attachment";
+        assertDatafnMutationSucceeded(await datafn.node.mutate({
+          operation: "merge", id: "node:test-embed", record: { file }
+        }));
+        await storage.deleteRecord("property", property);
+        await storage.setHydrationState("property", "hydrating");
+        await storage.setHydrationState("file", "hydrating");
+
+        await noteAction()?.callback?.();
+
+        expect(toasts.success).toHaveBeenCalledWith("Copy created");
+        const { data: [copy] } = await datafn.node.query({
+          filters: { label: "Draft (copy)" }, select: ["id", "propertyValues.#"]
+        });
+        expect.soft(copy.propertyValues).toEqual([
+          expect.objectContaining({ to: property, collectionId: collection, value: "calm" })
+        ]);
+        const { data: [attachment] } = await datafn.node.query({
+          filters: { creationContext: copy.id, contentType: NodeType.NODE_AS_EMBED },
+          select: ["id", "file"]
+        });
+        expect(attachment.file).toBe(file);
+    });
+
+    it.each(["target missing", "join read failed"] as const)(
+      "copies objective properties only when the stored links can be read (%s)",
+      async (scenario) => {
+        await seedNote();
+        const storage = get(datafnRuntime)!.storage!;
+        assertDatafnMutationSucceeded(await datafn.objective.mutate([
+          { operation: "insert", id: objective.id, record: objective },
+          { operation: "relate", id: objective.id, relations: { propertyValues: sourceRelations.propertyValues } }
+        ]));
+        await storage.deleteRecord("property", property);
+        await storage.setHydrationState("property", "hydrating");
+        if (scenario === "join read failed") {
+          const getJoinRows = storage.getJoinRows.bind(storage);
+          vi.spyOn(storage, "getJoinRows").mockImplementation((store, id) =>
+            id === objective.id && store.includes("propertyValues")
+              ? Promise.reject(new Error("Test property link read failed"))
+              : getJoinRows(store, id)
+          );
+        }
+        const write = vi.spyOn(storage, "upsertRecord");
+
+        await duplicateAction(resolveObjectiveContextMenu(
+          objective as IObjectiveThumb, ResourceAccessPoint.SELF
+        ))?.callback?.();
+
+        if (scenario === "join read failed") {
+          expect(toasts.error).toHaveBeenCalledWith("Couldn't duplicate this item");
+          expect(toasts.success).not.toHaveBeenCalled();
+          expect(write).not.toHaveBeenCalled();
+        } else {
+          expect(toasts.success).toHaveBeenCalledWith("Copy created");
+          const { data: [copy] } = await datafn.objective.query({
+            filters: { label: "Child (copy)" }, select: ["id", "propertyValues.#"]
+          });
+          expect(copy.propertyValues).toEqual([
+            expect.objectContaining({ to: property, collectionId: collection, value: "calm" })
+          ]);
+        }
+      }
+    );
 
     it.each([true, false])("waits for an editor draft (save succeeds: %s)", async (succeeds) => {
       await seedNote();

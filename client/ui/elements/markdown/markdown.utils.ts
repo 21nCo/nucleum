@@ -219,7 +219,7 @@ function balancedCloseAt(
 /** Replaces parsed inline links and mentions in source order. */
 function replaceInlineLinks(
   text: string,
-  replace: (open: number, close: number, targetEnd: number, hasPair: boolean) => string,
+  replace: (open: number, close: number, targetEnd: number, isBalancedClose: boolean) => string,
   ignoreLiteralClosers = false
 ) {
   const layout = buildInlineLayout(text, ignoreLiteralClosers);
@@ -235,7 +235,9 @@ function replaceInlineLinks(
       continue;
     }
     const targetEnd = layout.targetEnds.get(close)!;
-    result += text.slice(index, open) + replace(open, close, targetEnd, layout.brackets.has(open));
+    const pair = layout.brackets.get(open);
+    const isBalancedClose = pair !== undefined && layout.runEnds.get(pair) === close;
+    result += text.slice(index, open) + replace(open, close, targetEnd, isBalancedClose);
     index = targetEnd + 1;
   }
   return result + text.slice(index);
@@ -246,8 +248,8 @@ export function stripResourceMentions(text: string | undefined) {
   if (!text?.includes("](resource=")) return text;
   return replaceInlineLinks(
     text,
-    (open, close, targetEnd, hasPair) => text.startsWith("resource=", close + 2)
-      ? (hasPair ? text.slice(open + 1, close) : text.slice(open, close + 1))
+    (open, close, targetEnd, isBalancedClose) => text.startsWith("resource=", close + 2)
+      ? (isBalancedClose ? text.slice(open + 1, close) : text.slice(open, close + 1))
       : text.slice(open, targetEnd + 1),
     true
   );

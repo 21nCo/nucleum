@@ -269,13 +269,13 @@
     const request = listRequest;
     const subType = resolveSelectedSubType();
     void Promise.all([
-      datafn.table(query.resource).query({ ...request, limit: PAGED_LIST_PAGE_SIZE, signal }),
-      queryLibraryRecordCount({ filters: query.filters, subType, signal })
-    ]).then(([result, count]) => {
-      if (signal.aborted || runtime !== $datafnRuntime) return;
-      pager.setFirstPage(result.data ?? []);
-      if (count !== undefined) refreshedCount = { query, count };
-    }).catch((error) => {
+      datafn.table(query.resource).query({ ...request, limit: PAGED_LIST_PAGE_SIZE, signal }).then((result) => {
+        if (!signal.aborted && runtime === $datafnRuntime) pager.setFirstPage(result.data ?? []);
+      }),
+      queryLibraryRecordCount({ filters: query.filters, subType, signal }).then((count) => {
+        if (!signal.aborted && runtime === $datafnRuntime && count !== undefined) refreshedCount = { query, count };
+      })
+    ]).catch((error) => {
       if (!signal.aborted) logger.error({ at: "LibraryRecordsPane - refresh after copy", error });
     });
     return () => controller.abort();

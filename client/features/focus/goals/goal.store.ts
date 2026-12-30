@@ -21,6 +21,7 @@ import {
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import {
   copyBlockText,
+  readCopyMemberships,
   ResourceActions,
   trackCopyEdit,
   writeResourceCopy
@@ -41,7 +42,7 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { ICollectionExpanded } from "@nucleum/features/collections/collection.type";
 import { isTrashedResource, resolveResourceIcon } from "@nucleum/datafn/resource.utils";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
@@ -384,19 +385,23 @@ function copyObjectiveDescription(description: IMarkdown | undefined) {
 
 /** Copies an objective's own fields and memberships, under its current parent. */
 async function duplicateObjective(sourceId: IRecordId) {
-  const namespace = datafn.currentNamespace();
+  const runtime = get(datafnRuntime);
+  if (!runtime) throw new Error("The active account changed");
   await datafn.flushAll();
   const source = (await datafn.objective.select(sourceId.toString(), {
-    select: ["*", "collections", "propertyValues.*#"],
+    select: ["*"],
     metadata: { includeArchived: true, includeAncestorInactive: true }
   })) as IObjective | undefined;
   if (!source || isTrashedResource(source)) throw new Error("The objective is no longer available");
   const id = generateResourceId(Resource.objective);
   const {
     label, description, type, status, startDate, endDate, spanScale, color,
-    subObjectivesLayout, parentId, parentPath, collections = [], propertyValues = []
+    subObjectivesLayout, parentId, parentPath
   } = source;
-  if (datafn.currentNamespace() !== namespace) throw new Error("The active account changed");
+  const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.objective, sourceId);
+  if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+    throw new Error("The active account changed");
+  }
   await writeResourceCopy([{
     ...pruneUndefined({
       label: `${label} (copy)`,
