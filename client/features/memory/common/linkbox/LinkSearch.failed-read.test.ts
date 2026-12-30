@@ -15,11 +15,10 @@ vi.mock("@nucleum/features/collections/collection.utils", async (original) => ({
   createTypedCollection
 }));
 vi.mock("@nucleum/datafn/datafn.store", async (original) => {
-  const { readable } = await import("svelte/store");
+  const actual = await original<{ datafn: object }>();
   return {
-    ...(await original<object>()),
-    datafn: { query },
-    datafnRuntime: readable(undefined)
+    ...actual,
+    datafn: Object.create(actual.datafn, { query: { value: query } })
   };
 });
 
@@ -50,7 +49,10 @@ async function openSearch(isCollectionsLane: boolean) {
   return {
     input,
     isSettled,
-    type: (value: string) => fireEvent.input(input, { target: { value } }),
+    type: async (value: string) => {
+      await fireEvent.input(input, { target: { value } });
+      await fireEvent.keyUp(input, { key: value.at(-1) ?? "Backspace" });
+    },
     enter: () => fireEvent.keyUp(input, { key: "Enter" })
   };
 }
