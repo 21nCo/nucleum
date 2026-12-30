@@ -69,6 +69,28 @@ describe("mergePagedRecords", () => {
 });
 
 describe("createPagedListStore", () => {
+  it("clears loaded pages and drops a request in flight when the first page empties", async () => {
+    const later = deferred<Row[]>();
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(rows(1, 1))
+      .mockReturnValueOnce(later.promise);
+    const pager = createPagedListStore<Row>({ fetchPage, pageSize: 1 });
+    pager.setFirstPage(rows(0, 1));
+    await pager.loadMore();
+    const pending = pager.loadMore();
+
+    pager.setFirstPage([]);
+    expect(get(pager)).toEqual({
+      items: [], hasMore: false, isLoading: false, error: undefined
+    });
+
+    pager.setFirstPage([{ id: "current" }]);
+    later.resolve(rows(2, 1));
+    await pending;
+    expect(get(pager).items).toEqual([{ id: "current" }]);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
   it("fetches only the next page on each load-more", async () => {
     const source = createSource(160);
     const pager = createPagedListStore<Row>({ fetchPage: source.fetchPage });

@@ -170,8 +170,8 @@
   },
   "dependencies": {
     "@antv/g6": "^5.0.26",
-    "@datafn/client": "0.2.1",
-    "@datafn/svelte": "0.1.1",
+    "@datafn/client": "0.2.3",
+    "@datafn/svelte": "0.1.2",
     "@nucleum/datafn": "*",
     "@nucleum/schema": "*",
     "dayjs": "^1.11.10",

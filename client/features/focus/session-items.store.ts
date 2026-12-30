@@ -10,6 +10,12 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  canSaveFocus,
+  loadFocusStore,
+  runAfterFocusReads,
+  saveFocus
+} from "@nucleum/features/focus/preferences.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
@@ -37,19 +43,28 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     { defaultValue: { ...seedFocusItemsStore } }
   );
 
+  private accountChanges = 0;
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
-    this._set({ ...seedFocusItemsStore });
-    this.signal.subscribe((value) => {
-      this.loader(value);
-    });
+    this._set(structuredClone(seedFocusItemsStore));
+    loadFocusStore(Resource.sessionFocusItems, this.signal, (value) =>
+      this.loader(value)
+    );
   }
 
-  loader(data: IFocusItemsStore) {
-    if (!data.items) data.items = [];
-    if (!data.removedItems) data.removedItems = [];
+  loader(data: IFocusItemsStore | undefined) {
+    if (!data) {
+      this.isInitialized = false;
+      this.accountChanges++;
+      this._set({ items: [], removedItems: [] });
+      return;
+    }
     this.isInitialized = true;
-    this._set({ ...data });
+    this._set(structuredClone({
+      ...data,
+      items: data.items ?? [],
+      removedItems: data.removedItems ?? []
+    }));
   }
 
   async modify(
@@ -58,6 +73,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       isPersist?: boolean;
       isDebouncedPersist?: boolean;
       isPreventCachingDefault?: boolean;
+      isQuiet?: boolean;
     } = {
       isPersist: true
     }
@@ -67,14 +83,18 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     this._set(next);
     if (params.isPreventCachingDefault) return;
     if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.sessionFocusItems, n, {
-        debounceMs: 3000
-      });
+      return saveFocus(() =>
+        datafn.kv.merge(Resource.sessionFocusItems, n, { debounceMs: 3000 })
+      );
     }
     if (params.isPersist) {
-      return datafn.kv.merge(
-        Resource.sessionFocusItems,
-        n as Record<string, unknown>
+      return saveFocus(
+        () =>
+          datafn.kv.merge(
+            Resource.sessionFocusItems,
+            n as Record<string, unknown>
+          ),
+        params.isQuiet
       );
     }
   }
@@ -104,6 +124,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async refreshRecents(items: { id: IRecordId; startUnix: number }[]) {
+    const account = datafn.currentNamespace();
+    const accountChanges = this.accountChanges;
     const objectivesResult = await datafn.objective.query({
       select: ["*", "children.*", "tasks.*"],
       filters: {
@@ -113,6 +135,15 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         }
       }
     });
+    if (account !== datafn.currentNamespace() || accountChanges !== this.accountChanges)
+      return;
+    if (!canSaveFocus(true)) {
+      runAfterFocusReads(
+        Resource.sessionFocusItems,
+        () => void this.refreshRecents(items)
+      );
+      return;
+    }
     const newRecents = items
       .map((x) => {
         const objective = (
@@ -129,10 +160,11 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         (recent): recent is { id: string; item: any; startUnix: number } =>
           Boolean(recent && recent.id && recent.item)
       );
-    this.modify({ recents: newRecents });
+    this.modify({ recents: newRecents }, { isPersist: true, isQuiet: true });
   }
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
+    if (!canSaveFocus()) return [];
     let id = generateResourceId(Resource.task);
     const listing = this.listTask(id, objectiveId);
     await Promise.resolve();

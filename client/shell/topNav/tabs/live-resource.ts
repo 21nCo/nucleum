@@ -80,6 +80,10 @@ export function liveResource(item: IRecordId | string): Readable<LiveResource> {
           },
           isResolved: true
         });
+      } else if (value.loading && signal.get() === undefined) {
+        if (state.isResolved || state.resource !== undefined) {
+          update({ resource: undefined, isResolved: false });
+        }
       } else if (
         value.loading ||
         (signal.get() === undefined && !value.error)
