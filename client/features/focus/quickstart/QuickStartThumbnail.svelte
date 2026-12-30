@@ -88,9 +88,11 @@
       await finishSession({ isClose: true });
       return;
     }
+    const account = datafn.currentNamespace();
     if (activeSession.get().isSessionRunning) {
       await finishSession({ isQuickStartSwitch: true });
-      if (activeSession.get().isSessionRunning) return;
+      if (account !== datafn.currentNamespace() || activeSession.get().isSessionRunning)
+        return;
     }
     await activeSession.quickStart(item.id);
   }
@@ -154,7 +156,7 @@
     <CustomColorPropagator
       role="presentation"
       class={cn(
-        "flex justify-between gap-2 h-16 min-h-[4rem] w-full items-center rounded-md  z-10",
+        "flex justify-between gap-2 h-16 min-h-16 w-full items-center rounded-md  z-10",
         {
           "px-3": isActive || isInEditMode,
           "bg-ccs1": isActive && !isInEditMode,

@@ -263,7 +263,7 @@
   {/if}
   <div
     class={cn("flex gap-2 items-center pr-1 pl-2 py-2 rounded-md", {
-      "m-4 min-w-[30rem]": accessPoint === ResourceAccessPoint.SELF,
+      "m-4 min-w-120": accessPoint === ResourceAccessPoint.SELF,
       "hover:bg-bgs2 border": accessPoint !== ResourceAccessPoint.SELF,
       "border-aps1": isCurrentlyFocusing,
       "border-transparent hover:border-brs2":

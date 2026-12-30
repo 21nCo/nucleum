@@ -82,7 +82,7 @@
           (style === OptionSelectorStyle.TRAIN ||
             style === OptionSelectorStyle.ICON) &&
           isRounded,
-        "!border-transparent": isFramed,
+        "border-transparent!": isFramed,
         [`${bg(parentBgIndex)} p-0.5`]: isFramedTrack,
         "flex-wrap overflow-y-auto":
           style === OptionSelectorStyle.OUTLINE && !isPreventWrap,

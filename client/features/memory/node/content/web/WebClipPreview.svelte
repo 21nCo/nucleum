@@ -41,7 +41,7 @@
       id={node.body.file}
       class={cn("h-full w-full", {
         "object-cover rounded-md": accessPoint === ResourceAccessPoint.CLIPPER,
-        "!object-contain": accessPoint !== ResourceAccessPoint.CLIPPER
+        "object-contain!": accessPoint !== ResourceAccessPoint.CLIPPER
       })}
     />
   {/if}

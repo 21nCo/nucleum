@@ -246,7 +246,7 @@
   <div class="absolute bottom-0 inset-x-0 mx-auto w-fit z-10">
     <div
       class={cn(
-        "flex flex-col border- border-t border-x border-brs2 border-t--bgs1 shadow-sm rounded-t-md overflow-hidden app-framed:rounded-t-[var(--app-panel-radius)]"
+        "flex flex-col border- border-t border-x border-brs2 border-t--bgs1 shadow-xs rounded-t-md overflow-hidden app-framed:rounded-t-(--app-panel-radius)"
       )}
     >
       <div

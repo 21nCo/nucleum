@@ -69,7 +69,7 @@
       {
         "border border-brs3 p-0.5":
           activeItemStrength !== PanelSwitcherActiveItemStrength.SUBTLE,
-        "!border-transparent gap-1": isFramed,
+        "border-transparent! gap-1": isFramed,
         "p-1": activeItemStrength === PanelSwitcherActiveItemStrength.SUBTLE
       }
     )}

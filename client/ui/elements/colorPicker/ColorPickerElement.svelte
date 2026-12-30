@@ -116,7 +116,7 @@
       onmouseleave={handleMouseUp}
     ></canvas>
     <div
-      class="absolute inset-0 rounded-lg border border-brs3 shadow-sm pointer-events-none"
+      class="absolute inset-0 rounded-lg border border-brs3 shadow-xs pointer-events-none"
     ></div>
   </div>
   {#if $elementDebugMode}

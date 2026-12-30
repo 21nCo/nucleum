@@ -8,18 +8,28 @@
   import PresetItem from "@nucleum/features/focus/advanced/presets/PresetItem.svelte";
   import PresetObjectivesSelector from "@nucleum/features/focus/advanced/presets/PresetGoalsSelector.svelte";
   import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import type { IFocusItem } from "@nucleum/features/focus/session.type";
   import ModalFooter from "@nucleum/shell/modal/ModalFooter.svelte";
+  import modalEvent from "@nucleum/shell/overlays/modal.store";
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import ModalContentPadded from "@21n/ui/elements/modal/ModalContentPadded.svelte";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import { focusReadPendingError } from "@nucleum/features/focus/preferences.store";
   import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
   let selectedObjectives = $state<IObjectiveThumb[]>([]);
   let newPresetLabel = $state("");
   const currentComposition = $derived(
     $advancedCompositionDraft ?? $activeSession.composition
+  );
+
+  const account = datafn.currentNamespace();
+  onDestroy(
+    datafn.subscribeClient((client) => {
+      if (client.currentNamespace() !== account)
+        modalEvent.hide(PointronAction.SAVE_PRESET_MODAL);
+    })
   );
 
   onMount(async () => {
@@ -39,11 +49,13 @@
   });
 
   async function savePreset() {
-    return activeSession.saveCurrentCompositionAsPreset({
+    const result = await activeSession.saveCurrentCompositionAsPreset({
       objectives: selectedObjectives.map((g) => g.id),
       name: newPresetLabel,
       composition: currentComposition
     });
+    if (result?.ok === false && result.error === focusReadPendingError) return false;
+    return result;
   }
 </script>
 

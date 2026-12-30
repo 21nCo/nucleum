@@ -285,10 +285,10 @@ cursor: pointer;`);
     draggable={false}
     use:draggable
     class={cn(
-      "absolute w-full h-full bg-opacity-50 rounded-md flex items-center justify-center text-b2 text-fgs2",
+      "absolute w-full h-full rounded-md flex items-center justify-center text-b2 text-fgs2",
       {
-        "bg-bgs3": isDragOver,
-        "bg-bgs2": !isDragOver
+        "bg-bgs3/50": isDragOver,
+        "bg-bgs2/50": !isDragOver
       }
     )}
   >

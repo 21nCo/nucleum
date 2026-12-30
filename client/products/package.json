@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@datafn/client": "0.2.1",
-    "@datafn/svelte": "0.1.1",
+    "@datafn/client": "0.2.3",
+    "@datafn/svelte": "0.1.2",
     "@huggingface/transformers": "^3.0.2",
     "@nucleum/datafn": "*",
     "@nucleum/features": "*",

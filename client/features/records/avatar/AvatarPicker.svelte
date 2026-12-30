@@ -657,9 +657,9 @@
 
 <div
   class={cn(
-    "bg-bgs1 mo:h-96 h-[30.5rem] border border-brs2 rounded-md max-w-full flex flex-col",
+    "bg-bgs1 mo:h-96 h-122 border border-brs2 rounded-md max-w-full flex flex-col",
     {
-      "w-[35rem]": isExpanded,
+      "w-140": isExpanded,
       "cw:w-full w-[24rem]": !isExpanded
     }
   )}
@@ -738,8 +738,8 @@
                 size={Size.sm}
                 style={ButtonStyle.GHOST}
                 isExpandToFullWidth={true}
-                class={cn("!justify-start shrink-0 text-b3", {
-                  "!text-aps1 bg-aps3":
+                class={cn("justify-start! shrink-0 text-b3", {
+                  "text-aps1! bg-aps3":
                     !hasSearchTerms() && activeCategory == "AVT" + index
                 })}
                 testId={"avatar-picker-category-" + index}

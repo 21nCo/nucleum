@@ -37,7 +37,7 @@
     }}
     oninput={onInput}
     onchange={onChange}
-    class="appearance-none w-full h-1 rounded bg-aps2 text-aps1 focus:outline-none"
+    class="appearance-none w-full h-1 rounded-sm bg-aps2 text-aps1 focus:outline-hidden"
   />
 </div>
 

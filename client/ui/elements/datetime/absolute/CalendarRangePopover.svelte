@@ -421,12 +421,12 @@
                       class={cn(
                         "rounded-md w-7 h-7 text-b2 flex items-center justify-center relative z-10 border border-transparent",
                         {
-                          "text-abg bg-aps1 !border-aps1":
+                          "text-abg bg-aps1 border-aps1!":
                             (isDatePickerMode &&
                               date.isSame(dayjs(selectedDate), "day")) ||
                             (startDate && date.isSame(startDate, "day")) ||
                             (endDate && date.isSame(endDate, "day")),
-                          "!border-ass1":
+                          "border-ass1!":
                             date.isSame(today, "day") &&
                             !(
                               isDatePickerMode &&

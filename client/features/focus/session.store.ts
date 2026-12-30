@@ -20,7 +20,14 @@ import {
 } from "@nucleum/features/focus/composition.utils";
 import { get, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
-import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
+import {
+  canSaveFocus,
+  loadFocusStore,
+  pointronPreferences,
+  runAfterFocusReads,
+  saveFocus,
+  seedLocalPreferences
+} from "@nucleum/features/focus/preferences.store";
 import {
   SessionCompositionType,
   type SessionComposition,
@@ -146,6 +153,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
   private finishing?: Promise<unknown>;
+  /** What the Custom editor starts from after a change of account. */
+  readonly accountComposition = writable<SessionComposition | undefined>();
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -153,17 +162,51 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   constructor() {
     super(Resource.pointSessionSnapshotv2, StoreDataType.KVO);
     this._set({ ...seedSessionStore });
-    this.signal.subscribe((value) => {
-      this.loader(value);
+    loadFocusStore(this.id as Resource, this.signal, (value, isFresh) => {
+      if (isFresh) currentFocusItem.set(undefined);
+      this.loader(value, isFresh);
+    });
+    pointronPreferences.subscribe(({ breakReminder }) => {
+      const current = get(this.accountComposition);
+      if (!current || current.breakReminder === breakReminder) return;
+      const draft = get(advancedCompositionDraft) ?? current;
+      if (draft === current && this.get().composition === current)
+        this.restartEditor(breakReminder);
     });
   }
   propagateMessageToParent(n: IActiveSessionStore) {}
 
-  protected persist(n: Partial<IActiveSessionStore> | undefined = undefined) {
-    return datafn.kv.merge(
-      Resource.pointSessionSnapshotv2,
-      (n ?? this.get()) as Record<string, unknown>
+  protected persist(
+    n: Partial<IActiveSessionStore> | undefined = undefined,
+    isQuiet = false
+  ) {
+    return saveFocus(
+      () =>
+        datafn.kv.merge(
+          Resource.pointSessionSnapshotv2,
+          (n ?? this.get()) as Record<string, unknown>
+        ),
+      isQuiet
     );
+  }
+
+  /** Gives the session and an open Custom editor a new, unedited composition. */
+  private restartEditor(breakReminder: number) {
+    const composition = { ...seedSessionStore.composition, breakReminder };
+    this._set({ ...this.get(), composition });
+    if (get(advancedCompositionDraft)) advancedCompositionDraft.set(composition);
+    this.accountComposition.set(composition);
+  }
+
+  private clearAccount() {
+    this.isInitialized = false;
+    const { currentSessionId, isSessionRunning } = this.get();
+    if (currentSessionId || isSessionRunning) this.reset();
+    this._set(deepCopy(seedSessionStore));
+    currentFocusItem.set(undefined);
+    modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
+    modalEvent.hide(PointronAction.COMPOSE_TIME_MODAL);
+    this.restartEditor(seedLocalPreferences.breakReminder);
   }
 
   async modify(
@@ -172,6 +215,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       isPersist?: boolean;
       isDebouncedPersist?: boolean;
       isPreventCachingDefault?: boolean;
+      isQuiet?: boolean;
     } = {
       isPersist: true
     }
@@ -181,11 +225,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     this._set(next);
     if (params.isPreventCachingDefault) return;
     if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.pointSessionSnapshotv2, n, {
-        debounceMs: 3000
-      });
+      return saveFocus(() =>
+        datafn.kv.merge(Resource.pointSessionSnapshotv2, n, { debounceMs: 3000 })
+      );
     }
-    if (params.isPersist) return this.persist(n);
+    if (params.isPersist) return this.persist(n, params.isQuiet);
   }
 
   private clearTimers() {
@@ -389,7 +433,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify({ isBreakReminderNotified }, { isPersist: false })
     );
     publishSessionNotifications();
-    await this.persist();
+    await this.persist(undefined, true);
   }
 
   /**
@@ -693,6 +737,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * that still reads the finished snapshot does not reopen it.
    */
   close(): Promise<IActiveSessionStore> {
+    if (!canSaveFocus()) return Promise.resolve(this.get());
     return new Promise((resolve) =>
       resolve(this.closeSession({ isMarkClosed: true }))
     );
@@ -722,11 +767,18 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return session;
   }
 
-  async loader(savedSessionStore: IActiveSessionStore) {
+  async loader(
+    savedSessionStore: IActiveSessionStore | undefined,
+    isFresh = false
+  ) {
+    if (savedSessionStore === undefined) return this.clearAccount();
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
     this.isInitialized = true;
     logger.log({ context: "session store loader", savedSessionStore });
-    savedSessionStore = normalizeSavedSessionStore(savedSessionStore);
+    savedSessionStore = normalizeSavedSessionStore({
+      currentFocusItem: undefined,
+      ...savedSessionStore
+    });
     if (
       savedSessionStore.currentSessionId &&
       savedSessionStore.isSessionRunning
@@ -758,6 +810,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify(savedSessionStore, { isPersist: false });
     } else {
       savedSessionStore = this.reset();
+      const composition = get(this.accountComposition);
+      if (isFresh && composition) savedSessionStore.composition = composition;
       this.modify(savedSessionStore, { isPersist: false });
     }
     this.propagateMessageToParent(savedSessionStore);
@@ -806,14 +860,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /**
    * This is called when the session is auto finished without user interaction. This happens in cases of countdown or end time fixed sessions.
    *
+   * During an account's first reads the save waits until they end.
+   *
    *Note:  This is used instead of finishSession directly as finishSession is causing unintented behavior when the app is left in the background or when the computer is in sleep state. In such cases, 100s of sessionLog entries are being created.
    */
   prefinishSession() {
     this.shallowReset();
-    this.modify({
-      state: SessionState.PRE_FINISHED,
-      isSessionRunning: false
-    });
+    const change = { state: SessionState.PRE_FINISHED, isSessionRunning: false };
+    this.modify(change, { isPersist: true, isQuiet: true });
+    if (!canSaveFocus(true)) {
+      const { currentSessionId } = this.get();
+      runAfterFocusReads(this.id as Resource, () => {
+        const session = this.get();
+        if (
+          session.currentSessionId === currentSessionId &&
+          session.state === SessionState.PRE_FINISHED
+        )
+          void this.persist(change, true);
+      });
+    }
     appEvents.publish(PointronEvent.SESSION_FINISHED);
   }
 
@@ -898,6 +963,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   /** Finishes the session. Quick Focus waits until every running finish ended. */
   finishSession(params?: Parameters<typeof this.runFinish>[0]) {
+    if (!canSaveFocus()) return Promise.resolve(this.get());
     const finish = this.runFinish(params);
     this.finishing = Promise.allSettled([this.finishing, finish]);
     return finish;
@@ -1247,17 +1313,22 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   /**
-   * Starts a quick start session for a given objective.
+   * Starts a quick start session for a given objective, unless the account
+   * changed since the session it replaces began to finish.
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
+    const account = datafn.currentNamespace();
+    if (this.get().isSessionRunning && !canSaveFocus()) return;
     let finishing: Promise<unknown> | undefined;
     while (finishing !== this.finishing) {
       finishing = this.finishing;
       await finishing;
     }
+    if (account !== datafn.currentNamespace() || !canSaveFocus()) return;
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
+    if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();
     try {
@@ -1329,7 +1400,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       id: generateSimpleRandomId(),
       objectives: params.objectives
     });
-    toasts.success("Preset saved successfully");
+    if (result?.ok !== false) toasts.success("Preset saved successfully");
     return result;
   }
 

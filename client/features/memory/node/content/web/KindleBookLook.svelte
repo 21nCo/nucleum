@@ -48,11 +48,11 @@
   {#if cover}
     <ImagePreview
       src={cover}
-      class="w-32 aspect-[2/3] object-cover rounded-sm shadow-md shrink-0"
+      class="w-32 aspect-2/3 object-cover rounded-xs shadow-md shrink-0"
     />
   {:else}
     <div
-      class="flex items-end w-32 aspect-[2/3] p-3 rounded-sm shadow-md shrink-0 bg-bgs3 text-b3 text-fgs2"
+      class="flex items-end w-32 aspect-2/3 p-3 rounded-xs shadow-md shrink-0 bg-bgs3 text-b3 text-fgs2"
     >
       {node.label}
     </div>

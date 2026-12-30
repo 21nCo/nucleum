@@ -477,7 +477,7 @@
         {#each yearPhaseMarkers as yearPhase (yearPhase.label + yearPhase.startYear + yearPhase.endYear)}
           <UnstyledButton
             type="button"
-            class="pointer-events-auto absolute block rounded-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-aps1"
+            class="pointer-events-auto absolute block rounded-xs focus:outline-hidden focus-visible:ring-1 focus-visible:ring-aps1"
             style={`top:${yearPhase.top}px;height:${yearPhase.height}px;width:${yearPhaseMarkerWidth}px;right:${yearPhase.lane * yearPhaseLaneWidth + 4}px;`}
             aria-label={yearPhase.accessibleText}
             {@attach fromAction(tooltip, () => ({

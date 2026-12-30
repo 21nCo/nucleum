@@ -45,7 +45,7 @@
   <div
     class={cn("flex flex-col gap-3 justify-center items-center", {
       "w-full": $node.accessMode !== AccessMode.SLIDESHOW,
-      "mo:w-full w-9/10 max-w-9/10 2k:w-[80rem] rounded-md":
+      "mo:w-full w-9/10 max-w-9/10 2k:w-7xl rounded-md":
         $node.accessMode === AccessMode.SLIDESHOW
     })}
   >

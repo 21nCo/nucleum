@@ -137,9 +137,9 @@
 
 <div
   class={cn(
-    "shadow-md border border-brs2 bg-bgs1 rounded-md flex flex-col justify-center items-center px-4 py-3 gap-3 max-w-fit w-[26rem]",
+    "shadow-md border border-brs2 bg-bgs1 rounded-md flex flex-col justify-center items-center px-4 py-3 gap-3 max-w-fit w-104",
     {
-      "max-h-[20rem]": isNotesOpened
+      "max-h-80": isNotesOpened
     }
   )}
 >

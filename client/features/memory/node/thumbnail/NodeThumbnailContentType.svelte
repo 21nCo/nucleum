@@ -14,7 +14,7 @@
 </script>
 
 <span
-  class="text-b4 text-fgs2 flex gap-2 px-2 py-0.25 border border-brs3 rounded-md"
+  class="text-b4 text-fgs2 flex gap-2 px-2 border border-brs3 rounded-md"
 >
   {formatContentType(item.contentType)}
 </span>

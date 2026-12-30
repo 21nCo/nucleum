@@ -297,24 +297,24 @@
     }
     return {
       "w-full h-full min-h-screen min-w-screen": size === Size.full,
-      "w-[20rem] tp:w-[25rem] h-[25rem] min-h-[20rem]": size === Size.xs,
-      "w-[55rem] 2k:w-[65rem] h-full dp:h-full tp:h-[60rem] vm:h-[60rem] 2k:h-full":
+      "w-[20rem] tp:w-100 h-100 min-h-80": size === Size.xs,
+      "w-220 2k:w-260 h-full dp:h-full tp:h-240 vm:h-240 2k:h-full":
         orientation === Orientation.Vertical && size === Size.xxl,
-      "w-[45rem] 2k:w-[55rem] h-full tp:h-[60rem] dp:h-full vm:h-[60rem]  2k:h-full":
+      "w-180 2k:w-220 h-full tp:h-240 dp:h-full vm:h-240  2k:h-full":
         orientation === Orientation.Vertical && size === Size.xl,
-      "w-[40rem] 2k:w-[45rem] h-9/10 vm:h-[55rem] tp:h-[55rem] 2k:h-[60rem]":
+      "w-160 2k:w-180 h-9/10 vm:h-220 tp:h-220 2k:h-240":
         orientation === Orientation.Vertical && size === Size.lg,
-      "w-[30rem] 2k:w-[35rem] h-[40rem] 2k:h-[50rem]":
+      "w-120 2k:w-140 h-160 2k:h-200":
         orientation === Orientation.Vertical && size === Size.md,
-      "w-[30rem] 2k:w-[35rem] h-[30rem] 2k:h-[40rem]":
+      "w-120 2k:w-140 h-120 2k:h-160":
         orientation === Orientation.Vertical && size === Size.sm,
-      "w-[80rem] 2k:w-[110rem] h-[56rem] 2k:h-full vm:h-[80rem]":
+      "w-7xl 2k:w-[110rem] h-224 2k:h-full vm:h-320":
         orientation === Orientation.Horizontal && size === Size.xxl,
-      "w-[70rem] 2k:w-[100rem] h-[56rem] 2k:h-[70rem] vm:h-[70rem]":
+      "w-280 2k:w-[100rem] h-224 2k:h-280 vm:h-280":
         orientation === Orientation.Horizontal && size === Size.xl,
-      "w-[60rem] 2k:w-[80rem] h-[50rem] 2k:h-[60rem]":
+      "w-240 2k:w-7xl h-200 2k:h-240":
         orientation === Orientation.Horizontal && size === Size.lg,
-      "w-[50rem] 2k:w-[60rem] h-[40rem] 2k:h-[50rem]":
+      "w-200 2k:w-240 h-160 2k:h-200":
         orientation === Orientation.Horizontal && size === Size.md,
       "max-w-9/10": hasCantileverButtons && !$view.isConstrainedWidth
     };
@@ -339,7 +339,7 @@
         tabindex="-1"
         use:isolateDrawer
         class={cn(
-          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-none app-framed:top-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden",
+          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-hidden app-framed:top-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden",
           RIGHT_DRAWER_CLASSES.panel
         )}
       >
@@ -359,7 +359,6 @@
             alignment === Placement.Center ||
             !alignment ||
             $view.isConstrainedWidth,
-          "bg-opacity-0": !isShowOverlay,
           "mo:p-0 p-3": !isUseDialog && size !== Size.full
         },
         !$view.isConstrainedWidth && {
@@ -369,8 +368,8 @@
         },
         isShowOverlay &&
           !isUseDialog && {
-            "bg-black bg-opacity-70": !isBlurredBg,
-            "backdrop-blur-xl backdrop-opacity--80 backdrop-brightness--50 backdrop-grayscale bg-fgs4 bg-opacity-50 backdrop-saturate--50":
+            "bg-black/70": !isBlurredBg,
+            "backdrop-blur-xl backdrop-opacity--80 backdrop-brightness--50 backdrop-grayscale bg-fgs4/50 backdrop-saturate--50":
               isBlurredBg
           }
       )}
@@ -420,7 +419,7 @@
               "mo:rounded-none": size !== Size.full && size !== Size.xs,
               "mo:w-9/10": size === Size.xs,
               "mo:w-full mo:h-full": size !== Size.xs,
-              "portrait:w-full": size !== Size.xs && size !== Size.sm
+              "portrait:w-full!": size !== Size.xs && size !== Size.sm
             },
             !$view.isConstrainedWidth && {
               "shadow-xl cw:border-none dark:border-none border border-brs3":

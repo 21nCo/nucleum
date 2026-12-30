@@ -209,6 +209,20 @@ describe("signalWhileVisible", () => {
     expect(view.shown).toEqual(["a"]);
   });
 
+  it("drops the previous result while a hidden view is still subscribed", () => {
+    const view = follow("previous");
+    view.isVisible.set(false);
+    view.source.emit(undefined as unknown as string, { loading: true });
+
+    expect(view.signal.get()).toBeUndefined();
+    expect(view.signal.loading).toBe(true);
+    expect(view.shown).toEqual(["previous", undefined]);
+
+    view.source.emit("current");
+    expect(view.shown.at(-1)).toBe("current");
+    view.stop();
+  });
+
   it("shows a first read that ends while hidden and unchanged", () => {
     const view = follow();
     view.isVisible.set(false);

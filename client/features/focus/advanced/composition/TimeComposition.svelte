@@ -22,7 +22,6 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import ComposeTotalsText from "@nucleum/features/focus/advanced/composition/ComposeTotalsText.svelte";
 
-  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
   import { deepCopy } from "@21n/shared-utils/obj.utils";
@@ -31,7 +30,11 @@
   import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
 
   let { parentBgIndex = 1 }: { parentBgIndex?: number } = $props();
-  let selectedMode = $state(refreshAdvancedModeState());
+  const composeMode = uiState.observeState(UIState.focusAdvancedComposeMode, {
+    scope: UIStateScope.DEVICE
+  });
+  const selectedMode = $derived($composeMode ?? 0);
+  const { accountComposition } = activeSession;
   let selectedDynamicDuration = $state(0);
   let isSliderVariant = $state(false);
   let compositionDraft = $state<SessionComposition>(
@@ -63,29 +66,14 @@
     activeSession.onComposeComplete();
   }
   function onModeSwitch(event: any) {
-    selectedMode = event.detail === "Presets" ? 0 : 1;
-    uiState.setState(UIState.focusAdvancedComposeMode, selectedMode, {
+    const mode = event.detail === "Presets" ? 0 : 1;
+    uiState.setState(UIState.focusAdvancedComposeMode, mode, {
       scope: UIStateScope.DEVICE
     });
   }
   onMount(() => {
-    advancedCompositionDraft.set(deepCopy($activeSession.composition));
-    const userPreferencesUnsub = userPreferences.subscribe(() => {
-      selectedMode = refreshAdvancedModeState();
-    });
-
-    return () => {
-      userPreferencesUnsub();
-    };
+    advancedCompositionDraft.set($activeSession.composition);
   });
-
-  function refreshAdvancedModeState() {
-    return (
-      uiState.getState(UIState.focusAdvancedComposeMode, {
-        scope: UIStateScope.DEVICE
-      }) ?? 0
-    );
-  }
 
   async function clearEndTimeComposition() {
     await activeSession.resetComposition();
@@ -134,13 +122,15 @@
       {#if selectedMode == 0}
         <PresetPicker parentBackgroundIndex={parentBgIndex} />
       {:else}
-        <ComposeDuration
-          {parentBgIndex}
-          composition={visibleComposition}
-          isActiveSessionContext={true}
-          compositionChangeHandler={onCompositionChanges}
-          isShowSave={true}
-        />
+        {#key $accountComposition}
+          <ComposeDuration
+            {parentBgIndex}
+            composition={visibleComposition}
+            isActiveSessionContext={true}
+            compositionChangeHandler={onCompositionChanges}
+            isShowSave={true}
+          />
+        {/key}
       {/if}
     {/if}
   {:else}
@@ -149,7 +139,7 @@
         {#if selectedMode == 0}
           <PresetPicker parentBackgroundIndex={parentBgIndex} />
         {:else}
-          <div class="relative flex flex-col gap-2 max-w-[19rem]">
+          <div class="relative flex flex-col gap-2 max-w-76">
             <Slider
               parentBackgroundIndex={parentBgIndex}
               onTimeChange={onDynamicSliderChange}

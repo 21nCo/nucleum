@@ -146,7 +146,7 @@
       >
         {#if isGapSliderEnabled}
           <div
-            class="absolute bottom-[150%] -left-[3rem] w-32 h-12 bg-bgs1 rounded-lg border border-bgs4 shadow-lg pt-1"
+            class="absolute bottom-[150%] -left-12 w-32 h-12 bg-bgs1 rounded-lg border border-bgs4 shadow-lg pt-1"
           >
             <div class="font-sans text-sm w-full">
               <!--The +4px accounts to the invisible border added to draggable elements for feedback animation -->

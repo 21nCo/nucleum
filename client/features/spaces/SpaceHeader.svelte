@@ -255,9 +255,9 @@
           <UnstyledButton
             type="button"
             class={cn(
-              "flex items-center gap-1 px-2 py-1 rounded app-rounded:rounded-full text-b3",
+              "flex items-center gap-1 px-2 py-1 rounded-sm app-rounded:rounded-full text-b3",
               {
-                "bg-bgs1 text-fgs1 shadow-sm": view === option.value,
+                "bg-bgs1 text-fgs1 shadow-xs": view === option.value,
                 "text-fgs2 hover:text-fgs1": view !== option.value
               }
             )}

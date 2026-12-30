@@ -75,7 +75,7 @@
     "min-h-12": size === Size.md,
     "min-h-14": size === Size.lg,
     "px-4": isPadded && !padding,
-    "border-fgs3 border-opacity-80": isSearchFocused,
+    "border-fgs3/80": isSearchFocused,
     "border-brs2": !isSearchFocused
   })}
 >

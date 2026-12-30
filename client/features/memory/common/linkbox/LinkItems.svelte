@@ -337,7 +337,7 @@
     {:else if expansionState === "has-props"}
       <div
         class={cn("w-full p-2 rounded-md flex flex-col gap-3 items-start", {
-          "h-96 bg-bgs2 bg-opacity-30":
+          "h-96 bg-bgs2/30":
             accessPoint === ResourceAccessPoint.CLIPPER &&
             subContext !== "clipper-modal",
           "h-60":
