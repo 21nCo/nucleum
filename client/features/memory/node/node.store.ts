@@ -599,7 +599,7 @@ export class ActiveNodeStore extends CollectibleStore<
       });
       await trackCopyEdit(this.id, write);
     } catch (error) {
-      if (previous) this.set(previous);
+      if (previous && (val.label === undefined || this.get().label === val.label)) this.set(previous);
       throw error;
     }
   }
