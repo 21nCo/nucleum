@@ -259,7 +259,7 @@
    */
   $effect(() => {
     if (isCustom || $isCatchingUp) return;
-    if (lastCopyId && $recordStore.loading) return;
+    if (lastCopyId && ($recordStore.loading || $recordStore.error)) return;
     recordPager.setFirstPage($recordStore.data ?? []);
   });
   const pagedRecords = $derived(
