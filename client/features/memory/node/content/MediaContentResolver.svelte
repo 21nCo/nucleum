@@ -19,7 +19,7 @@
     node,
     accessPoint = ResourceAccessPoint.SELF,
     isHidePreview = false,
-    imageClass = "!object-contain",
+    imageClass = "object-contain!",
     renderingDetails = $bindable(),
     onAnnotation = undefined,
     onConfigUpdate = undefined,

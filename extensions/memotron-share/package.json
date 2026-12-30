@@ -17,12 +17,12 @@
     "@sveltejs/adapter-static": "^3.0.10",
     "@sveltejs/kit": "^2.70.4",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.9.1",
-    "autoprefixer": "^10.4.13",
     "postcss": "^8.4.21",
     "svelte": "^5.55.0",
     "svelte-check": "^4.4.5",
-    "tailwindcss": "^3.2.4",
+    "tailwindcss": "^4.3.5",
     "tslib": "^2.4.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
@@ -32,10 +32,10 @@
   },
   "peerDependencies": {
     "@21n/theme": "*",
+    "@21n/ui": "*",
     "@nucleum/client": "*",
     "@nucleum/features": "*",
     "@nucleum/schema": "*",
-    "@nucleum/static": "*",
-    "@21n/ui": "*"
+    "@nucleum/static": "*"
   }
 }

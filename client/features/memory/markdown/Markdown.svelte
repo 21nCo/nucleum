@@ -534,7 +534,7 @@
     class="grow w-full relative"
     use:reorderList={{
       listId: "markdown",
-      draggedOverClass: "!border-b-aps1 !rounded-none",
+      draggedOverClass: "border-b-aps1! rounded-none!",
       onDrop: onReorderBlocks,
       dragImage:
         bulkSelection.length > 0

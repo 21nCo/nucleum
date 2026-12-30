@@ -86,7 +86,7 @@
     },
     !isBoxed && {
       "border-brs3 notouch:hover:bg-bgs2 active:bg-bgs2": !isActive,
-      "bg-bgs2 bg-opacity-50 notouch:hover:bg-opacity-100 active:bg-opacity-100":
+      "bg-bgs2/50 notouch:hover:bg-bgs2 active:bg-bgs2":
         item.isShortcut && !isActive
     }
   )}

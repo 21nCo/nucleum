@@ -70,7 +70,7 @@ export function dragSelection(node: HTMLElement, config: DragSelectionConfig) {
     onSelectionEnd,
     allowMultiSelect = true,
     showSelectionRect = true,
-    selectionRectClass = "fixed pointer-events-none border border-aps1 bg-aps3 z-50 rounded-sm",
+    selectionRectClass = "fixed pointer-events-none border border-aps1 bg-aps3 z-50 rounded-xs",
     getElementId = (el) => el.getAttribute("data-id") || "",
     preventTextSelection = true,
     containerId

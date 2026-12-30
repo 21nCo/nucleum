@@ -114,13 +114,13 @@
     class={cn(
       "flex justify-center items-center whitespace-nowrap font--mono rounded-md",
       {
-        "text-b4  min-h-[1.125rem] h-[1.125rem]": size === Size.md,
+        "text-b4  min-h-4.5 h-4.5": size === Size.md,
         "text-b5": size === Size.sm,
         "border-ccs2": isAccentOutlined
       },
       isSingleLetterShortcut && {
         "px-0 py-0": true,
-        "min-w-[1.125rem] w-[1.125rem] ": size === Size.md,
+        "min-w-4.5 w-4.5 ": size === Size.md,
         "min-w-3.5 w-3.5 min-h-3.5 h-3.5": size === Size.sm
       },
       !isSingleLetterShortcut && {

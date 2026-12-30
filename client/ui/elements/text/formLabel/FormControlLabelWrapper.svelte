@@ -60,7 +60,7 @@
       !props?.isShrink &&
       (props?.orientation === Orientation.Horizontal ||
         (!props?.orientation && !$view.isPortrait)),
-    "self-stretch !items-stretch": isFill
+    "self-stretch items-stretch!": isFill
   })}
 >
   {#if props?.label}

@@ -604,7 +604,7 @@
       {#if !$collection.isInEditMode && $collection.totalItemCount}
         <div
           class={cn(
-            "flex rounded-full h-full transition-all duration-250 ease-in-out",
+            "flex rounded-full h-full transition-all ease-in-out",
             {
               "border-aps1": isSearchFocused,
               "border-brs3 max-w-2xl": !isSearchFocused,

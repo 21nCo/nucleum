@@ -44,9 +44,9 @@
   data-right-panel-view={$node.panel}
 >
   <div
-    class={cn("flex flex-col w-full items-start", {
+    class={cn({
       contents: $design === "current",
-      "flex-1 min-h-0 gap-3 p-3 border border-brs2 bg-bgs1 shadow-sm overflow-y-auto":
+      "flex flex-col w-full items-start flex-1 min-h-0 gap-3 p-3 border border-brs2 bg-bgs1 shadow-xs overflow-y-auto":
         $design === "cards",
       "rounded-2xl": $design === "cards" && $shape.isRounded,
       "rounded-lg": $design === "cards" && !$shape.isRounded

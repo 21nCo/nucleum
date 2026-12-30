@@ -216,7 +216,7 @@
           data-index={index}
           onclick={() => itemClickHandler(emoji)}
         >
-          <span class="text-lg flex-shrink-0">
+          <span class="text-lg shrink-0">
             {@html resolveEmojiCode(emoji)}
           </span>
           <span class="text-b3 text-fgs2 truncate">

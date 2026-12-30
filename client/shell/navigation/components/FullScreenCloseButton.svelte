@@ -28,7 +28,7 @@
    */
 </script>
 
-<!-- TODO - watch - changing z-[1000] to z-40 as this is showing close button on top of resource modal when something is in split screen inline -->
+<!-- TODO - watch - changing z-1000 to z-40 as this is showing close button on top of resource modal when something is in split screen inline -->
 <div
   class={cn(
     "absolute w-10 h-10 bg-ars1 opacity-70 hover:opacity-100 z-40 top-0 right-0 cw:mt-12",

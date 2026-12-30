@@ -120,9 +120,9 @@
     </div>
 
     <div
-      class={`controls absolute backdrop-blur-sm bottom-0 w-full transition-all ${
+      class={`controls absolute backdrop-blur-xs bottom-0 w-full transition-all ${
         duration && showControls
-          ? `translate-y-[0]`
+          ? `translate-y-0`
           : `translate-y-[calc(100%-2px)]`
       }`}
     >
@@ -147,12 +147,12 @@
       </div>
       <div class={`info relative transition-all`}>
         <span
-          class="time text-white py-2 px-3 text-b5 shadow-[0 0 8px black] w-[3rem]"
+          class="time text-white py-2 px-3 text-b5 shadow-[0 0 8px black] w-12"
         >
           {format(time)}
         </span>
         <span
-          class="time text-white py-2 px-3 text-b5 shadow-[0 0 8px black] w-[3rem]"
+          class="time text-white py-2 px-3 text-b5 shadow-[0 0 8px black] w-12"
         >
           {format(duration)}
         </span>

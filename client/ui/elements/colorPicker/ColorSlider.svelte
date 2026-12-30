@@ -61,7 +61,7 @@
     max="360"
     value={hue}
     oninput={handleHueChange}
-    class="w-full h-3 bg-transparent appearance-none focus:outline-none"
+    class="w-full h-3 bg-transparent appearance-none focus:outline-hidden"
     style="--hue: {hue};"
   />
 </div>

@@ -12,7 +12,7 @@
 </script>
 
 <div
-  class="absolute top-1 inset-x-0 flex justify-center mx-auto h-7 min-h-[1.75rem] z-50"
+  class="absolute top-1 inset-x-0 flex justify-center mx-auto h-7 min-h-7 z-50"
   in:fly={{ y: -20, duration: 200 }}
   out:fly={{ y: -20, duration: 200 }}
 >

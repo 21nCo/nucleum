@@ -81,7 +81,7 @@
       {
         [abg(isActive, parentBackgroundIndex)]: !isInEditMode,
         "w-full": isExpandedVariant,
-        "w-36 min-w-[9rem] h-10": !isExpandedVariant,
+        "w-36 min-w-36 h-10": !isExpandedVariant,
         "hover:bg-bgs3": !isActive && !isInEditMode,
         "border border-brs2": !isInEditMode,
         "border border-dashed border-fgs2 hover:bg-bgs2": isInEditMode,
@@ -162,7 +162,7 @@
           "pointer-events-none absolute inset-y-px right-px flex items-center rounded-md",
           {
             "pr-2 2k:pr-3": isSettingsContext,
-            "bg-gradient-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
+            "bg-linear-to-l/srgb from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
               !isSettingsContext
           }
         )}

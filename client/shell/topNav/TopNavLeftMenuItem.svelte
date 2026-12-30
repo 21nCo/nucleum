@@ -117,13 +117,13 @@
       class={cn("relative flex items-center gap-1 h-full transition-colors", {
         "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-chrome-cell-line":
           !isExpanded,
-        "app-framed:h-10 app-framed:border-transparent app-framed:hover:border-transparent app-framed:rounded-[var(--app-control-radius)]":
+        "app-framed:h-10 app-framed:border-transparent hover:app-framed:border-transparent app-framed:rounded-(--app-control-radius)":
           !isExpanded,
         "app-framed:w-10 app-framed:min-w-10 app-framed:px-0":
           !isExpanded && !label,
         "w-full justify-start gap-2 px-4 text-fgs1 shadow-[inset_0_-2px_0_0_rgb(var(--colors-aps1))]":
           isExpanded,
-        "app-framed:h-10 app-framed:shadow-none app-framed:bg-bgs3 app-framed:rounded-[var(--app-control-radius)]":
+        "app-framed:h-10 app-framed:shadow-none app-framed:bg-bgs3 app-framed:rounded-(--app-control-radius)":
           isExpanded,
         "hover:bg-bgs3-striped hover:text-fgs1": !isActive,
         "text-fgs2": !isActive && !isExpanded,
@@ -172,7 +172,7 @@
       {/if}
       {#if isExpanded}
         <span
-          class="absolute inset-0 flex items-center justify-end pr-4 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
+          class="absolute inset-0 flex items-center justify-end pr-4 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 hover:opacity-100 transition-opacity mask-[linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
           data-testid="panel-action-close-hint"
           aria-hidden="true"
         >

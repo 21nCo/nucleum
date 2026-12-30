@@ -138,7 +138,7 @@
       "border-transparent": !isActive && barStyle === BarStyle.OVERFLOW,
       [$shape.radiusClass]: isFramed,
       [`hover:${bg(parentBgIndex)}`]: isFramed && !isActive,
-      "!bg-bgs1 shadow-sm !border-transparent": isFramed && isActive
+      "bg-bgs1! shadow-xs border-transparent!": isFramed && isActive
     })}
     onclick={handleClick}
     disabled={isDisabled}
@@ -164,7 +164,7 @@
         "border-t-2": barStyle === BarStyle.EXACT && isInversePlacement,
         "border-ccs1": isActive && barStyle === BarStyle.EXACT,
         "border-transparent": !isActive && barStyle === BarStyle.EXACT,
-        "!border-0 !pt-0 text-b2": isFramed,
+        "border-0! pt-0! text-b2": isFramed,
         "text-fgs1": isFramed && isActive && !isInEditMode
       })}
     >

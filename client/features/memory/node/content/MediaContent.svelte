@@ -286,7 +286,7 @@
     <div class="flex min-h-0 max-w-full items-center justify-center">
       {@render media(
         cn(
-          "max-w-full max-h-full !object-contain border border-brs2 shadow-md bg-bgs1 p-2",
+          "max-w-full max-h-full object-contain! border border-brs2 shadow-md bg-bgs1 p-2",
           cardRadiusClass($shape)
         )
       )}
@@ -315,7 +315,7 @@
 {/snippet}
 
 {#snippet todayContent()}
-  {@render resolver("!object-contain")}
+  {@render resolver("object-contain!")}
 {/snippet}
 
 {#snippet stageMedia()}
@@ -324,12 +324,12 @@
   >
     <div
       class={cn(
-        "flex flex-col w-full max-w-5xl my-auto overflow-hidden bg-bgs1 shadow-sm",
+        "flex flex-col w-full max-w-5xl my-auto overflow-hidden bg-bgs1 shadow-xs",
         cardRadiusClass($shape),
         { "h-full": isFillMedia }
       )}
     >
-      {@render resolver("w-full !object-contain")}
+      {@render resolver("w-full object-contain!")}
     </div>
   </StageFrame>
 {/snippet}
@@ -372,7 +372,7 @@
             {#if $shape.isFramed}
               {@render stageMedia()}
             {:else}
-              {@render resolver("!object-contain")}
+              {@render resolver("object-contain!")}
             {/if}
           </div>
           {#if $node.contentType !== NodeType.YOUTUBE_BOOKMARK}
@@ -389,7 +389,7 @@
       {:else if mediaKind && $shape.isFramed}
         {@render stageMedia()}
       {:else}
-        {@render resolver("!object-contain")}
+        {@render resolver("object-contain!")}
       {/if}
       {#if $node.contentType === NodeType.VIDEO || isImageNote}
         <div class={cn("absolute right-4", isTopRightCovered ? "top-14" : "top-4")}>
@@ -410,7 +410,7 @@
     <RightPanelSurface
       class={cn(
         "flex flex-col h-full shrink-0 transition-[width] duration-300 ease-in-out",
-        isWidePanel ? "w-[40rem]" : "w-[28rem]"
+        isWidePanel ? "w-160" : "w-md"
       )}
       testId="node-right-panel"
       header={panelHeader}

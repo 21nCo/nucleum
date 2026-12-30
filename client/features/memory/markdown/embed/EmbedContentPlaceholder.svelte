@@ -248,7 +248,7 @@
 {:else}
   <div
     class={cn(
-      "flex flex-col items-center justify-center w-full bg-bgs2 bg-opacity-70 rounded-md border border-dashed border-brs3 placeholder",
+      "flex flex-col items-center justify-center w-full bg-bgs2/70 rounded-md border border-dashed border-brs3 placeholder",
       {
         "mo:h-40 h-52": subType,
         "mo:h-60 h-72": !subType
@@ -262,7 +262,7 @@
       isPreventClickToBrowse: true,
       maxSize: MAX_FILE_SIZE_MB * 1024 * 1024,
       onDrop: handleDrop,
-      dragOverClass: ["bg-opacity-100", "border-fgs3"]
+      dragOverClass: ["bg-bgs2!", "border-fgs3"]
     }}
   >
     {#if isSaveInProgress}

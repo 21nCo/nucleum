@@ -93,15 +93,15 @@
     <Check isChecked={body.checked} onclick={onCheckClicked} size={Size.sm} />
   {:else if !body.indent || body.indent % 3 === 0}
     <div
-      class="w-1.5 h-1.5 min-w-[0.375rem] rounded-full self-start bg-fgs1 mt-3 mx-2"
+      class="w-1.5 h-1.5 min-w-1.5 rounded-full self-start bg-fgs1 mt-3 mx-2"
     ></div>
   {:else if body.indent % 3 === 1}
     <div
-      class="w-1.5 h-1.5 min-w-[0.375rem] bg-fgs1 self-start mt-3 mx-2"
+      class="w-1.5 h-1.5 min-w-1.5 bg-fgs1 self-start mt-3 mx-2"
     ></div>
   {:else}
     <div
-      class="w-1.5 h-1.5 min-w-[0.375rem] self-start rounded-full border border-fgs1 mt-3 mx-2"
+      class="w-1.5 h-1.5 min-w-1.5 self-start rounded-full border border-fgs1 mt-3 mx-2"
     ></div>
   {/if}
 

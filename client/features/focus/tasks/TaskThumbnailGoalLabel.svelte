@@ -64,7 +64,7 @@
         class="text-ccs1"
       />
     {/if}
-    <div class="flex items-center gap-1 text-left truncate flex-grow min-w-0">
+    <div class="flex items-center gap-1 text-left text-ellipsis whitespace-nowrap flex-grow min-w-0">
       <div class="truncate">
         {objective.label || "Untitled"}
       </div>

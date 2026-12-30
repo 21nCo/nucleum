@@ -54,7 +54,7 @@
   );
   const cardPlacement = [
     "notouch:group-hover/preview:-translate-y-0.5",
-    "-rotate-6 -translate-x-8 translate-y-1 notouch:group-hover/preview:-rotate-[8deg] notouch:group-hover/preview:-translate-x-10",
+    "-rotate-6 -translate-x-8 translate-y-1 notouch:group-hover/preview:rotate-[-8deg] notouch:group-hover/preview:-translate-x-10",
     "rotate-6 translate-x-8 translate-y-1 notouch:group-hover/preview:rotate-[8deg] notouch:group-hover/preview:translate-x-10"
   ];
 </script>
@@ -95,7 +95,7 @@
       {#each backToFront as { card, depth } (card.id)}
         <div
           class={cn(
-            "userdata absolute flex flex-col justify-between w-28 h-32 max-h-[78%] p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
+            "userdata absolute flex flex-col justify-between w-28 h-32 max-h-[78%] p-2.5 bg-bgs1 border border-brs2 shadow-xs transition-transform duration-200",
             $shape.isRounded ? "rounded-xl" : "rounded-md",
             cardPlacement[depth]
           )}
@@ -106,14 +106,14 @@
               image={images[card.id]}
               class={cn(
                 "relative -mx-1.5 -mt-1.5 h-3/5 shrink-0",
-                $shape.isRounded ? "rounded-lg" : "rounded-sm"
+                $shape.isRounded ? "rounded-lg" : "rounded-xs"
               )}
             />
           {:else}
             <PreviewGlyph item={card} size={Size.md} />
           {/if}
           <span
-            class={cn("text-b4 text-fgs2 break-words", {
+            class={cn("text-b4 text-fgs2 wrap-break-word", {
               "line-clamp-2": !!images[card.id],
               "line-clamp-3": !images[card.id]
             })}

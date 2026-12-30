@@ -105,7 +105,7 @@
         <UnstyledButton
           type="button"
           class={cn(
-            "flex items-center w-full pr-2 py-1 rounded-md text-left text-b3 truncate hover:bg-bgs2-striped focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
+            "flex items-center w-full pr-2 py-1 rounded-md text-left text-b3 truncate hover:bg-bgs2-striped focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-aps1",
             {
               "text-fgs1 bg-bgs2": activeHeadingId === heading.id,
               "text-fgs2": activeHeadingId !== heading.id

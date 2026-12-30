@@ -246,7 +246,7 @@
       <UnstyledButton
         type="button"
         class={cn(
-          "min-w-0 max-w-[10rem] truncate px-1 rounded hover:bg-bgs3 hover:text-fgs1",
+          "min-w-0 max-w-40 truncate px-1 rounded-sm hover:bg-bgs3 hover:text-fgs1",
           isCompact
             ? "h-4 leading-4 text-b3 text-fgs2"
             : "h-8 font-normal text-fgs2"
@@ -273,7 +273,7 @@
       {/if}
       <UnstyledButton
         type="button"
-        class="min-w-0 max-w-[10rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        class="min-w-0 max-w-40 truncate h-4 leading-4 px-1 rounded-sm text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
         data-testid="space-top-bar-ancestor"
         onclick={() => onFocusDepth?.(index)}>{level.label}</UnstyledButton
       >

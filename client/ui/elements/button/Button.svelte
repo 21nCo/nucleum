@@ -23,6 +23,7 @@
     parentBgIndex = 1,
     label = undefined,
     class: className = "",
+    justifyContent = "center",
     variant = ButtonVariant.SECONDARY,
     type: buttonType = undefined,
     size: requestedSize = Size.md,
@@ -62,6 +63,7 @@
     parentBgIndex?: number;
     label?: string | undefined;
     class?: string;
+    justifyContent?: "center" | "between";
     variant?: ButtonVariant;
     type?: "primary" | "secondary" | "danger" | ButtonVariant | undefined;
     size?: Size.xs | Size.sm | Size.md | Size.lg;
@@ -210,7 +212,8 @@
   }}
   type="button"
   class={cn(
-    "relative flex flex-row justify-center items-center",
+    "relative flex flex-row items-center",
+    justifyContent === "between" ? "justify-between" : "justify-center",
     {
       "opacity-70 cursor-not-allowed hover:opacity-50": isDisabled || isLoading,
       "gap-4": size === Size.lg,
@@ -229,7 +232,7 @@
       "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
       "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
       "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
-      "hover:bg-bgs3 app-framed:bg-bgs1 app-framed:hover:bg-bgs2": isInset,
+      "hover:bg-bgs3 app-framed:bg-bgs1 hover:app-framed:bg-bgs2": isInset,
       [bg(parentBgIndex)]:
         isHovering &&
         isIconOnlyButton &&

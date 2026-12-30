@@ -140,7 +140,7 @@
 </script>
 
 <div
-  class="flex w-full gap-4 pt-4 items-center h-12 min-h-[3rem]"
+  class="flex w-full gap-4 pt-4 items-center h-12 min-h-12"
   data-testid="interval-bar"
   data-composition-preview={composition ? "true" : "false"}
   data-session-type={intervalBarState.type}

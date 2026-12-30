@@ -501,7 +501,7 @@
                 <span class="font-medium">{importResult.totalRecords}</span>
               </div>
             {:else}
-              <div class="bg-bgs3 border border-red-200 rounded p-3 mt-2">
+              <div class="bg-bgs3 border border-red-200 rounded-sm p-3 mt-2">
                 <div class="text-red-500 text-b3">
                   <strong>Error:</strong>
                   {importResult.errorMessage || "Unknown error occurred"}

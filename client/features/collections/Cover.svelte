@@ -160,7 +160,7 @@
 {#if (cover && !isInEditMode) || isInEditMode}
   <UnstyledButton
     class={cn("relative flex justify-center items-center", {
-      "bg-bgs2 bg-opacity-50 cursor-pointer": !cover,
+      "bg-bgs2/50 cursor-pointer": !cover,
       "border-y border-y-brs3": !cover || isInEditMode,
       "cursor-default": cover,
       "h--72 min-h--[18rem] w-full": placement === Placement.Top || !placement,
@@ -191,7 +191,7 @@
     {#if isInEditMode && cover}
       {#if isPositionable && !isConstrainedWidth}
         <span
-          class="absolute flex gap-1 items-center text-fgs1 bg-bgs2 bg-opacity-60 dark:bg-opacity-50 py-1 px-2 rounded-md backdrop-blur-sm dark:backdrop-blur-none"
+          class="absolute flex gap-1 items-center text-fgs1 bg-bgs2/60 dark:bg-bgs2/50 py-1 px-2 rounded-md backdrop-blur-xs dark:backdrop-blur-none"
         >
           <Icon icon="grab" class="stroke-fgs1" size={Size.sm} />
           Pan to reposition</span
