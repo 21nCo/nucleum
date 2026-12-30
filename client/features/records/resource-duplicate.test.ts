@@ -24,6 +24,11 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import { createCopyEditDraft, subscribeToDirectCopyCommits } from "./resource.actions";
 
+vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
+  ...await original<typeof import("@nucleum/client/runtime/embed/embed.utils")>(),
+  postMessageToParent: vi.fn()
+}));
+
 vi.hoisted(() => {
   window.matchMedia ??= (() => ({
     matches: false,
