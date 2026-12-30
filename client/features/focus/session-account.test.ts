@@ -343,6 +343,13 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
       await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
       response.release();
       expect(await saving).toBe(false);
+      expect(sending.writes).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          resource: Resource.sessionLog,
+          operation: "insert",
+          record: expect.objectContaining({ objectiveId: id, manualEntryId: "test-manual-log" })
+        })
+      ]));
       expect(receiving.writes).toEqual([]);
       expect(await datafn.kv.get(Resource.uiState)).toBeNull();
       return;
@@ -363,6 +370,12 @@ it.each([Resource.session, Resource.sessionLog, undefined])(
         record: expect.objectContaining({ objectiveId: id, manualEntryId: "test-manual-log" })
       })
     ]));
+    const sessionId = sending.writes.find(
+      ({ resource, operation }) => resource === Resource.session && operation === "insert"
+    )?.id;
+    expect(sessionId).toBeDefined();
+    const result = await datafn.sessionLog.query({ filters: { sessionId }, select: ["*"] });
+    expect(result.data).toMatchObject([{ objectiveId: id, manualEntryId: "test-manual-log" }]);
   }
 );
 

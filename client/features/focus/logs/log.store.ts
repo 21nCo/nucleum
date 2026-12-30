@@ -131,54 +131,52 @@ class ManualLogStore extends ObservableStore<IManualLogStore> {
       sessionEntries.push(session);
       logEntries.push(log);
     });
-    await datafn.session.mutate(
-      sessionEntries.flatMap((record) => {
-        const log = logEntries.find((log) => log.sessionId === record.id);
-        const relationItems = log?.objectiveId
-          ? [
-              {
-                id: log.objectiveId,
-                blocks: [
-                  {
-                    start: record.startUnix,
-                    end: record.endUnix
-                  }
-                ]
-              }
-            ]
-          : [];
-        return [
-          {
-            operation: "insert",
-            id: record.id,
-            record,
-            context: PointronAction.MANUAL_FOCUS_ENTRY
-          },
-          {
-            operation: "relate",
-            id: record.id,
-            relations: {
-              items: createSessionItemRelationRefs(relationItems)
-            },
-            context: PointronAction.MANUAL_FOCUS_ENTRY
-          }
-        ];
-      })
-    );
-    if (account !== getFocusAccountSession()) return false;
-    await datafn.sessionLog.mutate(
-      logEntries.map((record) => ({
-        operation: "insert",
+    const sessionWrites = sessionEntries.flatMap((record) => {
+      const log = logEntries.find((log) => log.sessionId === record.id);
+      const relationItems = log?.objectiveId
+        ? [
+            {
+              id: log.objectiveId,
+              blocks: [
+                {
+                  start: record.startUnix,
+                  end: record.endUnix
+                }
+              ]
+            }
+          ]
+        : [];
+      const mutation = {
+        resource: Resource.session,
+        version: datafn.session.version,
         id: record.id,
-        record: {
-          objectiveId: "",
-          sessionId: "",
-          taskId: "",
-          ...record
-        },
         context: PointronAction.MANUAL_FOCUS_ENTRY
-      }))
-    );
+      };
+      return [
+        { ...mutation, operation: "insert", record },
+        {
+          ...mutation,
+          operation: "relate",
+          relations: {
+            items: createSessionItemRelationRefs(relationItems)
+          }
+        }
+      ];
+    });
+    const logWrites = logEntries.map((record) => ({
+      resource: Resource.sessionLog,
+      version: datafn.sessionLog.version,
+      operation: "insert",
+      id: record.id,
+      record: {
+        objectiveId: "",
+        sessionId: "",
+        taskId: "",
+        ...record
+      },
+      context: PointronAction.MANUAL_FOCUS_ENTRY
+    }));
+    await datafn.mutate([...sessionWrites, ...logWrites]);
     if (account !== getFocusAccountSession()) return false;
     sessionStore.addToRecentFocusItems(logEntries, account);
     this.reset();
