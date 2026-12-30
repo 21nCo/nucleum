@@ -311,7 +311,7 @@ export async function readCopyMemberships(
   resource: typeof Resource.node | typeof Resource.objective,
   id: IRecordId
 ) {
-  let memberships: { collections?: unknown; propertyValues?: unknown } | undefined;
+  let memberships: Record<string, unknown> | undefined;
   if (runtime.storageDbName !== null) {
     const storage = runtime.storage;
     if (!storage || await storage.getHydrationState(resource) !== "ready") {
