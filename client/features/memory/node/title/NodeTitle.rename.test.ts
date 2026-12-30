@@ -396,9 +396,9 @@ describe("Titles of a note open in several fields", () => {
   });
 
   it("keeps the Overview rename after two body debounces on a slow connection", async () => {
-    showNote();
     const overview = showOverview();
     const input = await field(overview);
+    showNote();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       mutate.mockImplementation(async ({ record }) => {
