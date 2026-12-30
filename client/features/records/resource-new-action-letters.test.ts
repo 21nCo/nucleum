@@ -20,6 +20,7 @@ import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
 import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
 import type { INode } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { syncSingleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 import {
   configureResourceActionHost,
@@ -165,6 +166,12 @@ describe("letters for Rename, Move to, and Duplicate", () => {
   );
 
   it("opens the move picker only for the highlighted collection item", async () => {
+    const runAction = vi.fn();
+    configureCommandHost({
+      runAction,
+      resolveAction: vi.fn(() => null),
+      runResourceAction: vi.fn()
+    });
     const requestMove = vi.fn();
     configureResourceActionHost({
       requestMove
@@ -174,6 +181,7 @@ describe("letters for Rename, Move to, and Duplicate", () => {
 
     expect(itemKey(menu, "move")).toBeUndefined();
     await fireEvent.keyDown(document.body, { key: "m" });
+    expect(runAction).not.toHaveBeenCalled();
     expect(requestMove).not.toHaveBeenCalled();
 
     const list = document.createElement("div");
