@@ -42,6 +42,7 @@ type ItemNavigationEntry = {
 };
 
 const highlightAttribute = "data-item-highlighted";
+const stickyTitleSelector = "[data-item-navigation-sticky-title]";
 
 /** Event dispatched on the highlighted item to ask it to open its menu. */
 export const itemMenuEvent = "itemmenu";
@@ -315,6 +316,7 @@ function moveHighlight(
   paintHighlight(entry);
   releaseStaleFocus(entry, next);
   next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  scrollBelowStickyTitles(next);
 }
 
 function resolveHighlighted(entry: ItemNavigationEntry) {
@@ -345,6 +347,49 @@ function scrollportEdges(
     start + firstBorder + startGutter,
     start + size - lastBorder - endGutter
   ];
+}
+
+/** A list can sit under several titles, such as a board inside a collection. */
+function* stickyTitles(element: HTMLElement) {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    for (const child of parent.children) {
+      if (child.matches(stickyTitleSelector)) yield child;
+    }
+    if (parent === document.body) break;
+  }
+}
+
+/** Adjust the title's own scrollport after native nearest scrolling reveals the item. */
+function scrollBelowStickyTitles(element: HTMLElement) {
+  for (const title of stickyTitles(element)) {
+    const box = title.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    const item = element.getBoundingClientRect();
+    if (item.top >= box.bottom || item.left >= box.right || item.right <= box.left) {
+      continue;
+    }
+    let scrollport = title.parentElement;
+    while (scrollport && scrollport !== document.body) {
+      if (/auto|scroll|hidden/.test(getComputedStyle(scrollport).overflowY)) break;
+      scrollport = scrollport.parentElement;
+    }
+    if (!scrollport || scrollport === document.body || scrollport.scrollTop <= 0) {
+      continue;
+    }
+    const port = scrollport.getBoundingClientRect();
+    const portStyle = getComputedStyle(scrollport);
+    const [portTop] = scrollportEdges(
+      port.top,
+      port.height,
+      portStyle.borderTopWidth,
+      portStyle.borderBottomWidth,
+      scrollport.clientTop,
+      scrollport.clientHeight
+    );
+    const stickyTop = parseFloat(getComputedStyle(title).top) || 0;
+    const titleBottom = Math.max(box.bottom, portTop + stickyTop + box.height);
+    scrollport.scrollTop -= Math.ceil(titleBottom - item.top);
+  }
 }
 
 /** Whether any part of an element is in view, not scrolled or clipped away. */
@@ -388,6 +433,14 @@ function isInView(element: HTMLElement) {
       );
       left = Math.max(left, start);
       right = Math.min(right, end);
+    }
+  }
+  const titleBoxes = Array.from(stickyTitles(element), (title) =>
+    title.getBoundingClientRect()
+  ).sort((first, second) => first.top - second.top);
+  for (const title of titleBoxes) {
+    if (title.left <= left && title.right >= right && title.top <= top) {
+      top = Math.max(top, title.bottom);
     }
   }
   return bottom > top && right > left;
