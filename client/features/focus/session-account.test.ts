@@ -20,7 +20,7 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
 import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
 import type {} from "../../../tests/client/setup";
-import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
+import { connectDatafnRemote, recordWrites } from "../../../tests/fixtures/datafn-remote";
 import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
 import { ObjectiveStatus, ObjectiveType } from "./goals/goal.type";
 import { manualLogStore } from "./logs/log.store";
@@ -53,29 +53,6 @@ function hold() {
   });
   cleanups.unshift(release);
   return { promise, release };
-}
-
-type Write = {
-  resource: string;
-  operation: string;
-  id: string;
-  record?: Record<string, unknown>;
-  relations?: { items: { $ref: string }[] };
-};
-
-/** Records saves at the receiving account, with an optional pause on one write. */
-function recordWrites(onWrite?: (write: Write) => void | Promise<void>) {
-  const writes: Write[] = [];
-  return {
-    writes,
-    async observe(request: Request) {
-      if (!request.url.endsWith("/mutation")) return;
-      const body = await request.clone().json();
-      const batch: Write[] = Array.isArray(body) ? body : [body];
-      writes.push(...batch);
-      if (onWrite) for (const write of batch) await onWrite(write);
-    }
-  };
 }
 
 /** Seeds independently saved Focus state in the connected account. */

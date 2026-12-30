@@ -11,6 +11,8 @@ import {
   resourceInList
 } from "@nucleum/datafn/resource.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { getFocusAccountSession } from "@nucleum/features/focus/preferences.store";
 
 export function resolveObjectiveTypeIcon(
   type: ObjectiveType | ObjectiveTypeValue
@@ -89,10 +91,17 @@ function containsObjective(
   );
 }
 
+/**
+ * Moves an objective under `parent`, or to the top level without one. The move
+ * is saved as one ordered batch in the account session that started it.
+ * Returns `false` when the target is not allowed or that session has ended, and
+ * throws when a save is refused.
+ */
 export async function updateObjectiveParent(
   src: IObjectiveThumb,
   parent?: IObjective | IObjectiveThumb
 ) {
+  const account = getFocusAccountSession();
   const sourceResult = await datafn.objective.query({
     select: ["id", "parentId", "children.**"],
     filters: {
@@ -105,22 +114,15 @@ export async function updateObjectiveParent(
     },
     limit: 1
   });
+  if (account !== getFocusAccountSession()) return false;
   const source = sourceResult.data[0] as IObjective | undefined;
   const subObjectives: IObjectiveThumb[] = source?.children ?? [];
   if (parent && isSameResource(parent, src)) return false;
   if (parent && containsObjective(subObjectives, parent)) return false;
   const parentId = parent?.id?.toString();
   const sourceParentId = source?.parentId?.toString();
+  const children = [src.id.toString()];
   let sortOrder = 0;
-  if (sourceParentId && sourceParentId !== parentId) {
-    await datafn.objective.mutate({
-      operation: "unrelate",
-      id: sourceParentId,
-      relations: {
-        children: [src.id.toString()]
-      }
-    });
-  }
   if (parentId) {
     const parentResult = (await datafn.objective.select(parentId, {
       select: ["id", "children.*"],
@@ -130,25 +132,27 @@ export async function updateObjectiveParent(
         includeAncestorInactive: true
       }
     })) as IObjective | undefined;
+    if (account !== getFocusAccountSession()) return false;
     sortOrder =
       parentResult?.children?.find(resourceInList(src))?.sortOrder ??
       parentResult?.children?.length ??
       0;
-    await datafn.objective.mutate({
-      operation: "relate",
-      id: parentId,
-      relations: {
-        children: [src.id.toString()]
-      }
-    });
   }
-  await datafn.objective.mutate({
-    operation: "merge",
-    id: src.id.toString(),
-    record: {
+  assertDatafnMutationSucceeded(await datafn.objective.mutate([
+    ...(sourceParentId && sourceParentId !== parentId
+      ? [{ operation: "unrelate", id: sourceParentId, relations: { children } }]
+      : []),
+    ...(parentId
+      ? [{ operation: "relate", id: parentId, relations: { children } }]
+      : []),
+    {
+      operation: "merge",
       id: src.id.toString(),
-      sortOrder
+      record: {
+        id: src.id.toString(),
+        sortOrder
+      }
     }
-  });
-  return true;
+  ]));
+  return account === getFocusAccountSession();
 }
