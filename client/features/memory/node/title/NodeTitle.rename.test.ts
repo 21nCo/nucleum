@@ -371,27 +371,56 @@ describe("Titles of a note open in several fields", () => {
     expect(stored).toBe("Second pane title");
   });
 
-  it("keeps a refused overview title open until a retry saves it", async () => {
+  it("duplicates the last saved title after a refused overview save closes", async () => {
     const overview = showOverview();
-    const enter = async () => {
-      const input = await field(overview);
+    let refuse = () => {};
+    mutate.mockImplementationOnce(() => new Promise((_, reject) => {
+      refuse = () => reject(new Error("Test title save refused"));
+    }));
+    await type(overview, "Refused overview title");
+    const input = await field(overview);
+    const copy = vi.fn(async () => stored);
+    const duplicate = new ResourceActions(store.get()).duplicate(copy)[0].callback!;
+    try {
       await fireEvent.keyDown(input, { key: "Enter" });
       await fireEvent.keyUp(input, { key: "Enter" });
-    };
-    await type(overview, "Overview title to retry");
-    mutate.mockRejectedValueOnce(new Error("Test title save refused"));
-    await enter();
-    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+      expect(store.get().isInEditMode).toBe(false);
+    } finally {
+      refuse();
+    }
     await settle();
-    expect(store.get().isInEditMode).toBe(true);
-    expect((await field(overview)).value).toBe("Overview title to retry");
-
-    await enter();
-    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
-    const copy = vi.fn(async () => stored);
-    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
-    expect(await copy.mock.results[0]?.value).toBe("Overview title to retry");
+    await duplicate();
+    expect(await copy.mock.results[0]?.value).toBe(STORED);
   });
+
+  it.each(["Enter", "blur"] as const)(
+    "saves a top-bar rename via %s that matches a superseded body draft",
+    async (confirm) => {
+      showNote();
+      const topBar = showTopBarTitle();
+      const finish = holdWrite();
+      let pendingCopy: Promise<unknown> | undefined;
+      try {
+        await type(topBar, "Slow title save");
+        await leave(topBar);
+        await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+        changeBodyTitle("Same title as final rename");
+        const action = new ResourceActions(store.get()).duplicate(async () => stored)[0];
+        pendingCopy = Promise.resolve(action.callback?.());
+        await settle();
+        changeBodyTitle("Later body title");
+        await type(topBar, "Same title as final rename");
+        if (confirm === "Enter") await fireEvent.keyDown(await field(topBar), { key: "Enter" });
+        else await leave(topBar);
+      } finally {
+        finish();
+      }
+      await pendingCopy;
+      await settle();
+      expect(stored).toBe("Same title as final rename");
+    }
+  );
 
   it("autosaves a newer body title after a top-bar rename remounts the editor", async () => {
     showNote();
