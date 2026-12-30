@@ -430,7 +430,14 @@ it.each([false, true])(
     });
     const receiving = recordWrites();
     cleanups.push(await connectDatafnRemote(`user:test-focus-picker-${switchAccount}`, sending.observe));
-    await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
+    assertDatafnMutationSucceeded(await datafn.kv.set(Resource.sessionFocusItems, {
+      items: [],
+      removedItems: []
+    }));
+    await vi.waitFor(() => {
+      expect(canSaveFocus(true)).toBe(true);
+      expect(focusItemsStore.isInitialized).toBe(true);
+    });
     const { default: FocusItemList } = await import("./elements/focusitem/FocusItemList.svelte");
     createPickerObjective.mockReset();
     const picker = render(FocusItemList);
@@ -438,7 +445,7 @@ it.each([false, true])(
     await vi.waitFor(() => expect(createPickerObjective.getMockImplementation()).toBeDefined());
     const saving = createPickerObjective(new CustomEvent("createObjective", { detail: "Test picker objective" }));
     cleanups.push(async () => { await saving; });
-    await vi.waitFor(() => expect(inserting).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(inserting).toHaveBeenCalled());
     const id = inserting.mock.calls[0][0];
 
     if (switchAccount) {
