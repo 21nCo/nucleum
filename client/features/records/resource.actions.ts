@@ -308,7 +308,7 @@ type CopyPropertyValue = {
 /** Reads memberships without expanding their targets, or fails before the copy is written. */
 export async function readCopyMemberships(
   runtime: NucleumDatafnRuntime,
-  resource: Resource.node | Resource.objective,
+  resource: typeof Resource.node | typeof Resource.objective,
   id: IRecordId
 ) {
   let memberships: { collections?: unknown; propertyValues?: unknown } | undefined;
