@@ -265,6 +265,18 @@
     };
   });
 
+  /**
+   * Loads the recents only while their section is shown. Registered after the
+   * mount hook, which reads the path, so that opening a resource view directly
+   * loads nothing.
+   */
+  function loadShownRecents() {
+    if ($view.isConstrainedWidth && selectedResource === Resource.unknown) {
+      void recentsStore.ensureLoaded();
+    }
+  }
+  $effect(loadShownRecents);
+
   function onCreateResource(resource?: Resource) {
     requireCommandHost().runAction(
       resourceAction(resource ?? selectedResource, ResourceActionType.CREATE)
@@ -347,7 +359,7 @@
     <div class="flex flex-col gap-2 w-full flex-grow">
       <Text content="Recents" style={TextStyle.SECTION_HEADING} />
       <div class="flex flex-col gap-4 w-full flex-grow">
-        {#if !$recentsStore.isInitialized}
+        {#if !$recentsStore.isInitialized && $recentsStore.recents.length === 0}
           <LibraryLoadingPulse
             arrangement={Arrangement.LIST}
             isConstrainedWidth={true}

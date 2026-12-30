@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Resource } from "@nucleum/datafn/resource.enum";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { requireRecordRenderer } from "@nucleum/shared-state/resources/record-renderer";
   const Records = requireRecordRenderer();
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -21,15 +21,41 @@
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
 
-  let isLoading = false;
-  let searchQuery = "";
-  let imageNodes: any[] = [];
-  onMount(async () => {
-    imageNodes = await refresh();
-  });
+  let isLoading = $state(true);
+  let searchQuery = $state("");
+  let imageNodes = $state.raw<any[]>([]);
+  let lateResultsController: AbortController | undefined;
+  onMount(refresh);
+  onDestroy(() => lateResultsController?.abort());
+
+  /** Shows the images of the latest request, unless the input changed since. */
   async function refresh() {
+    lateResultsController?.abort();
+    const controller = new AbortController();
+    lateResultsController = controller;
+    isLoading = true;
+    const nodes = await queryImageNodes(() => {
+      if (!controller.signal.aborted) imageNodes = resolveRecentImages();
+    }, controller.signal);
+    if (controller.signal.aborted) return;
+    imageNodes = nodes;
+    isLoading = false;
+  }
+
+  /** Shows the loading state until the images for the new input arrive. */
+  function onInput() {
+    lateResultsController?.abort();
+    isLoading = true;
+  }
+
+  function resolveRecentImages() {
+    return recentsStore
+      .resolve({ type: Resource.node })
+      .filter((node) => node.contentType === NodeType.IMAGE);
+  }
+
+  async function queryImageNodes(onLateRecents: () => void, signal: AbortSignal) {
     try {
-      isLoading = true;
       if (searchQuery) {
         const result = await datafn.search({
           query: searchQuery,
@@ -48,21 +74,13 @@
           .map((entry: any) => entry.data)
           .filter(activeResourceFilter);
       } else {
-        const recentNodes = recentsStore.resolve({ type: Resource.node });
-        return recentNodes.filter(
-          (node) => node.contentType === NodeType.IMAGE
-        );
+        await recentsStore.ensureLoaded(onLateRecents, signal);
+        return resolveRecentImages();
       }
     } catch (error) {
       console.error("Error fetching images from library:", error);
       return [];
-    } finally {
-      isLoading = false;
     }
-  }
-
-  async function handleSearch(e: Event) {
-    imageNodes = await refresh();
   }
 </script>
 
@@ -73,13 +91,14 @@
       style={InputStyle.BORDERED}
       size={Size.sm}
       placeholder="Search Image nodes from library..."
-      onDebouncedChange={handleSearch}
+      {onInput}
+      onDebouncedChange={refresh}
     />
     {#if isLoading}
       <Icon icon="svg-spinners:90-ring-with-bg" class="stroke-fgs1" />
     {/if}
   </div>
-  {#if imageNodes.length > 0}
+  {#if !isLoading && imageNodes.length > 0}
     <div class="flex overflow-auto">
       <Records
         resource={Resource.node}
@@ -90,7 +109,7 @@
         onClick={onSelect}
       />
     </div>
-  {:else}
+  {:else if !isLoading}
     <div class="flex flex-1 w-full items-center justify-center">
       <EmptyStatusView subText="No images found from library" />
     </div>
