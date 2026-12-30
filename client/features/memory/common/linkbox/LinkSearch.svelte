@@ -124,7 +124,9 @@
   ) {
     let query = searchQuery;
     const resource = resolveSearchResource(searchQuery);
-    if (
+    if (isNameMissing(searchQuery)) {
+      query = "";
+    } else if (
       searchQuery?.startsWith("@") &&
       accessPoint !== ResourceAccessPoint.NODE_LINKS
     ) {
@@ -190,11 +192,14 @@
     }
   }
 
-  /** Whether the input names nothing to create, such as a bare `@` prefix. */
-  function isNameMissing(value: string) {
+  /**
+   * Whether the input names nothing, such as a bare `@` prefix. It then lists
+   * the recent records, and Enter creates nothing before they were read.
+   */
+  function isNameMissing(value: string | undefined) {
     const hasPrefix =
       isCollectionsLane || accessPoint !== ResourceAccessPoint.NODE_LINKS;
-    return !(hasPrefix ? value.replace(/^@/, "") : value).trim();
+    return !(hasPrefix ? value?.replace(/^@/, "") : value)?.trim();
   }
 
   /** Whether the recent records this input lists could not be read so far. */

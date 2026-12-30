@@ -114,7 +114,7 @@
     action.searchActionParams?.callback(selectedItem, componentParams);
   }
   export function moveSelection(direction: "up" | "down") {
-    if (selectedIndex < 0 && results.length === 0) return;
+    if (results.length === 0) return;
     let nextIndex = selectedIndex;
     if (direction === "down") {
       nextIndex = selectedIndex + 1 >= results.length ? 0 : selectedIndex + 1;

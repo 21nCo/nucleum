@@ -114,3 +114,28 @@ it("ignores Enter while results load or after a late answer drops the highlight"
   await component.select();
   expect(callback).toHaveBeenCalledWith(replacement, undefined);
 });
+
+it.each(["up", "down"] as const)(
+  "highlights the first late result after an arrow %s in the empty list",
+  async (direction) => {
+    let showLate: (results: Result[]) => void = () => {};
+    const searchCallback = vi.fn(
+      async (_: string, __: unknown, onLateResults: typeof showLate) => {
+        showLate = onLateResults;
+        return [];
+      }
+    );
+    const callback = vi.fn();
+    const action = {
+      searchActionParams: { searchCallback, callback }
+    } as unknown as IAction;
+    const { component } = render(SearchActionResults, { action });
+    await screen.findByText("No matches found!", undefined, { timeout: 2000 });
+    component.moveSelection(direction);
+    const late = { id: "node:late", label: "Fake late record" };
+    showLate([late, { id: "node:other", label: "Fake other record" }]);
+    await tick();
+    await component.select();
+    expect(callback).toHaveBeenCalledExactlyOnceWith(late, undefined);
+  }
+);

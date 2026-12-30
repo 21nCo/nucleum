@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import { datafn } from "@nucleum/datafn/datafn.store";
 import { configureRecentsHost } from "@nucleum/shared-state/resources/recent-host";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import LinkSearch from "./LinkSearch.svelte";
@@ -94,3 +95,34 @@ it("creates a named collection on Enter after a failed read", async () => {
     expect.anything()
   );
 });
+
+it.each([
+  { value: "@", isCollectionsLane: false },
+  { value: "@ ", isCollectionsLane: false },
+  { value: "@ ", isCollectionsLane: true },
+  { value: "  ", isCollectionsLane: true }
+])(
+  "creates nothing on Enter for $value while the first read still runs (lane: $isCollectionsLane)",
+  async ({ value, isCollectionsLane }) => {
+    query.mockReturnValue(new Promise(() => {}));
+    const typedQuery = vi.fn().mockResolvedValue({ data: [] });
+    const table = vi
+      .spyOn(datafn, "table")
+      .mockReturnValue({ query: typedQuery } as never);
+    try {
+      const { input, type, enter } = await openSearch(isCollectionsLane);
+      await waitFor(() => expect(query).toHaveBeenCalledOnce());
+      vi.useFakeTimers();
+      await type(value);
+      await vi.advanceTimersByTimeAsync(600);
+      await enter();
+      expect(createTypedCollection).not.toHaveBeenCalled();
+      expect(input.value).toBe(value);
+      expect(typedQuery).not.toHaveBeenCalled();
+      expect(screen.getByText("Searching...")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      table.mockRestore();
+    }
+  }
+);
