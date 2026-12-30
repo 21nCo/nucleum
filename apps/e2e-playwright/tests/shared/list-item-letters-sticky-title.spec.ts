@@ -4,7 +4,6 @@ import {
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
-import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import {
   blockExternalAuthRequests,
@@ -51,35 +50,49 @@ async function showBelowTitle(item: Locator, title: Locator, pixels: number) {
   expect(exposed).toBeLessThanOrEqual(pixels === 0 ? 0 : pixels + 1);
 }
 
+/** Reads the row and the bottom edge that actually clips it in the browser. */
+async function readVerticalBounds(item: Locator) {
+  return item.evaluate((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    let clipBottom = window.innerHeight;
+    for (let port = element.parentElement; port && port !== document.body; port = port.parentElement) {
+      if (/auto|scroll|hidden|clip/.test(getComputedStyle(port).overflowY)) {
+        const portBottom = port.getBoundingClientRect().top + port.clientTop + port.clientHeight;
+        clipBottom = Math.min(clipBottom, portBottom);
+      }
+    }
+    return { top, bottom, clipBottom };
+  });
+}
+
 async function highlightAboveFold(page: Page, items: Locator, title: Locator) {
   const count = await items.count();
   const titleBottom = async () =>
     title.evaluate((element) => element.getBoundingClientRect().bottom);
-  const top = (item: Locator) =>
-    item.evaluate((element) => element.getBoundingClientRect().top);
 
   let lastIndex = 0;
   for (let index = 0; index < count; index++) {
     const item = items.nth(index);
-    const belowFold = await item.evaluate(
-      (element) => element.getBoundingClientRect().top >= window.innerHeight
-    );
+    const { top, clipBottom } = await readVerticalBounds(item);
     await page.keyboard.press("ArrowDown");
     await expect(item).toHaveAttribute("data-item-highlighted", "true");
     lastIndex = index;
-    if (belowFold) break;
+    if (top >= clipBottom) break;
   }
   expect(lastIndex).toBeGreaterThan(1);
   expect(lastIndex).toBeLessThan(count - 1);
 
   for (let index = lastIndex - 1; index >= 0; index--) {
     const item = items.nth(index);
-    const underTitle = (await top(item)) < (await titleBottom());
+    const underTitle = (await readVerticalBounds(item)).top < (await titleBottom());
     await page.keyboard.press("ArrowUp");
     await expect(item).toHaveAttribute("data-item-highlighted", "true");
     if (underTitle) {
-      await expect.poll(async () => (await top(item)) - (await titleBottom()), {
-        message: "ArrowUp scrolls the entire highlight below the sticky title"
+      await expect.poll(async () => {
+        const { top, bottom, clipBottom } = await readVerticalBounds(item);
+        return Math.min(top - (await titleBottom()), clipBottom - bottom);
+      }, {
+        message: "ArrowUp reveals the entire highlight between the title and the scrollport edge"
       }).toBeGreaterThanOrEqual(-0.5);
       return item;
     }
@@ -156,38 +169,7 @@ test.describe("letters under sticky collection titles", () => {
       const collection = await seed.collections.collection({ resource: "node" });
       const nodes = await seed.memory.nodes(24, { prefix: "Sticky title note" });
       await seed.collections.addNodes(collection.id, nodes.map(({ id }) => id));
-      const transport = new DatafnSeedTransport(page, testInfo);
-      if (grouped) {
-        const propertyId = transport.createId("property");
-        await transport.mutate("property", {
-          operation: "insert",
-          id: propertyId,
-          record: {
-            id: propertyId,
-            label: "Status",
-            type: "single-select",
-            resource: "node",
-            config: { options: [], groups: [] },
-            order: 0
-          }
-        });
-        await transport.mutate("collection", {
-          operation: "relate",
-          id: collection.id,
-          relations: { properties: [{ $ref: propertyId, sortOrder: 0 }] }
-        });
-        await transport.mutate("view", {
-          operation: "merge",
-          id: collection.viewId,
-          record: { groupBy: propertyId, arrangement: "LIST", density: 1 }
-        });
-      } else {
-        await transport.mutate("view", {
-          operation: "merge",
-          id: collection.viewId,
-          record: { arrangement: "LIST", density: 1 }
-        });
-      }
+      await seed.collections.configureNoteList(collection, grouped);
 
       await openResourceRecord(page, project, "collection", { id: collection.id });
       const surface = page.getByTestId("resource-record-surface");

@@ -782,7 +782,7 @@
           <header
             data-item-navigation-sticky-title
             class={cn(
-              "sticky top-0 z-10 flex flex-col gap-6 w-full transition-all duration-300",
+              "sticky top-0 z-20 flex flex-col gap-6 w-full transition-all duration-300",
               bg(parentBgIndex - 1),
               {
                 "pt-4 otop:pt-12": isStickied

@@ -50,6 +50,36 @@ export class CollectionSeed {
     );
   }
 
+  /** Makes a note collection's default view a list, optionally grouped by status. */
+  async configureNoteList(collection: SeededCollection, grouped: boolean) {
+    let groupBy = "none";
+    if (grouped) {
+      groupBy = this.transport.createId("property");
+      await this.transport.mutate("property", {
+        operation: "insert",
+        id: groupBy,
+        record: {
+          id: groupBy,
+          label: "Status",
+          type: "single-select",
+          resource: "node",
+          config: { options: [], groups: [] },
+          order: 0
+        }
+      });
+      await this.transport.mutate("collection", {
+        operation: "relate",
+        id: collection.id,
+        relations: { properties: [{ $ref: groupBy, sortOrder: 0 }] }
+      });
+    }
+    await this.transport.mutate("view", {
+      operation: "merge",
+      id: collection.viewId,
+      record: { groupBy, arrangement: "LIST", density: 1 }
+    });
+  }
+
   /** Seeds multiple collections with valid default views. */
   async collections(count: number, options: SeedCollectionOptions = {}) {
     const collections = Array.from({ length: count }, (_, index) => {
