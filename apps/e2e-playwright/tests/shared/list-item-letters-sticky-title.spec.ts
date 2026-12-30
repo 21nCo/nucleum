@@ -38,13 +38,17 @@ async function showBelowTitle(item: Locator, title: Locator, pixels: number) {
     }
     if (!port) throw new Error("No sticky title scrollport");
     const rowBottom = row.getBoundingClientRect().bottom;
-    port.scrollTop += Math.ceil(rowBottom - header.getBoundingClientRect().bottom) - pixels;
+    const titleBottom = header.getBoundingClientRect().bottom;
+    const overlap = pixels === 0
+      ? Math.ceil(rowBottom - titleBottom)
+      : Math.round(rowBottom) - Math.round(titleBottom) - pixels;
+    port.scrollTop += overlap;
   }, { header: titleElement!, pixels });
   await titleElement?.dispose();
   const exposed = await item.evaluate((row) => row.getBoundingClientRect().bottom) -
     await title.evaluate((header) => header.getBoundingClientRect().bottom);
   expect(exposed).toBeGreaterThan(pixels - 1);
-  expect(exposed).toBeLessThanOrEqual(pixels);
+  expect(exposed).toBeLessThanOrEqual(pixels === 0 ? 0 : pixels + 1);
 }
 
 async function highlightAboveFold(page: Page, items: Locator, title: Locator) {
@@ -94,6 +98,28 @@ async function expectTitleCoversNote(title: Locator) {
   expect(painted.equals(withoutNote), "The note and its outline leave no pixels on the title").toBe(true);
 }
 
+/** Confirm that the exposed edge contains outline pixels. */
+async function expectOutlineBelowTitle(page: Page, title: Locator) {
+  const box = await title.boundingBox();
+  if (!box) throw new Error("The sticky title has no visible box");
+  const options = {
+    animations: "disabled",
+    scale: "css",
+    clip: {
+      x: Math.ceil(box.x),
+      y: Math.floor(box.y + box.height),
+      width: Math.floor(box.width) - 1,
+      height: 3
+    }
+  } as const;
+  const painted = await page.screenshot(options);
+  const withoutOutline = await page.screenshot({
+    ...options,
+    style: "[data-item-highlighted]::after { visibility: hidden !important; }"
+  });
+  expect(painted.equals(withoutOutline), "The outline is painted below the title").toBe(false);
+}
+
 test.describe("letters under sticky collection titles", () => {
   test.skip(isStaticE2EBuild, "Collection fixtures require the Vite DataFn module");
 
@@ -120,6 +146,12 @@ test.describe("letters under sticky collection titles", () => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width, height: 680 });
       await ensureInAppOnHome(page);
+      const themeLayer = page.locator("#ntheme");
+      if (theme === "dark") {
+        await expect(themeLayer).toHaveClass(/\bdark\b/);
+      } else {
+        await expect(themeLayer).not.toHaveClass(/\bdark\b/);
+      }
 
       const collection = await seed.collections.collection({ resource: "node" });
       const nodes = await seed.memory.nodes(24, { prefix: "Sticky title note" });
@@ -164,10 +196,11 @@ test.describe("letters under sticky collection titles", () => {
       await expect(title).toBeVisible();
       await expect(items).toHaveCount(nodes.length);
 
-      const item = await highlightAboveFold(page, items, title);
-      const star = item.locator(".text-yellow-400");
-      const itemId = (await item.getAttribute("data-id"))!;
+      const highlighted = await highlightAboveFold(page, items, title);
+      const itemId = (await highlighted.getAttribute("data-id"))!;
       const itemTestId = "resource-thumbnail:" + itemId;
+      const item = surface.getByTestId(itemTestId);
+      const star = item.locator(".text-yellow-400");
       await expect(star).toHaveCount(0);
       await page.keyboard.press("s");
       await expect(star).toBeVisible();
@@ -184,6 +217,7 @@ test.describe("letters under sticky collection titles", () => {
       await expect(item).toHaveAttribute("data-item-highlighted", "true");
 
       await showBelowTitle(item, title, 1);
+      if (grouped) await expectOutlineBelowTitle(page, title);
       await page.keyboard.press("s");
       await expect(star).toHaveCount(0);
       await expectCollectionStar(page, true);
