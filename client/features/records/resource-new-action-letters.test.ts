@@ -1,6 +1,12 @@
 import "@tests/fixtures/match-media";
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet } from "svelte";
 import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
@@ -341,6 +347,37 @@ describe("letters for Rename, Move to, and Duplicate", () => {
       PointronAction.MANUAL_FOCUS_ENTRY
     );
     expect(requestMove).toHaveBeenCalledOnce();
+  });
+
+  it("shows the manual log letter only when M is available to Focus", async () => {
+    const runAction = vi.fn();
+    configureCommandHost({
+      runAction,
+      resolveAction: vi.fn(() => null),
+      runResourceAction: vi.fn()
+    });
+    const empty = createRawSnippet(() => ({ render: () => "<span></span>" }));
+    configureActionRenderer(() => ({}));
+    const screen = render(Focus, { props: { nonPadded: empty, right: empty } });
+    const button = screen.getByRole("button", { name: /^Add manual log/i });
+    const letter = within(button);
+    expect(letter.getByText("M")).toBeVisible();
+
+    await highlightNote(() =>
+      resolveNodeContextMenu(note, ResourceAccessPoint.COLLECTION, {
+        accessPointId: collection.id
+      })
+    );
+    await waitFor(() => expect(letter.queryByText("M")).toBeNull());
+    await fireEvent.click(button);
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(
+      PointronAction.MANUAL_FOCUS_ENTRY
+    );
+
+    await highlightNote(() => []);
+    await waitFor(() => expect(letter.getByText("M")).toBeVisible());
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(letter.getByText("M")).toBeVisible();
   });
 
   it.each(["i", "m", "d"])(

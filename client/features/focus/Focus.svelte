@@ -71,7 +71,7 @@
   const focusToggleHotKey = {
     key: "f"
   };
-  let addManualLogButton: IButtonParams = {
+  let addManualLogButton = $state<IButtonParams>({
     label: "Add manual log",
     callback: onManualLogClicked,
     icon: "clock",
@@ -79,7 +79,18 @@
     parentBgIndex: $view.isPortrait ? 1 : 3,
     shortcut: manualLogHotKey,
     style: $view.isPortrait ? ButtonStyle.DEFAULT : ButtonStyle.OUTLINED
-  };
+  });
+  const highlightedMoveClaimsM = () =>
+    $context.embed !== Embed.HANDSET && hasHighlightedMoveAction();
+  $effect(() => {
+    const refresh = () => {
+      addManualLogButton.shortcut = highlightedMoveClaimsM() ? undefined : manualLogHotKey;
+    };
+    const observer = new MutationObserver(refresh);
+    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-item-highlighted"] });
+    refresh();
+    return () => observer.disconnect();
+  });
   let startSessionButton: IButtonParams = {
     label: "Start focus",
     callback: onStartSessionClicked,
@@ -110,8 +121,7 @@
     if (!keyboardShortcuts.checkPageShortcut(event, shortcut)) return false;
     return (
       shortcut !== manualLogHotKey ||
-      (!event.defaultPrevented &&
-        ($context.embed === Embed.HANDSET || !hasHighlightedMoveAction()))
+      (!event.defaultPrevented && !highlightedMoveClaimsM())
     );
   }
 
