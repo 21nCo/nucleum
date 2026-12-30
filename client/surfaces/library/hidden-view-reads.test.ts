@@ -407,6 +407,49 @@ it("keeps the Library mounted through a copy refresh and pages without a fresh c
   await screen.findByText("Showing 51 of 51 nodes");
 });
 
+it("waits for a fresh first page before paging and retries the read on reveal", async () => {
+  await disconnect();
+  const namespace = "user:test-library-copy-retry";
+  const rejectedPage = vi.fn();
+  const laterPage = vi.fn();
+  let copied = false;
+  let canReadFirstPage = false;
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copied = true;
+    if (!copied || !route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource !== "node" || query.count || query.filters?.isStarred) return;
+    if (query.offset) laterPage();
+    else if (!canReadFirstPage) {
+      rejectedPage();
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test page refused" } }, { status: 500 });
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const records = Array.from({ length: PAGED_LIST_PAGE_SIZE }, (_, index) => ({
+    id: `node:test-retry-${index}`, label: `Retry note ${index}`, contentType: NodeType.NODULAR_MARKDOWN
+  }));
+  await datafn.node.mutate(records.map((record) => ({ operation: "insert", id: record.id, record })));
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  const originalRow = await screen.findByText("Retry note 0");
+  await writeResourceCopy([{ ...records[0], id: "node:test-retry-copy", label: "Retry copy" }], [], []);
+  await vi.waitFor(() => expect(rejectedPage).toHaveBeenCalled());
+  scrollToEnd();
+  await untilQuiet();
+  expect.soft(laterPage).not.toHaveBeenCalled();
+  expect(originalRow).toBeVisible();
+
+  contextZone.setVisibleLayers(PAGE_LAYERS);
+  canReadFirstPage = true;
+  contextZone.setVisibleLayers(BASE_LAYERS);
+  expect(await screen.findByText("Retry copy")).toBeVisible();
+});
+
 const views = [
   {
     name: "Library notes",

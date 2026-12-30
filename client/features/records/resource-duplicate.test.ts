@@ -442,6 +442,27 @@ describe("Duplicate resource", () => {
       }
     );
 
+    it("duplicates with a draft saved while the same account reconnects", async () => {
+      await seedNote();
+      const original = get(datafnRuntime)!;
+      datafnRuntime.set({ ...original, mode: "sync" });
+      const editor = createCopyEditDraft(() => note.id, async (label: string) => {
+        datafnRuntime.set(original);
+        assertDatafnMutationSucceeded(await datafn.node.mutate({
+          operation: "merge", id: note.id, record: { label }
+        }));
+      });
+      editor.schedule("Saved during reconnect");
+      try {
+        await noteAction()?.callback?.();
+        const { data } = await datafn.node.query({ filters: { label: "Saved during reconnect (copy)" } });
+        expect(data).toHaveLength(1);
+      } finally {
+        editor.dispose();
+        datafnRuntime.set(original);
+      }
+    });
+
     it.each([
       {
         body: "First<div><b>Second</b> [Plan](resource=node:test-plan)</div>",

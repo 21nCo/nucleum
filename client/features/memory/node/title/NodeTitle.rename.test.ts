@@ -358,6 +358,41 @@ describe("Titles of a note open in several fields", () => {
     await waitFor(() => expect(stored).toBe("Third body title"));
   });
 
+  it("copies the newest body title when a note is open in two panes", async () => {
+    showNote();
+    const firstEditor = noteTitle.props;
+    showNote();
+    firstEditor.onChange?.(new CustomEvent("change", { detail: "First pane title" }));
+    changeBodyTitle("Second pane title");
+
+    const copy = vi.fn(async () => stored);
+    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    expect(await copy.mock.results[0]?.value).toBe("Second pane title");
+    expect(stored).toBe("Second pane title");
+  });
+
+  it("keeps a refused overview title open until a retry saves it", async () => {
+    const overview = showOverview();
+    const enter = async () => {
+      const input = await field(overview);
+      await fireEvent.keyDown(input, { key: "Enter" });
+      await fireEvent.keyUp(input, { key: "Enter" });
+    };
+    await type(overview, "Overview title to retry");
+    mutate.mockRejectedValueOnce(new Error("Test title save refused"));
+    await enter();
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(store.get().isInEditMode).toBe(true);
+    expect((await field(overview)).value).toBe("Overview title to retry");
+
+    await enter();
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    const copy = vi.fn(async () => stored);
+    await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+    expect(await copy.mock.results[0]?.value).toBe("Overview title to retry");
+  });
+
   it("autosaves a newer body title after a top-bar rename remounts the editor", async () => {
     showNote();
     const finish = holdWrite();
