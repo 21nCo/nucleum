@@ -1,0 +1,242 @@
+import "@tests/fixtures/match-media";
+import "fake-indexeddb/auto";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { itemNavigation } from "@21n/ui/actions/itemNavigation.action";
+import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+import { Product } from "@nucleum/client/config/product.type";
+import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
+import {
+  datafn,
+  destroyNucleumDatafn,
+  initializeNucleumDatafn
+} from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import { resolveCollectionContextMenu } from "@nucleum/features/collections/collection.store";
+import type { ICollection } from "@nucleum/features/collections/collection.type";
+import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
+import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
+import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
+import type { INode } from "@nucleum/features/memory/node/node.type";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import { syncSingleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
+import {
+  configureResourceActionHost,
+  type ResourceActionHost
+} from "@nucleum/shared-state/resources/resource-action-host";
+import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
+import { BASE_CONTEXT_ZONE_PANE } from "@nucleum/shell/topNav/contextZone/context-zone";
+import ContextActionKeys from "@nucleum/surfaces/commandBar/ContextActionKeys.svelte";
+import ResourceThumbnailBase from "./ResourceThumbnailBase.svelte";
+import { withResourceActionKeys } from "./resource-action-keys";
+import { registerTitleRenamer } from "./title-rename";
+
+const self = ResourceAccessPoint.SELF;
+const note = {
+  id: "node:test-note",
+  label: "Note",
+  contentType: NodeType.NODULAR_MARKDOWN
+} as unknown as INode;
+const image = {
+  ...note,
+  id: "node:test-image",
+  contentType: NodeType.IMAGE
+} as unknown as INode;
+const objective = {
+  id: "objective:test-child",
+  label: "Child",
+  parentId: "objective:test-parent"
+} as unknown as IObjectiveThumb;
+const collection = {
+  id: "collection:test-source",
+  label: "Source"
+} as unknown as ICollection;
+const noteMenu = (node: INode) =>
+  resolveNodeContextMenu(node, self, { accessMode: AccessMode.PAGE });
+const objectiveMenu = () => resolveObjectiveContextMenu(objective, self);
+const release: (() => void)[] = [];
+
+function listenOn(id: string, menu: IContextMenu) {
+  release.push(
+    contextActions.register(BASE_CONTEXT_ZONE_PANE, {
+      id,
+      resource: id.split(":")[0],
+      resolve: () => withResourceActionKeys(menu)
+    })
+  );
+  render(ContextActionKeys);
+}
+
+function itemKey(menu: IContextMenu, value: string) {
+  return withResourceActionKeys(menu)
+    .flatMap((group) => group.items ?? [])
+    .find((item) => item.value === value)?.hotKey;
+}
+
+describe("letters for Rename, Move to, and Duplicate", () => {
+  afterEach(() => {
+    release
+      .splice(0)
+      .reverse()
+      .forEach((stop) => stop());
+    cleanup();
+    document.body.replaceChildren();
+    syncSingleKeyShortcutsEnabled(true);
+  });
+
+  it.each([
+    ["note", note.id, () => noteMenu(note)],
+    ["image", image.id, () => noteMenu(image)],
+    ["objective", objective.id, objectiveMenu],
+    [
+      "collection",
+      collection.id,
+      () =>
+        resolveCollectionContextMenu(collection, self, {
+          accessMode: AccessMode.PAGE
+        })
+    ]
+  ] as const)(
+    "starts renaming the open %s with I",
+    async (_name, id, resolve) => {
+      const rename = vi.fn();
+      release.push(registerTitleRenamer(id, rename));
+      const menu = resolve();
+      listenOn(id.toString(), menu);
+
+      expect(itemKey(menu, "rename")).toBe("i");
+      await fireEvent.keyDown(document.body, { key: "i" });
+      expect(rename).toHaveBeenCalledOnce();
+    }
+  );
+
+  it.each([
+    [
+      "node",
+      note.id,
+      note.label,
+      { contentType: note.contentType },
+      () => noteMenu(note)
+    ],
+    [
+      "objective",
+      objective.id,
+      objective.label,
+      { parentId: objective.parentId },
+      objectiveMenu
+    ]
+  ] as const)(
+    "copies the open %s with D",
+    async (table, id, label, fields, resolve) => {
+      await initializeNucleumDatafn({
+        product: Product.NUCLEUM,
+        account: {
+          dataMode: UserDataMode.LOCAL,
+          userId: "test-action-letters"
+        },
+        dapId: "test-device",
+        env: `test-${crypto.randomUUID()}`
+      });
+      try {
+        const records = datafn.table(table);
+        assertDatafnMutationSucceeded(
+          await records.mutate({
+            operation: "insert",
+            id,
+            record: { label, ...fields }
+          })
+        );
+        const menu = resolve();
+        listenOn(id.toString(), menu);
+
+        expect(itemKey(menu, "duplicate")).toBe("d");
+        await fireEvent.keyDown(document.body, { key: "d" });
+        await waitFor(async () => {
+          const copies = await records.query({
+            filters: { label: `${label} (copy)` }
+          });
+          expect(copies.data).toHaveLength(1);
+        });
+      } finally {
+        await destroyNucleumDatafn();
+      }
+    }
+  );
+
+  it("opens the move picker only for the highlighted collection item", async () => {
+    const requestMove = vi.fn();
+    configureResourceActionHost({
+      requestMove
+    } as unknown as ResourceActionHost);
+    const menu = objectiveMenu();
+    listenOn(objective.id.toString(), menu);
+
+    expect(itemKey(menu, "move")).toBeUndefined();
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(requestMove).not.toHaveBeenCalled();
+
+    const list = document.createElement("div");
+    document.body.append(list);
+    const accessPoint = ResourceAccessPoint.COLLECTION;
+    const resolve = () =>
+      resolveNodeContextMenu(note, accessPoint, {
+        accessPointId: collection.id
+      });
+    render(ResourceThumbnailBase, {
+      target: list,
+      props: { item: note, accessPoint, menuResolver: resolve }
+    });
+    const item = list.querySelector<HTMLElement>("[data-id]")!;
+    const bounds = new DOMRect(0, 0, 100, 40);
+    item.getBoundingClientRect = () => bounds;
+    const visibleRects = () => [bounds] as unknown as DOMRectList;
+    list.getClientRects = visibleRects;
+    item.getClientRects = visibleRects;
+    item.scrollIntoView = vi.fn();
+    const navigation = itemNavigation(list, { itemSelector: "[data-id]" });
+    release.push(() => navigation.destroy());
+
+    expect(itemKey(resolve(), "moveTo")).toBe("m");
+    await fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(item.hasAttribute("data-item-highlighted")).toBe(true);
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(requestMove).toHaveBeenCalledExactlyOnceWith({
+      item: { id: note.id },
+      collectionId: collection.id
+    });
+  });
+
+  it("preserves explicit keys and opt-outs", () => {
+    const menu = [
+      {
+        group: "edit",
+        items: [
+          { value: "rename", hotKey: "x" },
+          { value: "duplicate", hotKey: undefined }
+        ]
+      }
+    ];
+    expect(itemKey(menu, "rename")).toBe("x");
+    expect(itemKey(menu, "duplicate")).toBeUndefined();
+  });
+
+  it("ignores I while typing and hides its hint when shortcuts are off", async () => {
+    const rename = vi.fn();
+    release.push(registerTitleRenamer(note.id, rename));
+    const menu = noteMenu(note);
+    listenOn(note.id.toString(), menu);
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    await fireEvent.keyDown(input, { key: "i" });
+    expect(rename).not.toHaveBeenCalled();
+
+    input.blur();
+    syncSingleKeyShortcutsEnabled(false);
+    expect(itemKey(menu, "rename")).toBeUndefined();
+    expect(itemKey(menu, "duplicate")).toBeUndefined();
+    await fireEvent.keyDown(document.body, { key: "i" });
+    expect(rename).not.toHaveBeenCalled();
+  });
+});

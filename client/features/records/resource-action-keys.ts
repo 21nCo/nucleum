@@ -24,6 +24,9 @@ import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
   star: "s",
   [ResourceActionType.EDIT]: "e",
+  rename: "i",
+  moveTo: "m",
+  duplicate: "d",
   [ResourceActionType.TOGGLE_READ_MODE]: "r",
   [GlobalEvent.FOCUS_MODE]: "f",
   [ResourceActionType.LINK]: "l",
@@ -85,8 +88,8 @@ export function requestItemActions(
 }
 
 /**
- * Copies a resource menu with each item's single key set as its hint. While
- * single-key shortcuts are off it returns the menu as it is, so no hints show.
+ * Adds the default single-key hints to a resource menu, preserving explicit
+ * hints and opt-outs. While single-key shortcuts are off it returns the menu as is.
  */
 export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
   if (!areSingleKeyShortcutsEnabled()) return menu;
@@ -96,6 +99,7 @@ export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
       : {
           ...group,
           items: group.items.map((item) => {
+            if (Object.hasOwn(item, "hotKey")) return item;
             const hotKey = resolveResourceActionKey(item.value);
             return hotKey ? { ...item, hotKey } : item;
           })
