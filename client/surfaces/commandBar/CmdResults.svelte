@@ -436,7 +436,11 @@
         <span class="truncate">{entry.action.label}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
-        {#if entry.action.item.hotKey && isContextKeyed}
+        {#if entry.action.item.hotKey && isContextKeyed &&
+          (!query ||
+            (entry.action.item.value !== "rename" &&
+              entry.action.item.value !== "moveTo" &&
+              entry.action.item.value !== "duplicate"))}
           <span class="contents" data-testid="super-bar-context-hotkey">
             <ShortcutText
               shortcut={{ key: entry.action.item.hotKey }}

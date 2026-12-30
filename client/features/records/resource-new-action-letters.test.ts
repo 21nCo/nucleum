@@ -28,6 +28,9 @@ import {
 } from "@nucleum/shared-state/resources/resource-action-host";
 import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
 import { BASE_CONTEXT_ZONE_PANE } from "@nucleum/shell/topNav/contextZone/context-zone";
+import CmdResults from "@nucleum/surfaces/commandBar/CmdResults.svelte";
+import "@nucleum/surfaces/commandBar/CmdResults.test.mocks";
+import { stubCommandBarBrowser } from "@nucleum/surfaces/commandBar/CommandBar.test.browser";
 import ContextActionKeys from "@nucleum/surfaces/commandBar/ContextActionKeys.svelte";
 import ResourceThumbnailBase from "./ResourceThumbnailBase.svelte";
 import { withResourceActionKeys } from "./resource-action-keys";
@@ -227,6 +230,47 @@ describe("letters for Rename, Move to, and Duplicate", () => {
     ];
     expect(itemKey(menu, "rename")).toBe("x");
     expect(itemKey(menu, "duplicate")).toBeUndefined();
+  });
+
+  it.each([
+    { value: "rename", label: "Rename", search: "ren", key: "I", shown: false },
+    {
+      value: "moveTo",
+      label: "Move to...",
+      search: "move",
+      key: "M",
+      shown: false
+    },
+    {
+      value: "duplicate",
+      label: "Duplicate",
+      search: "dup",
+      key: "D",
+      shown: false
+    },
+    { value: "star", label: "Star", search: "sta", key: "S", shown: true }
+  ])("filters to $label and shows its hint only as allowed", async ({
+    value,
+    label,
+    search,
+    key,
+    shown
+  }) => {
+    stubCommandBarBrowser();
+    const callback = vi.fn(async () => undefined);
+    listenOn(note.id.toString(), [
+      { group: "edit", items: [{ value, label, callback }] }
+    ]);
+    const view = render(CmdResults);
+    const hint = { name: `Press ${key} on the page` };
+
+    expect(view.getByRole("img", hint)).toBeTruthy();
+    await view.rerender({ search });
+    expect(Boolean(view.queryByRole("img", hint))).toBe(shown);
+    await fireEvent.click(view.getByText(label, { exact: true }));
+    expect(callback).toHaveBeenCalledOnce();
+    await view.rerender({ search: "" });
+    expect(view.getByRole("img", hint)).toBeTruthy();
   });
 
   it("ignores I while typing and hides its hint when shortcuts are off", async () => {
