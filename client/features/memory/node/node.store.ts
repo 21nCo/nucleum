@@ -587,21 +587,24 @@ export class ActiveNodeStore extends CollectibleStore<
     return result;
   };
 
-  async modify(val: Partial<INode>, params?: IResourceMutationParams) {
+  modify(val: Partial<INode>, params?: IResourceMutationParams) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
     const previous = shouldUpdateActive ? this.get() : undefined;
     if (shouldUpdateActive) {
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
-    try {
-      const write = this.updateBlockPropagator(this.id, val, params).then((result) => {
-        if (result) assertDatafnMutationSucceeded(result);
-      });
-      await trackCopyEdit(this.id, write);
-    } catch (error) {
-      if (previous && (val.label === undefined || this.get().label === val.label)) this.set(previous);
+    const write = this.updateBlockPropagator(this.id, val, params).then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+    }, (error) => {
+      const current = this.get();
+      if (previous && current) {
+        const fields = (Object.keys(val) as (keyof INode)[])
+          .filter((field) => Object.is(current[field], val[field]));
+        this.set({ ...current, ...Object.fromEntries(fields.map((field) => [field, previous[field]])) });
+      }
       throw error;
-    }
+    });
+    return trackCopyEdit(this.id, write);
   }
 
   init = async (params: {

@@ -167,10 +167,8 @@
     }
   }
 
-  async function handleCoverPhotoChange(e: CustomEvent) {
-    await node.modify({
-      cover: e.detail
-    });
+  function handleCoverPhotoChange(e: CustomEvent) {
+    return node.modify({ cover: e.detail });
   }
 
   async function closeCoverPicker() {
@@ -181,8 +179,7 @@
     e.stopPropagation();
     await node.modify({
       cover: ""
-    });
-    node.toggleCoverPicker(false);
+    }).then(() => node.toggleCoverPicker(false), () => {});
   }
 </script>
 

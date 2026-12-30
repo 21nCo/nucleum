@@ -401,6 +401,51 @@ describe("Titles of a note open in several fields", () => {
     await waitFor(() => expect(stored).toBe("Newer title"));
   });
 
+  it.each([
+    { field: "notes", before: "Stored note", draft: "Edited note", throws: false },
+    { field: "cover", before: "file:test-cover", draft: "", throws: false },
+    { field: "notes", before: "Stored note", draft: "Edited note", throws: true }
+  ] as const)("keeps the newer body title when saving $field fails (throws=$throws)", async ({ field, before, draft, throws }) => {
+    store.update((node) => ({ ...node, [field]: before }));
+    showNote();
+    const response = Promise.withResolvers<Record<string, unknown>>();
+    mutate.mockImplementationOnce(() => response.promise);
+    const save = store.modify({ [field]: draft });
+    const failure = expect(save).rejects.toThrow(throws ? "Test save failed" : "DataFn mutation failed");
+    await waitFor(() => expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+      record: expect.objectContaining({ [field]: draft })
+    })));
+    changeBodyTitle("Newer title");
+    if (throws) response.reject(new Error("Test save failed"));
+    else response.resolve({ ok: false });
+    await failure;
+    expect.soft(store.get()).toMatchObject({
+      label: "Newer title",
+      [field]: throws ? before : draft
+    });
+    saveNoteTitle();
+    await waitFor(() => expect(stored).toBe("Newer title"));
+  });
+
+  it("fails Duplicate while a pending side note save returns a refusal", async () => {
+    const response = Promise.withResolvers<Record<string, unknown>>();
+    mutate.mockImplementationOnce(() => response.promise);
+    const save = store.modify({ notes: "Edited note" });
+    const failure = expect(save).rejects.toThrow("DataFn mutation failed");
+    const copy = vi.fn(async () => stored);
+    const toast = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    try {
+      const duplicate = new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
+      response.resolve({ ok: false });
+      await failure;
+      await duplicate;
+      expect(copy).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith("Couldn't duplicate this item");
+    } finally {
+      toast.mockRestore();
+    }
+  });
+
   it("duplicates the last saved title after a refused overview save closes", async () => {
     const overview = showOverview();
     let refuse = () => {};
