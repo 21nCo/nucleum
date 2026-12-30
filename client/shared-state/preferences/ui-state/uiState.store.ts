@@ -141,14 +141,6 @@ uiStateSignal.subscribe((value) => {
 
 export const uiState = {
   subscribe: uiStateLocal.subscribe,
-  /** Whether the active account's saved UI state has loaded. */
-  get hasRead() {
-    return !uiStateSignal.loading && !uiStateSignal.error;
-  },
-  /** Shows a local change while its saved value is still being read. */
-  updateLocal(changes: Partial<IUIStateStore>) {
-    uiStateLocal.update((current) => ({ ...current, ...changes }));
-  },
   get() {
     return get(uiStateLocal);
   },
@@ -276,7 +268,7 @@ export const uiState = {
     scopePendingUiStateValues();
     const mutationTokens = addOptimisticKvEntries(pendingUiStateValues, n);
     const mutation = saveImmediately ? mergeUiState(n, [mutationTokens]) : undefined;
-    this.updateLocal(n);
+    uiStateLocal.update((current) => ({ ...current, ...n }));
     return mutation ?? queueUiStateMerge(n, mutationTokens);
   },
   loader(data: IUIStateStore) {

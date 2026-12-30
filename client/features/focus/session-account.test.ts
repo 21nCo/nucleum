@@ -1,5 +1,4 @@
 import "fake-indexeddb/auto";
-import type {} from "@testing-library/jest-dom/vitest";
 import { render } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +19,7 @@ import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
 import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
+import type {} from "../../../tests/client/setup";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
 import { ObjectiveStatus, ObjectiveType } from "./goals/goal.type";
@@ -418,99 +418,6 @@ it.each([false, true])(
   }
 );
 
-it.each([false, true])(
-  "keeps saved recents when finishing before their first read (switch: %s)",
-  async (switchAccount) => {
-    const userId = `test-focus-unread-recents-${switchAccount}`;
-    const server = await startMemorySyncServer(`user:${userId}`);
-    cleanups.push(async () => {
-      await destroyNucleumDatafn();
-      await server.close();
-    });
-    const response = hold();
-    const requested = vi.fn();
-    const sending = recordWrites();
-    let holdRecents = false;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (holdRecents && request.url.endsWith("/query")) {
-        const { filters } = await request.clone().json();
-        if ((filters?.id?.eq ?? filters?.id) === `kv:${Resource.uiState}`) {
-          requested();
-          await response.promise;
-        }
-      }
-      await sending.observe(request);
-      return server.router.handle(request);
-    });
-    const initialize = () => initializeNucleumDatafn({
-      product: Product.POINTRON,
-      account: { userId, dataMode: UserDataMode.CLOUD },
-      dapId: "test-unread-recents-device",
-      env: "test",
-      isOfflinabilityEnabled: false
-    });
-    const saved = [
-      { id: "objective:test-saved-recent-first", startUnix: 20 },
-      { id: "objective:test-saved-recent-second", startUnix: 10 }
-    ];
-    await initialize();
-    const { id, currentSessionId } = await saveRunningFocus("test-unread-recents");
-    assertDatafnMutationSucceeded(await datafn.kv.set(Resource.uiState, {
-      [UIState.recentFocusItems]: saved
-    }));
-    await destroyNucleumDatafn();
-    holdRecents = true;
-    await initialize();
-    await expectRunningFocus(currentSessionId, id);
-    await vi.waitFor(() => expect(requested).toHaveBeenCalled());
-    expect(uiState.getState(UIState.recentFocusItems)).toBeUndefined();
-    sending.writes.length = 0;
-
-    const readState = vi.spyOn(uiState, "readState");
-    await activeSession.finishSession();
-    expect(uiState.getState(UIState.recentFocusItems)).toEqual([
-      expect.objectContaining({ id })
-    ]);
-    const secondId = "objective:test-unread-recents-second";
-    const secondSave = sessionStore.addToRecentFocusItems([{
-      id: "sessionLog:test-unread-recents-second",
-      objectiveId: secondId,
-      startUnix: 30
-    }], getFocusAccountSession());
-    cleanups.push(async () => { await secondSave; });
-    expect(uiState.getState(UIState.recentFocusItems)).toEqual([
-      expect.objectContaining({ id: secondId }),
-      expect.objectContaining({ id })
-    ]);
-    expect(sending.writes.some((write) => write.id === `kv:${Resource.uiState}`)).toBe(false);
-
-    const receiving = recordWrites();
-    if (switchAccount) {
-      cleanups.push(await connectDatafnRemote("user:test-unread-recents-receiving", receiving.observe));
-      await vi.waitFor(() => expect(canSaveFocus(true)).toBe(true));
-    }
-    holdRecents = false;
-    response.release();
-    await Promise.all(readState.mock.results.map(({ value }) => value));
-    await secondSave;
-    if (switchAccount) {
-      expect(await datafn.kv.get(Resource.uiState)).toBeNull();
-      expect(receiving.writes).toEqual([]);
-    } else {
-      await vi.waitFor(async () => {
-        expect(await datafn.kv.get(Resource.uiState)).toMatchObject({
-          [UIState.recentFocusItems]: [
-            expect.objectContaining({ id: secondId }),
-            expect.objectContaining({ id }),
-            ...saved
-          ]
-        });
-      });
-    }
-  }
-);
-
 describe("creating a Focus picker objective", () => {
   let FocusItemList: typeof import("./elements/focusitem/FocusItemList.svelte").default;
 
@@ -545,7 +452,7 @@ describe("creating a Focus picker objective", () => {
       await vi.waitFor(() => expect(createPickerObjective.getMockImplementation()).toBeDefined());
       const saving = createPickerObjective(new CustomEvent("createObjective", { detail: "Test picker objective" }));
       cleanups.push(async () => { await saving; });
-      await vi.waitFor(() => expect(inserting).toHaveBeenCalled());
+      await vi.waitFor(() => expect(inserting).toHaveBeenCalledOnce());
       const id = inserting.mock.calls[0][0];
 
       if (switchAccount) {

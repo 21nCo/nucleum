@@ -1508,35 +1508,21 @@ export const focusItemsStore = new FocusItemsStore((id) =>
   lastActiveObjectiveIdForEditing.set(id)
 );
 
-let pendingRecents: { account: FocusAccountSession; items: Parameters<FocusItemsStore["refreshRecents"]>[0] } | undefined;
-
 /** Updates recents immediately for the account session that saved the logs. */
-async function addToRecentFocusItems(
+function addToRecentFocusItems(
   logs: ISessionLogCapture[],
   account: FocusAccountSession
 ) {
   if (account !== getFocusAccountSession()) return;
-  const newEntries = logs.flatMap(({ objectiveId, taskId, startUnix }) =>
-    objectiveId && !taskId ? [{ id: objectiveId, startUnix }] : []
-  );
-  const pending = pendingRecents?.account === account ? pendingRecents : undefined;
-  let items = [...newEntries, ...(pending?.items ?? uiState.getState(UIState.recentFocusItems) ?? [])]
+  const newEntries = logs
+    .filter((x) => x.objectiveId && !x.taskId)
+    .map((log) => ({
+      id: log.objectiveId,
+      startUnix: log.startUnix
+    }));
+  const items = [...newEntries, ...(uiState.getState(UIState.recentFocusItems) ?? [])]
     .filter(removeDuplicatesFilter)
     .slice(0, 15);
-  if (pending || !uiState.hasRead) {
-    const batch = pending ?? (pendingRecents = { account, items });
-    batch.items = items;
-    const read = pending ? undefined : uiState.readState(UIState.recentFocusItems);
-    uiState.updateLocal({ [UIState.recentFocusItems]: items });
-    if (!read) return;
-    const saved = await read.catch((error) => {
-      logger.error({ at: "readRecentFocusItems", error });
-      return null;
-    });
-    if (pendingRecents === batch) pendingRecents = undefined;
-    if (saved === null || account !== getFocusAccountSession()) return;
-    items = [...batch.items, ...(saved ?? [])].filter(removeDuplicatesFilter).slice(0, 15);
-  }
   const save = uiState.modify({ [UIState.recentFocusItems]: items }, { saveImmediately: true });
   if (account === getFocusAccountSession()) void focusItemsStore.refreshRecents(items);
   return save;
