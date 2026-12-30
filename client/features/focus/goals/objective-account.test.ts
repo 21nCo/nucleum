@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import type { IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
-import { ObjectiveStatus, ObjectiveType, type IObjective } from "@nucleum/features/focus/goals/goal.type";
+import { ObjectiveStatus, ObjectiveType, type IObjective, type IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
 import { updateObjectiveParent } from "@nucleum/features/focus/goals/goal.utils";
 import SubGoalsPanel from "@nucleum/features/focus/goals/sub/SubGoalsPanel.svelte";
 import { canSaveFocus } from "@nucleum/features/focus/preferences.store";
@@ -33,6 +33,14 @@ vi.mock("@21n/ui/compositions/nestedList/NestedList.svelte", () => ({
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   addFromNestedList.mockReset();
+});
+
+const thumb = (id: string): IObjectiveThumb => ({
+  id,
+  type: ObjectiveType.INDEFINITE,
+  status: ObjectiveStatus.NOT_STARTED,
+  createdAt: new Date(0),
+  updatedAt: new Date(0)
 });
 
 /** Names what a request does, such as `read objective:a` or `relate objective:b`. */
@@ -68,11 +76,9 @@ async function connectStartingAccount(name: string) {
       requested();
       await released;
     }
-    if (steps.includes(SOURCE_READ)) {
-      return Response.json({
-        ok: true,
-        result: { data: [{ id: MOVED, parentId: OLD_PARENT, children: [] }], nextCursor: null }
-      });
+    if (steps[0]?.startsWith("read all under")) {
+      const data = steps.includes(SOURCE_READ) ? [{ id: MOVED, parentId: OLD_PARENT, children: [] }] : [];
+      return Response.json({ ok: true, result: { data, nextCursor: null } });
     }
   }));
   const objective = (id: string, parentId = "") => ({
@@ -133,7 +139,7 @@ describe("moving an objective", () => {
     const name = stage.replace(" ", "-");
     const starting = await connectStartingAccount(name);
     starting.holdAt(request);
-    const moving = updateObjectiveParent({ id: MOVED }, { id: NEW_PARENT });
+    const moving = updateObjectiveParent(thumb(MOVED), thumb(NEW_PARENT));
     cleanups.push(() => Promise.allSettled([moving]));
     await vi.waitFor(() => expect(starting.requested).toHaveBeenCalled());
 
@@ -149,7 +155,7 @@ describe("moving an objective", () => {
 
   it("saves the new parent and the sort order", async () => {
     const { writes } = await connectStartingAccount("new-parent");
-    expect(await updateObjectiveParent({ id: MOVED }, { id: NEW_PARENT })).toBe(true);
+    expect(await updateObjectiveParent(thumb(MOVED), thumb(NEW_PARENT))).toBe(true);
     expect(writes).toMatchObject([
       { operation: "unrelate", id: OLD_PARENT, relations: { children: [MOVED] } },
       { operation: "relate", id: NEW_PARENT, relations: { children: [MOVED] } },
@@ -160,15 +166,17 @@ describe("moving an objective", () => {
 
   it("removes the parent when it moves to the top level", async () => {
     await connectStartingAccount("top-level");
-    expect(await updateObjectiveParent({ id: MOVED })).toBe(true);
+    expect(await updateObjectiveParent(thumb(MOVED))).toBe(true);
     const [moved] = await readObjective({ id: MOVED });
     expect(moved.sortOrder).toBe(0);
     expect(moved.parentId ?? null).toBeNull();
   });
 
   it("throws when the save is refused", async () => {
-    await connectStartingAccount("refused");
-    await expect(updateObjectiveParent({ id: "objective:test-missing" })).rejects.toBeTruthy();
+    const { writes } = await connectStartingAccount("refused");
+    const missing = "objective:test-missing";
+    await expect(updateObjectiveParent(thumb(missing))).rejects.toThrow("DataFn mutation failed");
+    expect(writes).toMatchObject([{ operation: "merge", id: missing }]);
   });
 });
 
