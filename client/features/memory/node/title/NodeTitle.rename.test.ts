@@ -402,8 +402,10 @@ describe("Titles of a note open in several fields", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       mutate.mockImplementation(async ({ record }) => {
-        await new Promise<void>((resolve) => setTimeout(resolve, 3000));
-        stored = (record as { label: string }).label;
+        const response = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+        await response;
+        const label = (record as { label?: string }).label;
+        if (label !== undefined) stored = label;
         return {};
       });
       for (const label of ["Body one", "Body two"]) {
