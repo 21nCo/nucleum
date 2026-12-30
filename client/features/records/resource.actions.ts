@@ -197,25 +197,38 @@ export function copyBlockText<T extends { body: unknown; contentType: NodeType; 
 }
 
 type CopyEdits = Map<string, Set<() => Promise<unknown>>>;
-const runtimeCopyEdits = new WeakMap<NucleumDatafnRuntime, CopyEdits>();
-const bootstrapCopyEdits: CopyEdits = new Map();
+let copyEdits: CopyEdits = new Map();
+let editNamespace: string | undefined;
+let isWatchingEditNamespace = false;
 
 function resolveCopyEdits() {
-  const runtime = get(datafnRuntime);
-  if (!runtime) return bootstrapCopyEdits;
-  const edits = runtimeCopyEdits.get(runtime) ?? new Map();
-  runtimeCopyEdits.set(runtime, edits);
-  return edits;
+  if (!isWatchingEditNamespace) {
+    isWatchingEditNamespace = true;
+    datafn.subscribeClient?.(resolveCopyEdits);
+  }
+  const namespace = datafn.currentNamespace();
+  if (namespace !== editNamespace) {
+    editNamespace = namespace;
+    copyEdits = new Map();
+  }
+  return copyEdits;
 }
 
-function copyEditKey(id: IRecordId) {
-  return JSON.stringify([datafn.currentNamespace(), id.toString()]);
+/** Captures the account session and record at input time for a deferred save. */
+export function captureCopyEditOwner(getId: () => IRecordId | undefined) {
+  const edits = resolveCopyEdits();
+  const id = getId()?.toString();
+  return () => {
+    if (edits !== resolveCopyEdits() || id !== getId()?.toString()) {
+      throw new Error("The active account or record changed");
+    }
+  };
 }
 
 /** Lets Duplicate submit a draft from an editor before reading its record. */
 export function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
   const copyEdits = resolveCopyEdits();
-  const key = copyEditKey(id);
+  const key = id.toString();
   const edits = copyEdits.get(key) ?? new Set();
   edits.add(flush);
   copyEdits.set(key, edits);
@@ -232,23 +245,26 @@ export function trackCopyEdit<T>(id: IRecordId, save: Promise<T>): Promise<T> {
   return save;
 }
 
-/** Debounces an editor save and makes its unsent draft available to Duplicate. */
+/** Owns an editor's latest input until it saves, is replaced, or the editor disposes it. */
 export function createCopyEditDraft<T>(
   getId: () => IRecordId | undefined,
   save: (value: T) => Promise<unknown>,
   delay?: number
 ) {
   type Edit = {
-    runtime: NucleumDatafnRuntime | null;
-    key: string | undefined;
-    draft?: { value: T };
+    registry: CopyEdits;
+    id?: string;
+    assertOwner: () => void;
+    value: T;
+    isSuperseded?: () => boolean;
+    pending: boolean;
+    running: boolean;
     saving?: Promise<unknown>;
     release?: () => void;
   };
   let edit: Edit | undefined;
-  const delayed = debouncer(() => {
-    void flush().catch((error) => logger.error({ at: "createCopyEditDraft", error }));
-  }, delay ?? 0);
+  const report = (error: unknown) => logger.error({ at: "createCopyEditDraft", error });
+  const delayed = debouncer(() => { void flush().catch(report); }, delay ?? 0);
 
   function cancel() {
     delayed.cancel();
@@ -256,51 +272,63 @@ export function createCopyEditDraft<T>(
     edit = undefined;
   }
 
-  function currentKey() {
-    const id = getId();
-    return id ? copyEditKey(id) : undefined;
+  async function drain(active: Edit) {
+    while (active === edit && active.pending && !active.isSuperseded?.()) {
+      active.pending = false;
+      try {
+        active.assertOwner();
+        await save(active.value);
+      } catch (error) {
+        if (!active.pending && !active.isSuperseded?.()) throw error;
+      }
+    }
+    if (active === edit) cancel();
   }
 
-  /** Keeps a failed save registered until the editor replaces or discards its draft. */
   async function flush(active = edit) {
-    while (active && active === edit) {
-      if (active.runtime !== get(datafnRuntime) || active.key !== currentKey()) return cancel();
-      delayed.cancel();
-      const draft = active.draft;
-      if (draft) {
-        active.draft = undefined;
-        const previous = active.saving?.catch(() => undefined) ?? Promise.resolve();
-        active.saving = previous.then(() => {
-          if (edit === active && active.runtime === get(datafnRuntime) && active.key === currentKey()) {
-            return save(draft.value);
-          }
-        });
-      }
-      const saving = active.saving;
-      try {
-        await saving;
-      } catch (error) {
-        if (active === edit && !active.draft && active.saving === saving) throw error;
-      }
-      if (active === edit && !active.draft && active.saving === saving) return cancel();
+    if (!active || active !== edit) return;
+    if (active.isSuperseded?.()) return cancel();
+    delayed.cancel();
+    active.assertOwner();
+    if (active.pending && !active.running) {
+      active.running = true;
+      active.saving = Promise.resolve().then(() => drain(active)).finally(() => {
+        active.running = false;
+      });
     }
+    await active.saving;
   }
 
   return {
-    schedule(value: T) {
-      const id = getId();
-      const key = id ? copyEditKey(id) : undefined;
-      const runtime = get(datafnRuntime);
-      if (!edit || edit.key !== key || edit.runtime !== runtime) {
+    schedule(value: T, isSuperseded?: () => boolean) {
+      const id = getId()?.toString();
+      const registry = resolveCopyEdits();
+      if (!edit || edit.id !== id || edit.registry !== registry) {
         cancel();
-        const active: Edit = { key, runtime };
+        const active: Edit = {
+          registry, id, assertOwner: captureCopyEditOwner(getId), value,
+          pending: false, running: false
+        };
         if (id) active.release = registerCopyEdit(id, () => flush(active));
         edit = active;
       }
-      edit.draft = { value };
+      edit.value = value;
+      edit.isSuperseded = isSuperseded;
+      edit.pending = true;
       if (delay !== undefined) delayed();
     },
     flush: () => flush(),
+    retry() {
+      if (edit && !edit.running) edit.pending = true;
+      return flush();
+    },
+    dispose() {
+      const active = edit;
+      if (!active?.pending && !active?.running) return cancel();
+      void flush().catch(report).finally(() => {
+        if (edit === active) cancel();
+      });
+    },
     cancel
   };
 }
@@ -859,11 +887,11 @@ export class ResourceActions<T extends IActionableResource> {
         icon: resolveResourceActionIcon(ResourceActionType.DUPLICATE),
         callback: async () => {
           try {
-            const namespace = datafn.currentNamespace();
             const runtime = get(datafnRuntime);
-            const edits = resolveCopyEdits().get(copyEditKey(this.resource.id)) ?? [];
+            const registry = resolveCopyEdits();
+            const edits = registry.get(this.resource.id.toString()) ?? [];
             await Promise.all([...edits].map((flush) => flush()));
-            if (datafn.currentNamespace() !== namespace || get(datafnRuntime) !== runtime) {
+            if (resolveCopyEdits() !== registry || get(datafnRuntime) !== runtime) {
               throw new Error("The active account changed");
             }
             await copy();

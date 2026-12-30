@@ -57,7 +57,10 @@ export class ActiveObjectiveStore extends CollectibleStore<
   IObjective,
   IActiveObjective
 > {
-  private readonly modifiedFields = new Map<keyof IObjective, symbol>();
+  private readonly modifiedFields = new Map<keyof IObjective, {
+    confirmed: unknown;
+    pending: { revision: symbol; value: unknown }[];
+  }>();
 
   constructor(objectiveId: IRecordId) {
     super(objectiveId);
@@ -69,11 +72,16 @@ export class ActiveObjectiveStore extends CollectibleStore<
     const fields = Object.keys(val) as (keyof IObjective)[];
     const revision = Symbol();
     if (previous) {
-      fields.forEach((field) => this.modifiedFields.set(field, revision));
+      for (const field of fields) {
+        const changes = this.modifiedFields.get(field) ?? { confirmed: previous[field], pending: [] };
+        changes.pending.push({ revision, value: val[field] });
+        this.modifiedFields.set(field, changes);
+      }
       this.update((prev) => ({ ...prev, ...val }));
     }
+    let saved = false;
     try {
-      await trackCopyEdit(this.id, datafn.objective.mutate({
+      saved = await trackCopyEdit(this.id, datafn.objective.mutate({
         operation: "merge",
         id: this.id.toString(),
         record: pruneUndefined({
@@ -86,20 +94,36 @@ export class ActiveObjectiveStore extends CollectibleStore<
         system: params?.isModifyAsSystem
       }).then((result) => {
         if (result) assertDatafnMutationSucceeded(result);
+        return Boolean(result);
       }));
-    } catch (error) {
-      if (previous) this.update((current) => {
-        const rollback = fields
-          .filter((field) => this.modifiedFields.get(field) === revision && Object.is(current[field], val[field]))
-          .map((field) => [field, previous[field]]);
-        return { ...current, ...Object.fromEntries(rollback) };
-      });
-      throw error;
     } finally {
-      fields.forEach((field) => {
-        if (this.modifiedFields.get(field) === revision) this.modifiedFields.delete(field);
-      });
+      if (previous) this.settleEdits(fields, revision, saved);
     }
+  }
+
+  /** A confirmed write supersedes older drafts, while a refusal only removes itself. */
+  private settleEdits(fields: (keyof IObjective)[], revision: symbol, saved: boolean) {
+    const current = this.get();
+    const rollback = new Map<keyof IObjective, unknown>();
+    for (const field of fields) {
+      const changes = this.modifiedFields.get(field);
+      if (!changes) continue;
+      const latest = changes.pending.at(-1);
+      const index = changes.pending.findIndex((edit) => edit.revision === revision);
+      if (index < 0) continue;
+      if (saved) {
+        changes.confirmed = changes.pending[index].value;
+        changes.pending.splice(0, index + 1);
+      } else {
+        changes.pending.splice(index, 1);
+        if (latest?.revision === revision && Object.is(current[field], latest.value)) {
+          const remaining = changes.pending.at(-1);
+          rollback.set(field, remaining ? remaining.value : changes.confirmed);
+        }
+      }
+      if (!changes.pending.length) this.modifiedFields.delete(field);
+    }
+    if (rollback.size) this.set({ ...current, ...Object.fromEntries(rollback) });
   }
 
   async init(

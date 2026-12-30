@@ -42,7 +42,7 @@
       save?.(label)
   );
   onDestroy(() => {
-    if (isAutosaveDraft) saveLabel();
+    if (isAutosaveDraft) labelDraft.dispose();
     else labelDraft.cancel();
   });
 

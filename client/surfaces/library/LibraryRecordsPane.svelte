@@ -285,7 +285,7 @@
       $recordPager.isLoading ||
       !$recordPager.hasMore ||
       displayedData.length === 0 ||
-      displayedData.length >= displayedTotalCount
+      (listCount !== undefined && displayedData.length >= listCount)
     ) {
       return;
     }
@@ -349,6 +349,16 @@
       { initialData: {} as Record<string, number> }
     );
   });
+  const countNamespace = $derived($datafnRuntime?.namespace ?? datafn.currentNamespace());
+  let lastCount = $state.raw<{ query: typeof countQuery; namespace: string | undefined; total: number }>();
+  const listCount = $derived(
+    $countStore.loading || $countStore.error ? undefined : $countStore.data?.[countQuery.resource]
+  );
+  $effect(() => {
+    if (listCount !== undefined) {
+      lastCount = { query: countQuery, namespace: countNamespace, total: listCount };
+    }
+  });
   const displayedData = $derived(
     isSearchActive
       ? isSearchResultPending
@@ -368,12 +378,16 @@
       ? isSearchResultPending
         ? 0
         : totalCountAfterFilter
-      : ($countStore.data?.[countQuery.resource] ?? 0)
+      : listCount ?? (
+        lastCount?.query === countQuery && lastCount.namespace === countNamespace
+          ? Math.max(lastCount.total, displayedData.length)
+          : undefined
+      )
   );
   const displayedIsInitialLoading = $derived(
     isSearchActive
       ? isRefreshing || isSearchResultPending
-      : $recordStore.loading && ($recordStore.data ?? []).length === 0
+      : $recordStore.loading && pagedRecords.length === 0
   );
   const displayedIsRefreshingTotalCount = $derived(
     isSearchActive
@@ -962,8 +976,7 @@
           accessPoint === ResourceAccessPoint.BROWSER
             ? Size.sm
             : Size.md}
-          isShowLoadingPulseAtTheEnd={displayedData.length <
-            displayedTotalCount &&
+          isShowLoadingPulseAtTheEnd={(listCount === undefined || displayedData.length < listCount) &&
             $recordPager.hasMore &&
             !searchQuery}
           arrangement={resolvedArrangement}
@@ -979,7 +992,7 @@
             if (
               isSearchActive &&
               displayedData.length > 0 &&
-              displayedData.length < displayedTotalCount
+              displayedData.length < totalCountAfterFilter
             ) {
               refresh(true);
             }

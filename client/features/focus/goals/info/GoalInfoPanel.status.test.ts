@@ -51,3 +51,34 @@ it("rolls back only the fields belonging to a refused objective save", async () 
   await expect(status).rejects.toThrow("Test status save refused");
   expect(objective.get()).toMatchObject({ status: "NOT_STARTED", label: "Newer title" });
 });
+
+it.each([
+  { latestFirst: false, firstSucceeds: false, expected: "NOT_STARTED" },
+  { latestFirst: true, firstSucceeds: false, expected: "NOT_STARTED" },
+  { latestFirst: true, firstSucceeds: true, expected: "IN_PROGRESS" }
+] as const)("restores the last saved status ($latestFirst, $firstSucceeds)", async ({
+  latestFirst, firstSucceeds, expected
+}) => {
+  const objective = new ActiveObjectiveStore("objective:test-overlapping-status");
+  objective.update((value) => ({ ...value, status: "NOT_STARTED" }));
+  const complete: Array<(succeeds: boolean) => void> = [];
+  mutate.mockImplementation(() => new Promise((resolve, reject) => {
+    complete.push((succeeds) => succeeds ? resolve({}) : reject(new Error("Test status refused")));
+  }));
+  const first = objective.modify({ status: "IN_PROGRESS" }).catch(() => undefined);
+  const latest = objective.modify({ status: "COMPLETED" }).catch(() => undefined);
+  expect(objective.get().status).toBe("COMPLETED");
+  if (latestFirst) {
+    complete[1](false);
+    await latest;
+    expect(objective.get().status).toBe("IN_PROGRESS");
+  }
+  complete[0](firstSucceeds);
+  await first;
+  if (!latestFirst) {
+    expect(objective.get().status).toBe("COMPLETED");
+    complete[1](false);
+    await latest;
+  }
+  expect(objective.get().status).toBe(expected);
+});

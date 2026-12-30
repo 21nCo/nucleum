@@ -19,6 +19,7 @@ import AnalyticsChartStandalone from "@nucleum/features/focus/analytics/page/Ana
 import LogsPane from "@nucleum/features/focus/logs/LogsPane.svelte";
 import CalendarColumnTasksPanel from "@nucleum/features/calendar/column/CalendarColumnTasksPanel.svelte";
 import { writeResourceCopy } from "@nucleum/features/records/resource.actions";
+import { PAGED_LIST_PAGE_SIZE } from "@nucleum/datafn/paged-list.store";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 import LibraryRecordsPane from "./LibraryRecordsPane.svelte";
 
@@ -348,6 +349,62 @@ it("shows a direct-cloud copy when refreshing the Library count fails", async ()
 
   await vi.waitFor(() => expect(failedCount).toHaveBeenCalled());
   expect(await screen.findByText("First (copy)")).toBeVisible();
+});
+
+it("keeps the Library mounted through a copy refresh and pages without a fresh count", async () => {
+  await disconnect();
+  const namespace = "user:test-library-copy-paging";
+  const startedPage = vi.fn();
+  const refusedCount = vi.fn();
+  let copyCommitted = false;
+  let countAvailable = false;
+  let finishPage = () => {};
+  const heldPage = new Promise<void>((resolve) => { finishPage = resolve; });
+  disconnect = await connectDatafnRemote(namespace, async (request) => {
+    const route = new URL(request.url).pathname;
+    if (route.endsWith("/transact")) copyCommitted = true;
+    if (!copyCommitted || !route.endsWith("/query")) return;
+    const query = await request.json();
+    if (query.resource !== "node") return;
+    if (query.count && !countAvailable) {
+      refusedCount();
+      return Response.json({ ok: false, error: { code: "INTERNAL", message: "Test count refused" } }, { status: 500 });
+    }
+    if (!query.count && !query.offset && !query.filters?.isStarred) {
+      startedPage();
+      await heldPage;
+    }
+  });
+  datafnRuntime.set({
+    namespace, mode: "sync-direct", product: Product.NUCLEUM,
+    storageDbName: null, remoteUrl: "https://datafn.test/datafn",
+    bootResources: [], backgroundResources: [], destroy: disconnect
+  });
+  const records = Array.from({ length: PAGED_LIST_PAGE_SIZE }, (_, index) => ({
+    id: `node:test-paged-${index}`, label: `Note ${index}`, contentType: NodeType.NODULAR_MARKDOWN
+  }));
+  await datafn.node.mutate(records.map((record) => ({ operation: "insert", id: record.id, record })));
+  showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+  const originalRow = await screen.findByText("Note 0");
+  await screen.findByText("Showing 50 of 50 nodes");
+
+  try {
+    await writeResourceCopy([{ ...records[0], id: "node:test-paged-copy", label: "Newest copy" }], [], []);
+    await vi.waitFor(() => expect(startedPage).toHaveBeenCalled());
+    expect.soft(originalRow).toBeVisible();
+  } finally {
+    finishPage();
+  }
+
+  await screen.findByText("Newest copy");
+  await vi.waitFor(() => expect(refusedCount).toHaveBeenCalled());
+  expect.soft(screen.queryByText("Showing 50 of 50 nodes")).toBeVisible();
+  scrollToEnd();
+  await vi.waitFor(() => expect(screen.getAllByText(/^Note \d+$/)).toHaveLength(50));
+
+  countAvailable = true;
+  await datafn.node.mutate({ operation: "merge", id: records[0].id, record: { label: "Updated note" } });
+  await screen.findByText("Showing 51 of 51 nodes");
 });
 
 const views = [

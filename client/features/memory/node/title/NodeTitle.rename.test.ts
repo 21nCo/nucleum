@@ -336,6 +336,71 @@ describe("Titles of a note open in several fields", () => {
     await new ResourceActions(store.get()).duplicate(copy)[0].callback?.();
     expect(await copy.mock.results[0]?.value).toBe("Current body title");
   });
+
+  function changeBodyTitle(text: string) {
+    typeInNote(text);
+    noteTitle.props.onChange?.(new CustomEvent("change", { detail: text }));
+  }
+
+  it("saves the third body title when the first write is slow", async () => {
+    showNote();
+    const duplicate = new ResourceActions(store.get()).duplicate(async () => stored)[0].callback!;
+    const finish = holdWrite();
+    changeBodyTitle("First body title");
+    const first = duplicate();
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    changeBodyTitle("Second body title");
+    const second = duplicate();
+    await settle();
+    changeBodyTitle("Third body title");
+    finish();
+    await Promise.all([first, second]);
+    await waitFor(() => expect(stored).toBe("Third body title"));
+  });
+
+  it("autosaves a newer body title after a top-bar rename remounts the editor", async () => {
+    showNote();
+    const finish = holdWrite();
+    const topBar = showTopBarTitle();
+    await type(topBar, "Top-bar title");
+    await fireEvent.keyDown(await field(topBar), { key: "Enter" });
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    changeBodyTitle("Newer body title");
+    finish();
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    await waitFor(() => expect(stored).toBe("Newer body title"), { timeout: 2000 });
+    expect(noteTitle.text).toBe("Newer body title");
+  });
+
+  it("does not send a queued body title through another account", async () => {
+    const { datafn } = await import("@nucleum/datafn/datafn.store");
+    const namespace = datafn.currentNamespace();
+    showNote();
+    const finish = holdWrite();
+    const copy = vi.fn(async () => {});
+    let pendingCopy: Promise<unknown> | undefined;
+    try {
+      const topBar = showTopBarTitle();
+      await type(topBar, "Top-bar title in original account");
+      await leave(topBar);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+      changeBodyTitle("Private title in original account");
+      pendingCopy = Promise.resolve(new ResourceActions(store.get()).duplicate(copy)[0].callback?.());
+      await settle();
+      await datafn.switchContext({ namespace: "user:test-title-other-account" });
+    } finally {
+      finish();
+    }
+    try {
+      await pendingCopy;
+      expect(copy).not.toHaveBeenCalled();
+      expect(mutate.mock.calls.map(([operation]) => operation.record)).toEqual([
+        expect.objectContaining({ label: "Top-bar title in original account" })
+      ]);
+    } finally {
+      await datafn.switchContext({ namespace: namespace ?? "signed-out" });
+    }
+  });
 });
 
 describe("Saving a side note from its overview", () => {

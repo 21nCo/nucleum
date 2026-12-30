@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { toExternalHttpUrl } from "@21n/shared-utils/url.utils";
   import DatePicker from "@21n/ui/elements/datetime/DatePicker.svelte";
@@ -201,6 +202,8 @@
 
   const propertyDraft = createCopyEditDraft(() => item?.id, propagateChange, 1500);
   const ratingDraft = createCopyEditDraft(() => item?.id, propagateChange);
+  onDestroy(propertyDraft.dispose);
+  onDestroy(ratingDraft.dispose);
 
   function updateRating(value: number) {
     _value = value;

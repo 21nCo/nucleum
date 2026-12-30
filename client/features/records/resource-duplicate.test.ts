@@ -418,6 +418,30 @@ describe("Duplicate resource", () => {
       expect(save.mock.calls).toEqual([["Refused property value"], ["Newer property value"]]);
     });
 
+    it.each(["sync", "local-only"] as const)(
+      "flushes the same account's pending draft after changing runtime from %s",
+      async (mode) => {
+        await seedNote();
+        const original = get(datafnRuntime)!;
+        datafnRuntime.set({ ...original, mode });
+        const editor = createCopyEditDraft(() => note.id, async (label: string) => {
+          assertDatafnMutationSucceeded(await datafn.node.mutate({
+            operation: "merge", id: note.id, record: { label }
+          }));
+        }, 30_000);
+        editor.schedule("Typed before reconnecting");
+        datafnRuntime.set({ ...original, mode: mode === "sync" ? "local-only" : "sync" });
+        try {
+          const copy = vi.fn(async () => (await datafn.node.select(note.id, { metadata: noteMetadata }))?.label);
+          await new ResourceActions(note as INode).duplicate(copy)[0].callback?.();
+          expect(await copy.mock.results[0]?.value).toBe("Typed before reconnecting");
+        } finally {
+          editor.cancel();
+          datafnRuntime.set(original);
+        }
+      }
+    );
+
     it.each([
       {
         body: "First<div><b>Second</b> [Plan](resource=node:test-plan)</div>",

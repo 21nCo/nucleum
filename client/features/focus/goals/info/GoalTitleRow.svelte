@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { mount } from "@21n/ui/actions/mount.action";
@@ -76,6 +77,7 @@
   }
 
   const titleDraft = createCopyEditDraft(() => objective.id, saveDraft, 1000);
+  onDestroy(titleDraft.dispose);
 
   async function saveDraft(label: string) {
     status = {
@@ -99,11 +101,9 @@
     };
   }
 
-  async function handleLabelSave(e: CustomEvent<{ value?: string }>) {
-    const nextLabel = e.detail?.value ?? labelEditVal ?? "";
-    titleDraft.schedule(nextLabel);
+  async function handleLabelSave() {
     try {
-      await titleDraft.flush();
+      await titleDraft.retry();
     } catch {
       return;
     }
@@ -142,8 +142,8 @@
               onChange={(e) => titleDraft.schedule(e.detail)}
               onSave={handleLabelSave}
               onKeydown={({ detail }) => enterPress.press(detail)}
-              onEnter={(event) => {
-                if (enterPress.release()) void handleLabelSave(event);
+              onEnter={() => {
+                if (enterPress.release()) void handleLabelSave();
               }}
               onCancel={() => {
                 titleDraft.cancel();

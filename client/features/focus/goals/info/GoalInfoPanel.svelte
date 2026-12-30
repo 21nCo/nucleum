@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
@@ -83,6 +84,7 @@
 
   let descriptionSave = 0;
   const descriptionDraft = createCopyEditDraft(() => objective.id, saveDescription, 1000);
+  onDestroy(descriptionDraft.dispose);
 
   async function saveDescription({ description, save }: { description: IMarkdown; save: number }) {
     try {

@@ -96,7 +96,7 @@
   async function expandSideNote() {
     const originalNode = node;
     try {
-      await notesDraft.flush();
+      await notesDraft.retry();
     } catch {
       return;
     }
@@ -105,7 +105,7 @@
 
   onDestroy(() => {
     isClosed = true;
-    void notesDraft.flush().catch(() => notesDraft.cancel());
+    notesDraft.dispose();
   });
 
   /** Background level the panel's cards sit on. */

@@ -5,7 +5,7 @@
     ReadingWidth,
     resolveReadingWidth
   } from "@nucleum/features/memory/node/reading-width";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
     isNodeContentShownNarrow,
     isNodeSidePanelOpen
@@ -25,7 +25,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
-  import { createCopyEditDraft, ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { captureCopyEditOwner, createCopyEditDraft, ResourceActions } from "@nucleum/features/records/resource.actions";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import {
     bodyTitleKey,
@@ -134,9 +134,12 @@
    */
   let titleRevision = $state(0);
   let wasRenaming = false;
+  let isBodyTitleCurrent: (() => boolean) | undefined;
   $effect(() => {
     const isRenaming = !!$node.isInEditMode;
-    if (wasRenaming && !isRenaming) untrack(() => titleRevision++);
+    if (wasRenaming && !isRenaming && !isBodyTitleCurrent?.()) {
+      untrack(() => titleRevision++);
+    }
     wasRenaming = isRenaming;
   });
 
@@ -148,22 +151,34 @@
       .callback?.();
   }
 
-  const titleQueue = $derived(resolveTitleSaveQueue(node.id.toString()));
-  const titleDraft = createCopyEditDraft(() => node.id, async ({ label, sequence }: {
+  let lastBodySave: { id: string; sequence: number } | undefined;
+  const titleDraft = createCopyEditDraft(() => node.id, async ({ label, assertOwner }: {
     label: string;
-    sequence: number;
+    assertOwner: () => void;
   }) => {
-    if (titleQueue.isLatest(sequence)) {
-      const originalNode = node;
-      await titleQueue.submit(label, (next) => originalNode.modify({ label: next })).save;
-    }
-  });
-  let observedTitleRevision: number | undefined;
+    const originalNode = node;
+    const id = node.id.toString();
+    const result = resolveTitleSaveQueue(id).submit(label, (next) => {
+      assertOwner();
+      return originalNode.modify({ label: next });
+    });
+    lastBodySave = { id, sequence: result.sequence };
+    await result.save;
+  }, 1000);
+  onDestroy(titleDraft.dispose);
 
-  async function finishTitleChange(revision: number) {
-    if (revision !== titleRevision) return;
-    if (observedTitleRevision !== revision) return node.modify({ label: ($node.label ?? "").trim() });
-    await titleDraft.flush();
+  function changeBodyTitle(label: string) {
+    const id = node.id.toString();
+    const queue = resolveTitleSaveQueue(id);
+    const sequence = queue.latestSequence;
+    const isCurrent = () => node.id.toString() === id && (
+      queue.isLatest(sequence) || (lastBodySave?.id === id && queue.isLatest(lastBodySave.sequence))
+    );
+    isBodyTitleCurrent = isCurrent;
+    titleDraft.schedule({
+      label: label.trim(),
+      assertOwner: captureCopyEditOwner(() => node.id)
+    }, () => !isCurrent());
   }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
@@ -353,7 +368,6 @@
                       >
                         {#if !isReadOnlyMode}
                           {#key titleRevision}
-                            {@const revision = titleRevision}
                             <TextInput
                               id={`title-${$node.id}`}
                               size={Size.xl}
@@ -362,14 +376,7 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onChange={(e) => {
-                                observedTitleRevision = revision;
-                                titleDraft.schedule({
-                                  label: (e.detail ?? "").trim(),
-                                  sequence: titleQueue.latestSequence
-                                });
-                              }}
-                              onDebouncedChange={() => finishTitleChange(revision)}
+                              onChange={(e) => changeBodyTitle(e.detail ?? "")}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {
