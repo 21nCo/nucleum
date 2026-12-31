@@ -950,6 +950,10 @@ describe("the failed state a file display reads", () => {
 });
 
 describe("the failed state a file display reads, with the account's FileFn client", () => {
+  afterEach(() => {
+    vi.doUnmock("@nucleum/datafn/datafn.store");
+  });
+
   function cloudAccount(userId: string): UserAccount {
     return {
       dataMode: UserDataMode.CLOUD,
@@ -980,13 +984,24 @@ describe("the failed state a file display reads, with the account's FileFn clien
         ...actual,
         createFileFnClient: (config: { baseUrl: string }) => {
           sdk.created.push(config.baseUrl);
+          const { client } = createClient(["ok"]);
           return {
-            ...createClient(["ok"]).client,
-            getPendingLocalDescriptor: async () => {
+            ...client,
+            uploadFile: (input: UploadInput) => {
               sdk.replayed.push(config.baseUrl);
-              return null;
+              return client.uploadFile(input);
             }
           };
+        }
+      };
+    });
+    vi.doMock("@nucleum/datafn/datafn.store", async () => {
+      const { writable } = await import("svelte/store");
+      return {
+        datafnRuntime: writable(null),
+        datafn: {
+          currentNamespace: () => "user:user-a",
+          file: { query: async () => ({ data: [{ fileId: FILE_ID }] }) }
         }
       };
     });
@@ -998,6 +1013,11 @@ describe("the failed state a file display reads, with the account's FileFn clien
     account.set(cloudAccount("user-a"));
     files.startAccountUploadReplay();
     await vi.waitFor(() => expect(sdk.created).toHaveLength(1));
+    const { datafnRuntime } = await import("@nucleum/datafn/datafn.store");
+    datafnRuntime.set({
+      namespace: "user:user-a",
+      remoteUrl: sdk.created[0].replace(/\/files$/, "/datafn")
+    } as NonNullable<Parameters<typeof datafnRuntime.set>[0]>);
     return { queue, fileUrl, account, sdk };
   }
 

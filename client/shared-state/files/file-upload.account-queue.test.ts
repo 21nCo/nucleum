@@ -775,14 +775,126 @@ describe("files a signed-in cloud account captures offline", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "keeps an upload in its original scope when connectivity drops during client binding (DataFn moved: %s)",
+    async (movesData) => {
+      await openData("user-a");
+      const region = deferred<"useast">();
+      const getStorage = clientStorage.get.bind(clientStorage);
+      vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+        key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+      );
+      const user = cloudAccount("user-a");
+      account.set({ ...user, userInfo: { ...user.userInfo!, region: undefined } });
+      const pending = capturePhoto();
+      const rejection = movesData
+        ? expect(pending).rejects.toMatchObject({ name: "AbortError" })
+        : undefined;
+
+      isOnline = false;
+      if (movesData) await openData("user-b");
+      region.resolve("useast");
+
+      if (movesData) {
+        await rejection;
+        expect((await datafn.file.query({})).data).toEqual([]);
+        expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]);
+        return;
+      }
+      const record = await pending;
+      expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
+      expect(opfs.list(ACCOUNT_QUEUE)).toEqual([`queued_${record.fileId}`]);
+      expect(await resolveFileUrl(record.fileId, "full")).toBe("blob:queued");
+      expect(sdk.started).toEqual([]);
+
+      await openData("user-a");
+      goOnline();
+      await vi.waitFor(() => expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]));
+      expect(sdk.uploads).toEqual([
+        expect.objectContaining({ fileId: record.fileId })
+      ]);
+    }
+  );
+
+  it("keeps the original DataFn authority when the first FileFn bind moves regions", async () => {
+    await openData("user-a");
+    const region = deferred<"euwest">();
+    const getStorage = clientStorage.get.bind(clientStorage);
+    vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+      key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+    );
+    const user = cloudAccount("user-a");
+    account.set({ ...user, userInfo: { ...user.userInfo!, region: undefined } });
+    const capture = capturePhoto();
+    const rejected = expect(capture).rejects.toMatchObject({ name: "AbortError" });
+    isOnline = false;
+    authority.url = "https://account-euwest-dev.nucleum.app/datafn";
+    await openData("user-a");
+    region.resolve("euwest");
+
+    await rejected;
+    expect((await datafn.file.query({})).data).toEqual([]);
+    expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]);
+    expect(sdk.started).toEqual([]);
+  });
+
+  it("checks the original account generation between DataFn writes for two offline captures", async () => {
+    await openData("user-a");
+    const region = deferred<"useast">();
+    const getStorage = clientStorage.get.bind(clientStorage);
+    vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+      key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+    );
+    const user = cloudAccount("user-a");
+    const restoring = {
+      ...user,
+      userInfo: { ...user.userInfo!, region: undefined }
+    };
+    account.set(restoring);
+    const staged = deferred<void>();
+    const resume = deferred<void>();
+    const stage = OPFSStore.prototype.stagePendingUpload;
+    vi.spyOn(OPFSStore.prototype, "stagePendingUpload").mockImplementation(
+      async function (this: InstanceType<typeof OPFSStore>, pending) {
+        await stage.call(this, pending);
+        if (pending.fileName === "second.png") {
+          staged.resolve();
+          await resume.promise;
+        }
+      }
+    );
+    const first = capturePhoto();
+    const second = fileUpload.uploadFileV2(
+      "image/png",
+      "second.png",
+      new Blob(["second photo"], { type: "image/png" })
+    );
+    const rejected = expect(second).rejects.toMatchObject({ name: "AbortError" });
+    isOnline = false;
+    region.resolve("useast");
+
+    await staged.promise;
+    const saved = await first;
+    expect((await savedRecord(saved.id))?.fileId).toBe(saved.fileId);
+    account.set(cloudAccount("user-b"));
+    account.set(restoring);
+    resume.resolve();
+
+    await rejected;
+    expect((await datafn.file.query({})).data).toEqual([
+      expect.objectContaining({ id: saved.id, fileId: saved.fileId })
+    ]);
+    expect(opfs.list(ACCOUNT_QUEUE)).toEqual([`queued_${saved.fileId}`]);
+  });
+
   it("leaves at the old authority a capture whose torn-down real FileFn client sent its upload request", async () => {
     const passes = trackReplayPasses();
     const atA = resolveFileFnBaseUrl("useast");
     const inits: { url: string; key: unknown }[] = [];
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
       if (!url.endsWith("/upload/init")) return new Response("{}");
-      const { idempotencyKey } = JSON.parse(String(init?.body));
-      inits.push({ url, key: idempotencyKey });
+      const key = new Headers(init?.headers).get("x-idempotency-key");
+      inits.push({ url, key });
       return new Promise((_, reject) => {
         const { signal } = init!;
         signal!.addEventListener("abort", () => reject(signal!.reason));

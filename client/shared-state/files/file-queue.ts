@@ -1,6 +1,8 @@
 import {
   FileFnHttpError,
   OPFSStore,
+  UPLOAD_RECONCILE_FAILED_ERROR,
+  UPLOAD_SESSION_ENDED_ERROR,
   type FileFnClient,
   type PendingUpload,
   type UploadResult
@@ -109,6 +111,7 @@ const FAILED_PREFIX = "failed-";
  * it again (see retryFailedQueuedFile).
  */
 const RETRY_PREFIX = "retry-";
+const UPLOAD_ATTEMPT_PREFIX = "upload-attempt-";
 const MAKE = { create: true };
 /** The generation of a file no restore wrote. */
 const BASE_GENERATION = "base";
@@ -1385,8 +1388,10 @@ async function readQueueRevision(dir: string) {
   for (const name of await listEntryNames(dir)) {
     const entry = await getEntryDir(dir, name, true);
     if (!entry) continue;
-    const { generation, isPublished } = readMarks(await readNames(entry));
-    revision.set(name, `${generation}:${isPublished}`);
+    const names = await readNames(entry);
+    const { generation, isPublished } = readMarks(names);
+    const attempt = readUploadAttempt(names, generation);
+    revision.set(name, `${generation}:${isPublished}:${attempt}`);
   }
   return revision;
 }
@@ -1400,7 +1405,8 @@ async function copyEntry(dir: string, entryName: string, isWhole = false) {
   try {
     const entry = await getEntryDir(dir, entryName, true);
     const names = await readNames(entry);
-    if (!entry || !readMarks(names).isPublished) return undefined;
+    const { generation, isPublished } = readMarks(names);
+    if (!entry || !isPublished) return undefined;
     const pending = await readPendingStrict(entry, names);
     if (!pending) return undefined;
     const thumbnail = await readThumbnail(entry);
@@ -1430,7 +1436,10 @@ async function copyEntry(dir: string, entryName: string, isWhole = false) {
       contentType: pending.mimeType,
       policy: pending.policy,
       createdAt: pending.createdAt,
-      retryCount: pending.retryCount,
+      retryCount: Math.max(
+        pending.retryCount,
+        readUploadAttempt(names, generation)
+      ),
       data: uploaded ? new Uint8Array() : new Uint8Array(pending.fileData),
       uploadedVersionId: uploaded,
       thumbnail: thumbnail && {
@@ -1547,6 +1556,18 @@ function readMarks(names: readonly string[]) {
       (names.includes(THUMBNAIL_SENT_FILE) ||
         !names.some((name) => name.startsWith(THUMBNAIL_PREFIX)))
   };
+}
+
+/** Reads the latest attempt recorded for this entry generation. */
+function readUploadAttempt(names: readonly string[], generation: string) {
+  const prefix = `${UPLOAD_ATTEMPT_PREFIX}${generation}~`;
+  let attempt = 0;
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const next = Number(name.slice(prefix.length));
+    if (Number.isSafeInteger(next) && next > attempt) attempt = next;
+  }
+  return attempt;
 }
 
 /**
@@ -2690,10 +2711,10 @@ type ReplayPass = {
  * upload sends a fixed `fileId` and an idempotency key, so a replay that a
  * reload or a closed tab interrupted, or that ran in two tabs without Web
  * Locks, continues the same upload session instead of making another file
- * version; a session another replay already completed counts as uploaded
- * once FileFn has the file. A file stays queued while its upload fails, for
- * the next replay (reconnect or next client), and a pass stops when its
- * client's signal aborts. A pass that fails still runs the one requested
+ * version; a keyed init can recover the recorded version of a session
+ * another replay already completed. A failed upload stays queued for the
+ * next replay (reconnect or next client), and a pass stops when its client's
+ * signal aborts. A pass that fails still runs the one requested
  * meanwhile, and one that left files to upload while online is retried a
  * few times at growing delays. An upload starts only while the device is
  * online, checked in the same step, so a client never stages it offline.
@@ -3753,12 +3774,13 @@ async function discardAccountEntry(
 async function uploadEntry(
   pass: ReplayPass,
   pending: PendingUpload & { fileId: string },
+  generation: string,
   mark?: StartMark
 ) {
   pass.isSynced = false;
-  const { client, references } = pass.request;
+  const { references } = pass.request;
   const entryName = pending.uploadSessionId;
-  const result = await uploadQueuedFile(client, pass.store, pending, mark);
+  const result = await uploadQueuedFile(pass, pending, generation, mark);
   if (!references) {
     const sent = await sendAccountThumbnail(pass, entryName, result);
     if (!sent || sent === "unread") throw new Error("Thumbnail unsent");
@@ -3784,7 +3806,7 @@ async function uploadOrMarkFailed(
   mark?: StartMark
 ): Promise<UploadResult | null> {
   try {
-    return await uploadEntry(pass, pending, mark);
+    return await uploadEntry(pass, pending, marks.generation, mark);
   } catch (error) {
     if (!(error instanceof RejectedUploadError)) throw error;
     const { status, code } = error.rejection;
@@ -3924,32 +3946,61 @@ function assertSendable(mark?: StartMark) {
 }
 
 /**
- * FileFn codes of a session that can no longer upload the file: it expired
- * or was aborted, it completed with a size other than the bytes sent, or its
+ * FileFn codes of a session that can no longer upload the file: it was
+ * aborted, it completed with a size other than the bytes sent, or its
  * idempotency key is held for another payload. FileFn returns the same
  * session, or the same conflict, for every request with its key.
  */
 const ENDED_SESSION_CODES = new Set([
-  "FILEFN_UPLOAD_EXPIRED",
   "FILEFN_UPLOAD_ABORTED",
   "FILEFN_UPLOAD_SIZE_MISMATCH",
   "FILEFN_IDEMPOTENCY_CONFLICT"
 ]);
 
+/** Recognizes FileFn's explicit refusal of a completed session's version read. */
+function isCompletedVersionMissing(error: Error & { code: unknown }) {
+  const cause = error.cause;
+  if (
+    error.code !== UPLOAD_RECONCILE_FAILED_ERROR ||
+    !(cause instanceof FileFnHttpError) ||
+    cause.status !== 404 ||
+    cause.code !== "FILEFN_NOT_FOUND"
+  ) {
+    return false;
+  }
+  const message = (cause.body as { error?: { message?: string } } | undefined)
+    ?.error?.message;
+  return message === "Version not found" || message === "File not found";
+}
+
 /**
  * Uploads a queued file under its `fileId`. The idempotency key carries the
  * entry's session count, which a session that ended (see
- * ENDED_SESSION_CODES) advances, so the next upload, a replay's or, after a
- * rejection for good, a Retry's, starts a new session instead of meeting the
- * ended one again.
+ * ENDED_SESSION_CODES) or a confirmed missing version advances. Each tab
+ * that confirms the same attempt writes the same marker, so a late response
+ * cannot skip an attempt that another tab already started.
  */
 async function uploadQueuedFile(
-  client: FileFnClient,
-  store: OPFSStore,
+  { dir, request: { client } }: ReplayPass,
   pending: PendingUpload & { fileId: string },
+  generation: string,
   mark?: StartMark
 ): Promise<UploadResult> {
-  const key = `${pending.uploadSessionId}:${pending.retryCount}`;
+  const entry = await getEntryDir(dir, pending.uploadSessionId, true);
+  const names = await readNames(entry);
+  if (!entry || readMarks(names).generation !== generation) {
+    throw new DOMException("The queued file changed before upload", "AbortError");
+  }
+  const attemptNumber = Math.max(
+    pending.retryCount,
+    readUploadAttempt(names, generation)
+  );
+  const key = `${pending.uploadSessionId}:${attemptNumber}`;
+  const advanceKey = () =>
+    entry.getFileHandle(
+      `${UPLOAD_ATTEMPT_PREFIX}${generation}~${attemptNumber + 1}`,
+      MAKE
+    );
   const sent = sentRequests.get(client);
   const countSent = () => sent && (sent.get(key) ?? 0) + (sent.get("*") ?? 0);
   const sentBefore = countSent();
@@ -3974,16 +4025,19 @@ async function uploadQueuedFile(
   } catch (error) {
     const isUnsent = !isSending || (sent && countSent() === sentBefore);
     if (attempt && isUnsent) await mark?.undo(attempt);
-    if (!(error instanceof FileFnHttpError)) throw error;
-    if (error.code === "FILEFN_UPLOAD_ALREADY_COMPLETED") {
-      const file = await client.getFile(pending.fileId);
-      const versionId = file.currentVersionId;
-      if (typeof versionId === "string") {
-        return { fileId: pending.fileId, versionId };
+    if (!(error instanceof FileFnHttpError)) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        (error.code === UPLOAD_SESSION_ENDED_ERROR ||
+          isCompletedVersionMissing(error))
+      ) {
+        await advanceKey();
       }
+      throw error;
     }
     if (error.code && ENDED_SESSION_CODES.has(error.code)) {
-      await store.incrementRetryCount(pending.uploadSessionId);
+      await advanceKey();
     }
     if (isUploadRejectedForGood(error)) throw new RejectedUploadError(error);
     throw error;

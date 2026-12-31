@@ -258,8 +258,11 @@ type FileUploadInput = {
  * account or DataFn namespace other than the one the capture started in
  * fails the capture before its record is saved.
  */
-async function saveOnDevice(input: FileUploadInput, owner: FileFnOwner | null) {
-  const assertScope = captureDeviceScope(owner);
+async function saveOnDevice(
+  input: FileUploadInput,
+  owner: FileFnOwner | null,
+  assertScope = captureDeviceScope(owner)
+) {
   let { blob, contentType, fileName } = input;
   const artifacts: IFileProcessing["artifacts"] = {};
   if (isHeicFile(fileName, contentType)) {
@@ -436,7 +439,19 @@ async function stageOnDevice(
  * owner's client, or the delete is recorded for the owner's next client.
  */
 async function uploadThroughFileFn(owner: UploadOwner, input: FileUploadInput) {
+  const assertCaptureScope = captureDeviceScope(owner);
+  const runtime = get(datafnRuntime);
+  const initialRemoteUrl =
+    runtime?.namespace === owner.namespace ? runtime.remoteUrl : null;
   const owned = await getOwnedFileFnClient(owner);
+  if (isAppOffline()) {
+    const assertScope = () => {
+      assertCaptureScope();
+      assertDatafnOwner(owner, owned, initialRemoteUrl);
+    };
+    assertScope();
+    return saveOnDevice(input, owner, assertScope);
+  }
   const mode = resolveFileProcessingMode();
   const file =
     input.blob.type === input.contentType
@@ -499,7 +514,7 @@ async function uploadThroughFileFn(owner: UploadOwner, input: FileUploadInput) {
       artifacts: processing.artifacts
     });
     await confirmFileFnOwner(owner);
-    assertDatafnOwner(owner, owned);
+    assertDatafnOwner(owner, owned, initialRemoteUrl);
     const result = (await datafn.file.mutate({
       operation: "insert",
       id: input.id,
@@ -528,11 +543,14 @@ type UploadOwner = FileFnOwner & { namespace: string };
 
 /**
  * Throws an AbortError unless the owner's FileFn generation is current,
- * DataFn is in the owner's namespace, and DataFn's remote, when it has one,
- * is the account authority the file is stored at, so the record is never
- * saved in another account's data or synced to another region.
+ * DataFn is in the owner's namespace, and its current remote and any remote
+ * known before FileFn bound agree with the file's authority.
  */
-function assertDatafnOwner(owner: UploadOwner, owned: OwnedFileFnClient) {
+function assertDatafnOwner(
+  owner: UploadOwner,
+  owned: OwnedFileFnClient,
+  initialRemoteUrl: string | null
+) {
   assertFileFnOwner(owner);
   const runtime = get(datafnRuntime);
   if (
@@ -544,10 +562,11 @@ function assertDatafnOwner(owner: UploadOwner, owned: OwnedFileFnClient) {
       "AbortError"
     );
   }
+  const authority = owned.baseUrl.replace(/\/files\/?$/, "");
   if (
-    runtime.remoteUrl &&
-    runtime.remoteUrl.replace(/\/datafn\/?$/, "") !==
-      owned.baseUrl.replace(/\/files\/?$/, "")
+    [initialRemoteUrl, runtime.remoteUrl].some(
+      (url) => url && url.replace(/\/datafn\/?$/, "") !== authority
+    )
   ) {
     throw new DOMException(
       "DataFn syncs to another account authority than the file's",
