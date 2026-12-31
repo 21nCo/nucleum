@@ -77,9 +77,11 @@
       accessPointId,
       accessPointContext
     });
-    return triggerRef && isInNavigableItem(triggerRef)
-      ? withResourceActionKeys(menu)
-      : menu;
+    if (!triggerRef || !isInNavigableItem(triggerRef)) return menu;
+    const calendarOwnsDayKey =
+      accessPoint === ResourceAccessPoint.CALENDAR &&
+      triggerRef.closest("[data-calendar-day-key]");
+    return withResourceActionKeys(menu, calendarOwnsDayKey ? "d" : undefined);
   }
 </script>
 

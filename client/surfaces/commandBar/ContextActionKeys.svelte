@@ -2,6 +2,7 @@
 
 <script lang="ts">
   import { get } from "svelte/store";
+  import { on } from "svelte/events";
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import {
     findContextActionByKey,
@@ -10,7 +11,8 @@
   } from "@nucleum/surfaces/commandBar/super-bar";
   import {
     CONFIRMED_RESOURCE_ACTIONS,
-    isResourceActionKey,
+    highlightedMoveKeyEvent,
+    isReservedHighlightedItemKey,
     keyedContextActions,
     requestItemActions
   } from "@nucleum/features/records/resource-action-keys";
@@ -67,11 +69,17 @@
     event.stopPropagation();
   }
 
+  $effect(() =>
+    on(window, highlightedMoveKeyEvent, (event: Event) => {
+      onKeydown((event as CustomEvent<KeyboardEvent>).detail, true);
+    })
+  );
+
   /**
    * Runs the menu item whose single key was pressed, such as S to star, on
    * the highlighted list item, or without one on the open resource of the
-   * pane the user worked in last. A highlighted item takes every resource
-   * action letter, so one its menu does not offer does nothing. Keys are
+   * pane the user worked in last. A highlight reserves the original resource
+   * keys and takes I, M or D only when its menu offers the action. Keys are
    * ignored while typing, with a modifier held, or with a modal, dialog or
    * popover in front.
    * A failed action or save is logged, so the next press runs again, and a
@@ -79,10 +87,12 @@
    * runs after the open editor saves, and only if the resource still holds
    * the letters then.
    */
-  function onKeydown(event: KeyboardEvent) {
+  function onKeydown(event: KeyboardEvent, highlightedMoveOnly = false) {
     if ($context.embed === Embed.HANDSET || !isPlainPageKey(event)) return;
     const { entry, isHighlightedItem, isCurrent } = resolveKeyTarget();
-    if (isHighlightedItem && isResourceActionKey(event.key)) claimKey(event);
+    if (highlightedMoveOnly && !isHighlightedItem) return;
+    if (isHighlightedItem && isReservedHighlightedItemKey(event.key))
+      claimKey(event);
     if (!entry) return;
     let menu;
     try {
@@ -95,7 +105,7 @@
       hasActionHandler: Boolean(entry.onAction)
     });
     const action = findContextActionByKey(actions, event.key);
-    if (!action) return;
+    if (!action || (highlightedMoveOnly && action.item.value !== "moveTo")) return;
     claimKey(event);
     const value = action.item.value;
     const report = (error: unknown) =>

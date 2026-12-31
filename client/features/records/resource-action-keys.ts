@@ -4,6 +4,8 @@ import type {
   IContextMenuItem
 } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
+import { resolveHighlightedItem } from "@21n/ui/actions/itemNavigation.action";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import {
@@ -17,11 +19,7 @@ import {
 } from "@nucleum/shell/topNav/contextZone/context-actions";
 import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 
-/**
- * Menu item values that run with a single key while a resource is open or its
- * list item is highlighted.
- */
-export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
+const reservedHighlightedItemKeys = {
   star: "s",
   [ResourceActionType.EDIT]: "e",
   [ResourceActionType.TOGGLE_READ_MODE]: "r",
@@ -35,6 +33,17 @@ export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
   [ResourceActionType.DELETE]: KeyboardKey.BACKSPACE,
   [ResourceActionType.RESTORE]: KeyboardKey.BACKSPACE,
   [ResourceActionType.UNLINK]: "u"
+};
+
+/**
+ * Menu item values that run with a single key while a resource is open or its
+ * list item is highlighted.
+ */
+export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
+  ...reservedHighlightedItemKeys,
+  rename: "i",
+  moveTo: "m",
+  duplicate: "d"
 };
 
 /** Menu item values whose key asks for confirmation before running. */
@@ -56,9 +65,9 @@ export function resolveResourceActionKey(
     : undefined;
 }
 
-/** Whether a pressed key is one of the resource action keys. */
-export function isResourceActionKey(key: string) {
-  return Object.values(RESOURCE_ACTION_KEYS).some(
+/** Whether a highlight reserves this key even when its menu has no matching action. */
+export function isReservedHighlightedItemKey(key: string) {
+  return Object.values(reservedHighlightedItemKeys).some(
     (actionKey) => actionKey.toLowerCase() === key.toLowerCase()
   );
 }
@@ -75,6 +84,9 @@ export type ItemActionsRequest = { actions?: ItemActions };
 /** Event dispatched on a list item to ask for its menu actions. */
 export const itemActionsEvent = "itemactions";
 
+/** Carries Focus's M key to the highlighted-item dispatcher before it bubbles. */
+export const highlightedMoveKeyEvent = "highlightedmovekey";
+
 /** Asks a list item for its menu actions; undefined when it has no menu. */
 export function requestItemActions(
   element: HTMLElement
@@ -84,11 +96,41 @@ export function requestItemActions(
   return detail.actions;
 }
 
+/** Whether the highlighted item offers a runnable Move to action on M. */
+export function hasHighlightedMoveAction() {
+  const highlighted = resolveHighlightedItem();
+  if (!highlighted) return false;
+  try {
+    const entry = requestItemActions(highlighted);
+    return Boolean(
+      entry
+        ?.resolve()
+        .some((group) =>
+          group.items?.some(
+            (item) =>
+              item.value === "moveTo" &&
+              item.hotKey?.toLowerCase() === RESOURCE_ACTION_KEYS.moveTo &&
+              !item.isDisabled &&
+              !item.secondStepComponent &&
+              (item.callback || item.action || entry.onAction)
+          )
+        )
+    );
+  } catch (error) {
+    logger.error({ at: "hasHighlightedMoveAction", error });
+    return false;
+  }
+}
+
 /**
- * Copies a resource menu with each item's single key set as its hint. While
- * single-key shortcuts are off it returns the menu as it is, so no hints show.
+ * Adds the default single-key hints to a resource menu, preserving explicit
+ * hints and opt-outs. An omitted key belongs to the surrounding page. While
+ * single-key shortcuts are off it returns the menu as is.
  */
-export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
+export function withResourceActionKeys(
+  menu: IContextMenu,
+  omittedKey?: string
+): IContextMenu {
   if (!areSingleKeyShortcutsEnabled()) return menu;
   return menu.map((group) =>
     group.option
@@ -96,8 +138,9 @@ export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
       : {
           ...group,
           items: group.items.map((item) => {
+            if (Object.hasOwn(item, "hotKey")) return item;
             const hotKey = resolveResourceActionKey(item.value);
-            return hotKey ? { ...item, hotKey } : item;
+            return hotKey && hotKey !== omittedKey ? { ...item, hotKey } : item;
           })
         }
   );

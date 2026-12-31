@@ -39,6 +39,13 @@
   import type { IContainer } from "@nucleum/shell/layout.type";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { resolveMinWidth } from "@nucleum/shell/layout.utils";
+  import {
+    hasHighlightedMoveAction,
+    highlightedMoveKeyEvent
+  } from "@nucleum/features/records/resource-action-keys";
+  import type { IKeyboardShortcut } from "@21n/ui/elements/keyboard/shortcut.type";
+  import context from "@nucleum/client/runtime/context.store";
+  import { Embed } from "@nucleum/client/runtime/context.type";
 
   const container =
     getContext<Writable<IContainer | undefined>>(Context.CONTAINER) ||
@@ -67,7 +74,7 @@
   const focusToggleHotKey = {
     key: "f"
   };
-  let addManualLogButton: IButtonParams = {
+  let addManualLogButton = $state<IButtonParams>({
     label: "Add manual log",
     callback: onManualLogClicked,
     icon: "clock",
@@ -75,7 +82,18 @@
     parentBgIndex: $view.isPortrait ? 1 : 3,
     shortcut: manualLogHotKey,
     style: $view.isPortrait ? ButtonStyle.DEFAULT : ButtonStyle.OUTLINED
-  };
+  });
+  const highlightedMoveClaimsM = () =>
+    $context.embed !== Embed.HANDSET && hasHighlightedMoveAction();
+  $effect(() => {
+    const refresh = () => {
+      addManualLogButton.shortcut = highlightedMoveClaimsM() ? undefined : manualLogHotKey;
+    };
+    const observer = new MutationObserver(refresh);
+    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-item-highlighted"] });
+    refresh();
+    return () => observer.disconnect();
+  });
   let startSessionButton: IButtonParams = {
     label: "Start focus",
     callback: onStartSessionClicked,
@@ -96,6 +114,19 @@
   }
   async function onStartSessionClicked() {
     await activeSession.startSession();
+  }
+
+  /** Routes M to the highlighted Move to action before window shortcuts run. */
+  function checkFocusShortcut(
+    event: KeyboardEvent,
+    shortcut: string | IKeyboardShortcut
+  ) {
+    if (!keyboardShortcuts.checkPageShortcut(event, shortcut)) return false;
+    if (shortcut !== manualLogHotKey) return true;
+    if (event.defaultPrevented) return false;
+    if (!highlightedMoveClaimsM()) return true;
+    window.dispatchEvent(new CustomEvent(highlightedMoveKeyEvent, { detail: event }));
+    return false;
   }
 
   const hostVisibility = resolveHostVisibility();
@@ -194,7 +225,7 @@
 {/if}
 {#if $hostVisibility}
   <ComponentShortcutListener
-    checkShortcut={keyboardShortcuts.checkPageShortcut.bind(keyboardShortcuts)}
+    checkShortcut={checkFocusShortcut}
     shortcuts={[
       {
         shortcut: manualLogHotKey,
