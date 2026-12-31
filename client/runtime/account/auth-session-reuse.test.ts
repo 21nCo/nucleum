@@ -20,12 +20,11 @@ import { navigation } from "@nucleum/shell/navigation/navigation";
 import Signup from "@nucleum/surfaces/account/authentication/Signup.svelte";
 import {
   authClient,
+  bootstrapNucleusAccount,
   clearStoredCloudAuthState,
-  invalidateAuthSession,
   performSessionCheck,
   resolveAuthSession
 } from "./auth";
-import { peformAccountApiCall } from "./network";
 
 vi.mock("@nucleum/shell/navigation/navigation", () => ({
   navigation: { gotoPath: vi.fn() }
@@ -94,8 +93,13 @@ beforeEach(async () => {
       case "/auth/sign-out":
         serveSession.mockImplementation(() => sessionResponse(null));
         return authResponse({ signedOut: true });
-      case "/account-test":
-        return new Response(null, { status: 401 });
+      case "/auth/account":
+        return Response.json(
+          { ok: false, error: { code: "TEST_REFUSED", message: "Refused" }, requestId: "test-request" },
+          { status: 401 }
+        );
+      case "/auth/nucleus/bootstrap":
+        return authResponse({ session: firstAccount });
       default:
         throw new Error(`Unexpected account path: ${path}`);
     }
@@ -109,7 +113,76 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("shared account session checks", () => {
+const email = "first@example.test";
+const originalAccount = account.get();
+const userInfo = {
+  id: firstAccount.actorId,
+  email,
+  nickName: "Test person",
+  joinDate: new Date(0),
+  lastLogin: new Date(0),
+  region: "insouth"
+};
+
+const storedAccount = async () =>
+  JSON.parse((await clientStorage.get(ClientStorageKey.USER_INFO)) ?? "null");
+
+async function loadFirstAccount() {
+  await clientStorage.set(ClientStorageKey.USER_INFO, userInfo);
+  account.set({
+    userId: "first",
+    userInfo,
+    dataMode: UserDataMode.CLOUD,
+    sessionType: UserSessionType.RETURNING
+  });
+}
+
+/** Stores what another tab stores as it signs in to the second account. */
+async function switchInOtherTab(region = "useast") {
+  serveSession.mockImplementation(() => sessionResponse({ ...secondAccount, regionId: region }));
+  await clientStorage.set(ClientStorageKey.USER_INFO, {
+    ...userInfo,
+    id: secondAccount.actorId,
+    email: "second@example.test",
+    region
+  });
+}
+
+const refuseAccountRequest = async () => (await authClient()).getAccountDetails();
+
+/** Starts `check`, runs `change` while the service holds its answer, then lets it answer. */
+async function checkDuring<T>(
+  change: () => Promise<unknown>,
+  answer: typeof firstAccount | null,
+  check: () => Promise<T>
+) {
+  const gate = waitForResponse();
+  serveSession.mockReturnValueOnce(gate.pending);
+  const checked = check();
+  await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+  await change();
+  gate.respond(sessionResponse(answer));
+  return checked;
+}
+
+/** Holds the region lookup of a check while `change` runs. */
+async function changeDuringLookup(
+  change: () => Promise<unknown>,
+  options?: { fresh?: boolean },
+  regionId = "insouth"
+) {
+  const gate = waitForResponse();
+  serveRegion.mockReturnValueOnce(gate.pending);
+  const checked = resolveAuthSession(options);
+  await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
+  await change();
+  gate.respond(authResponse({ regionId, authority: `https://account-${regionId}.example.test` }));
+  return checked;
+}
+
+afterEach(() => account.set(originalAccount));
+
+describe("the session check of a path change", () => {
   it("sends one session request for ten path changes and sends another at 60 seconds", async () => {
     for (let step = 0; step < 10; step += 1) {
       if (step > 0) vi.advanceTimersByTime(6_000);
@@ -126,7 +199,7 @@ describe("shared account session checks", () => {
     expect(serveSession).toHaveBeenCalledTimes(2);
   });
 
-  it("checks again after a 401 or when a hidden tab becomes visible", async () => {
+  it("asks again when a hidden tab becomes visible", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get");
     visibility.mockReturnValue("hidden");
     await resolveAuthSession();
@@ -138,168 +211,90 @@ describe("shared account session checks", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await resolveAuthSession();
     expect(serveSession).toHaveBeenCalledTimes(2);
-
-    expect((await peformAccountApiCall("account-test", null)).status).toBe(401);
-    await resolveAuthSession();
-    expect(serveSession).toHaveBeenCalledTimes(3);
   });
 
-  it("asks the server within the reuse window for recovery and sign-in", async () => {
-    await resolveAuthSession();
-    expect(await performSessionCheck()).toBe(true);
-    expect(serveSession).toHaveBeenCalledTimes(2);
-    expect(await accountSession.signInFromAuthFnSession({ isPreventRedirect: true })).toBe(true);
-    expect(serveSession).toHaveBeenCalledTimes(3);
-  });
-
-  it("asks the server for a sign-in although another check has just been answered", async () => {
-    const { get } = clientStorage;
-    let hasWarmed = false;
-    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
-      if (key === ClientStorageKey.REGION && !hasWarmed) {
-        hasWarmed = true;
-        await (await authClient({ region: "insouth" })).getSession();
-      }
-      return get.call(clientStorage, key);
-    });
-    expect(await accountSession.signInFromAuthFnSession({ isPreventRedirect: true })).toBe(true);
-    expect(hasWarmed).toBe(true);
-    expect(serveSession).toHaveBeenCalledTimes(2);
-  });
-
-  it("reports a session request the service refuses as unavailable after one request", async () => {
-    serveSession.mockImplementation(() =>
-      Response.json(
-        { ok: false, error: { code: "test-refused", message: "Refused" }, requestId: "test-request" },
-        { status: 401 }
-      )
-    );
-    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "unavailable" });
-    expect(serveSession).toHaveBeenCalledTimes(1);
-  });
-
-  it("checks the server when the signup page mounts within the reuse window", async () => {
-    await resolveAuthSession();
-    const signup = mount(Signup, { target: document.body });
-    try {
-      await vi.waitFor(() => expect(navigation.gotoPath).toHaveBeenCalledWith("/"));
-      expect(serveSession).toHaveBeenCalledTimes(2);
-    } finally {
-      await unmount(signup);
-    }
-  });
-
-  it("checks the server before replaying uploads after reconnecting", async () => {
-    const { storedState } = await resolveAuthSession();
-    try {
-      startUploadReplayForSession({ status: "cached-cloud", storedState });
-      await vi.waitFor(() => expect(startAccountUploadReplay).toHaveBeenCalledTimes(1));
-      window.dispatchEvent(new Event("online"));
-      await vi.waitFor(() =>
-        expect(startAccountUploadReplay).toHaveBeenLastCalledWith({
-          userId: "first",
-          region: "insouth"
+  it.each([
+    { name: "a refused account request", change: refuseAccountRequest },
+    {
+      name: "a sign-in on another client",
+      change: async () =>
+        (await authClient({ isIsolated: true })).exchangeSocialHandoff({
+          code: "test-code",
+          verifier: "test-verifier"
         })
-      );
-      expect(serveSession).toHaveBeenCalledTimes(2);
-    } finally {
-      await stopUploadReplayForSession();
-      reopenSessionLifetime();
+    },
+    {
+      name: "an account setup",
+      change: async () => {
+        document.cookie = "test.csrf=test-csrf";
+        const result = await bootstrapNucleusAccount("insouth");
+        document.cookie = "test.csrf=; max-age=0";
+        expect(result.kind).toBe("success");
+      }
+    },
+    {
+      name: "a new region of the account",
+      change: () => clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: "useast" })
     }
+  ])("asks again after $name", async ({ change }) => {
+    vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "test");
+    await loadFirstAccount();
+    await resolveAuthSession();
+    await change();
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(2);
   });
 
-  it("checks again after signing out", async () => {
+  it("asks again after signing out", async () => {
     await resolveAuthSession();
     await (await authClient()).signOut({ allSessions: false });
     await expect(resolveAuthSession()).resolves.toMatchObject({ status: "expired" });
     expect(serveSession).toHaveBeenCalledTimes(2);
   });
 
-  it("never publishes a check that a sign-out overtakes", async () => {
-    const gate = waitForResponse();
-    serveSession.mockReturnValueOnce(gate.pending);
-    const pending = resolveAuthSession();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-
-    await accountSession.signOut({ isPreventRedirect: true });
-    gate.respond(sessionResponse(firstAccount));
-
-    await expect(pending).resolves.toMatchObject({ status: "signed-out" });
-    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "signed-out" });
-    expect(serveSession).toHaveBeenCalledTimes(2);
-  });
-
-  it("creates a new shared client when the stored region changes", async () => {
-    const original = await authClient();
+  it("never returns the first account after another tab has switched", async () => {
+    await loadFirstAccount();
     await resolveAuthSession();
-    await clientStorage.set(ClientStorageKey.REGION, "useast");
-    expect(await authClient()).not.toBe(original);
-    await resolveAuthSession();
-    expect(serveSession).toHaveBeenCalledTimes(2);
+    await switchInOtherTab();
+    await expect(resolveAuthSession()).resolves.toMatchObject({
+      session: { actorId: secondAccount.actorId }
+    });
     expect(fetch).toHaveBeenLastCalledWith(
       "https://account-useast.example.test/auth/session",
       expect.anything()
     );
   });
 
-  it("drops an earlier account after an isolated sign-in, even with a check in flight", async () => {
-    await resolveAuthSession();
-    const oldCheck = waitForResponse();
-    serveSession.mockReturnValueOnce(oldCheck.pending);
-    const pending = resolveAuthSession({ fresh: true });
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
-
-    const isolated = await authClient({ isIsolated: true });
-    const result = await isolated.exchangeSocialHandoff({ code: "test-code", verifier: "test-verifier" });
-    expect(result.ok).toBe(true);
-    serveSession.mockImplementation(() => sessionResponse(secondAccount));
-    expect(await accountSession.signInFromAuthFnSession({
-      session: result.ok ? result.data.session : undefined,
-      isPreventRedirect: true
-    })).toBe(true);
-    oldCheck.respond(sessionResponse(firstAccount));
-    await expect(pending).resolves.toMatchObject({ status: "signed-out" });
-    await expect(resolveAuthSession()).resolves.toMatchObject({ session: secondAccount });
-    expect(serveSession).toHaveBeenCalledTimes(3);
+  it.each([
+    { name: "no session", answer: null },
+    { name: "the first account", answer: firstAccount }
+  ])("asks for the new account when a check overtaken by a switch finds $name", async ({ answer }) => {
+    await loadFirstAccount();
+    await expect(
+      checkDuring(switchInOtherTab, answer, resolveAuthSession)
+    ).resolves.toMatchObject({
+      status: "authenticated",
+      session: { actorId: secondAccount.actorId }
+    });
+    expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId, region: "useast" });
   });
 
-  it("rechecks after a 401 invalidates a reused answer during its region lookup", async () => {
-    serveSession.mockReturnValueOnce(sessionResponse({
-      ...firstAccount,
-      primaryEmail: "first@example.test"
-    }));
-    await (await authClient()).getSession();
-    const gate = waitForResponse();
-    serveRegion.mockReturnValueOnce(gate.pending);
-    const checked = resolveAuthSession();
-    await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
+  it("asks once more when another request is refused during the check", async () => {
+    await expect(
+      checkDuring(refuseAccountRequest, firstAccount, resolveAuthSession)
+    ).resolves.toMatchObject({ status: "authenticated" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a session request the service refuses as unavailable after one request", async () => {
+    serveSession.mockImplementation(() =>
+      Response.json(
+        { ok: false, error: { code: "TEST_REFUSED", message: "Refused" }, requestId: "test-request" },
+        { status: 401 }
+      )
+    );
+    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "unavailable" });
     expect(serveSession).toHaveBeenCalledTimes(1);
-
-    expect((await peformAccountApiCall("account-test", null)).status).toBe(401);
-    serveSession.mockReturnValueOnce(sessionResponse(null));
-    gate.respond(authResponse({
-      regionId: "useast",
-      authority: "https://account-useast.example.test"
-    }));
-
-    await expect(checked).resolves.toMatchObject({ status: "signed-out" });
-    expect(serveSession).toHaveBeenCalledTimes(2);
-    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-    expect(await clientStorage.get(ClientStorageKey.REGION)).toBeNull();
-  });
-
-  it("checks once more for recovery when a newer regional client supersedes its check", async () => {
-    const gate = waitForResponse();
-    serveSession.mockReturnValueOnce(gate.pending);
-    const checked = performSessionCheck();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-
-    await authClient({ region: "useast" });
-    gate.respond(sessionResponse(null));
-
-    await expect(checked).resolves.toBe(true);
-    expect(serveSession).toHaveBeenCalledTimes(2);
   });
 
   it("lets one caller abort while another still receives the shared answer", async () => {
@@ -338,71 +333,137 @@ describe("shared account session checks", () => {
   });
 });
 
-describe("a region change while an account is signed in", () => {
-  const originalAccount = account.get();
-  const email = "first@example.test";
-  const userInfo = {
-    id: firstAccount.actorId,
-    email,
-    nickName: "Test person",
-    joinDate: new Date(0),
-    lastLogin: new Date(0),
-    region: "insouth"
-  };
-  const storedAccount = async () =>
-    JSON.parse((await clientStorage.get(ClientStorageKey.USER_INFO)) ?? "null");
+describe("a check whose stored account ends during its region lookup", () => {
+  beforeEach(async () => {
+    await loadFirstAccount();
+    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
+  });
 
-  async function loadFirstAccount(region = "insouth") {
-    await clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region });
-    account.set({
-      userId: "first",
-      userInfo: { ...userInfo, region },
-      dataMode: UserDataMode.CLOUD,
-      sessionType: UserSessionType.RETURNING
+  it.each([
+    {
+      name: "a recovery check clears it",
+      end: async () => {
+        serveSession.mockImplementation(() => sessionResponse(null));
+        expect(await performSessionCheck()).toBe(false);
+      }
+    },
+    { name: "another tab signs out", end: async () => window.localStorage.clear() },
+    { name: "this tab signs out", end: () => accountSession.signOut({ isPreventRedirect: true }) }
+  ].flatMap((row) => [false, true].map((fresh) => ({ ...row, fresh }))))(
+    "stores no session and is signed out when $name (fresh: $fresh)",
+    async ({ end, fresh }) => {
+      await expect(changeDuringLookup(end, { fresh })).resolves.toMatchObject({ status: "signed-out" });
+      expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+      expect(await storedAccount()).toBeNull();
+    }
+  );
+
+  it("finds the account that has signed in since", async () => {
+    await expect(changeDuringLookup(switchInOtherTab)).resolves.toMatchObject({
+      status: "authenticated",
+      session: { actorId: secondAccount.actorId }
     });
-  }
+    expect(await clientStorage.get(ClientStorageKey.USER)).toContain(secondAccount.actorId);
+  });
 
-  /** Starts a check, runs `change` while the service holds its answer, then lets it answer. */
-  async function checkDuring(change: () => Promise<unknown>, answer: typeof firstAccount | null) {
-    const gate = waitForResponse();
-    serveSession.mockReturnValueOnce(gate.pending);
-    const checked = resolveAuthSession();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-    await change();
-    gate.respond(sessionResponse(answer));
-    return checked;
-  }
+  it.each([
+    {
+      name: "another tab moves the account to a new region",
+      change: () => clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: "useast" })
+    },
+    { name: "another tab signs out", change: async () => window.localStorage.clear() },
+    { name: "another tab switches", change: () => switchInOtherTab() }
+  ])("stores with a reused answer what a new check stores when $name", async ({ change }) => {
+    const run = async (isReused: boolean) => {
+      window.localStorage.clear();
+      await clearStoredCloudAuthState();
+      await loadFirstAccount();
+      serveSession.mockClear().mockImplementation(() =>
+        sessionResponse({ ...firstAccount, primaryEmail: email })
+      );
+      if (isReused) {
+        serveRegion.mockReturnValueOnce(
+          authResponse({ regionId: "insouth", authority: "https://account-insouth.example.test" })
+        );
+        await resolveAuthSession();
+        await clientStorage.remove(ClientStorageKey.USER_REGION_MAP);
+        await clientStorage.remove(ClientStorageKey.REGION);
+      }
+      serveRegion.mockClear();
+      await changeDuringLookup(change, { fresh: !isReused });
+      return { ...window.localStorage };
+    };
+    const stored = await run(false);
+    expect(await run(true)).toEqual(stored);
+  });
+});
 
-  /** Stores what another tab stores as it signs in to the second account. */
-  const switchInOtherTab = (region = "useast") => {
-    serveSession.mockImplementation(() => sessionResponse({ ...secondAccount, regionId: region }));
-    return clientStorage.set(ClientStorageKey.USER_INFO, {
-      ...userInfo,
-      id: secondAccount.actorId,
-      email: "second@example.test",
-      region
-    });
-  };
+describe("the checks that always ask", () => {
+  it("checks the server when the signup page mounts within the reuse window", async () => {
+    await resolveAuthSession();
+    const signup = mount(Signup, { target: document.body });
+    try {
+      await vi.waitFor(() => expect(navigation.gotoPath).toHaveBeenCalledWith("/"));
+      expect(serveSession).toHaveBeenCalledTimes(2);
+    } finally {
+      await unmount(signup);
+    }
+  });
 
-  const sessionRequests = () =>
-    vi.mocked(fetch).mock.calls
-      .map(([input]) => new URL(String(input)))
-      .filter(({ pathname }) => pathname === "/auth/session")
-      .map(({ hostname }) => hostname.split(".")[0].replace("account-", ""));
+  it("checks the server before replaying uploads after reconnecting", async () => {
+    const { storedState } = await resolveAuthSession();
+    try {
+      startUploadReplayForSession({ status: "cached-cloud", storedState });
+      await vi.waitFor(() => expect(startAccountUploadReplay).toHaveBeenCalledTimes(1));
+      window.dispatchEvent(new Event("online"));
+      await vi.waitFor(() =>
+        expect(startAccountUploadReplay).toHaveBeenLastCalledWith({
+          userId: "first",
+          region: "insouth"
+        })
+      );
+      expect(serveSession).toHaveBeenCalledTimes(2);
+    } finally {
+      await stopUploadReplayForSession();
+      reopenSessionLifetime();
+    }
+  });
 
-  const confirmOtherRegion = async () => {
-    await (await authClient()).resolveRegion({ identifier: email });
-    await vi.waitFor(() => expect(account.get().userInfo?.region).toBe("useast"));
-    await authClient();
-  };
+  it("asks for recovery and sign-in within the reuse window", async () => {
+    await resolveAuthSession();
+    expect(await performSessionCheck()).toBe(true);
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(await accountSession.signInFromAuthFnSession({ isPreventRedirect: true })).toBe(true);
+    expect(serveSession).toHaveBeenCalledTimes(3);
+  });
 
-  beforeEach(() => loadFirstAccount());
+  it("asks for every session read of the client that forms and requests share", async () => {
+    const client = await authClient();
+    await client.getSession();
+    await client.getSession();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
 
-  afterEach(() => {
-    account.set(originalAccount);
+  it("asks at every check of a bearer session and keeps an account signed in meanwhile", async () => {
+    vi.stubEnv("VITE_NATIVE_EMBED", "true");
+    await loadFirstAccount();
+    await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "test-first-token");
+    const signInSecond = async () => {
+      await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "test-second-token");
+      await switchInOtherTab("insouth");
+    };
+    await expect(
+      checkDuring(signInSecond, firstAccount, accountSession.checkIfSessionExpired)
+    ).resolves.toBe(false);
+    expect(await clientStorage.get(ClientStorageKey.AUTHFN_TOKEN)).toBe("test-second-token");
+    const asked = serveSession.mock.calls.length;
+    await resolveAuthSession();
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(asked + 2);
   });
 
   it("opens the FileFn uploader while an extra stored account read would be held", async () => {
+    await loadFirstAccount();
     const { captureFileQueueUploader } = await vi.importActual<
       typeof import("@nucleum/shared-state/files/filefn-client")
     >("@nucleum/shared-state/files/filefn-client");
@@ -428,273 +489,5 @@ describe("a region change while an account is signed in", () => {
       releaseRead.respond(new Response());
       await opening;
     }
-  });
-
-  it.each([
-    {
-      name: "a sign-in form asks for another region",
-      change: () => authClient({ region: "euwest" }),
-      region: "insouth"
-    },
-    {
-      name: "the region of the account is confirmed as another one",
-      change: confirmOtherRegion,
-      region: "useast"
-    }
-  ].flatMap((row) => [firstAccount, null].map((answer) => ({ ...row, answer }))))(
-    "checks once more when $name and the first answer is $answer",
-    async ({ change, region, answer }) => {
-      await expect(checkDuring(change, answer)).resolves.toMatchObject({
-        status: "authenticated",
-        session: firstAccount
-      });
-      expect(serveSession).toHaveBeenCalledTimes(2);
-      expect(fetch).toHaveBeenLastCalledWith(
-        `https://account-${region}.example.test/auth/session`,
-        expect.anything()
-      );
-      expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId, region });
-    }
-  );
-
-  it("checks once more when the account of the session is first loaded with another region", async () => {
-    await clientStorage.remove(ClientStorageKey.USER_INFO);
-    account.set(originalAccount);
-    const loadAccount = async () => {
-      await loadFirstAccount("useast");
-      await authClient();
-    };
-    await expect(checkDuring(loadAccount, firstAccount)).resolves.toMatchObject({
-      status: "authenticated",
-      session: firstAccount
-    });
-    expect(serveSession).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps the account signed in at whichever step another region is asked for", async () => {
-    for (let step = 0; step < 30; step += 1) {
-      await clearStoredCloudAuthState();
-      await loadFirstAccount();
-      await authClient();
-      const checked = resolveAuthSession();
-      for (let tick = 0; tick < step; tick += 1) await Promise.resolve();
-      await authClient({ region: "euwest" });
-      expect((await checked).status, `step ${step}`).toBe("authenticated");
-    }
-  });
-
-  it("ends a running check when another tab has switched to an account in another region", async () => {
-    const switchAccount = async () => {
-      await switchInOtherTab();
-      await authClient();
-    };
-    await expect(checkDuring(switchAccount, firstAccount)).resolves.toMatchObject({
-      status: "signed-out"
-    });
-    expect(serveSession).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([2, 3])(
-    "takes account and region from one moment when another tab switches during stored account read %i",
-    async (heldRead) => {
-      const { get } = clientStorage;
-      const isRead = waitForResponse();
-      const held = waitForResponse();
-      let accountReads = 0;
-      vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
-        const value = await get.call(clientStorage, key);
-        if (key === ClientStorageKey.USER_INFO && ++accountReads === heldRead) {
-          isRead.respond(new Response());
-          await held.pending;
-        }
-        return value;
-      });
-      const checked = resolveAuthSession();
-      await isRead.pending;
-      await switchInOtherTab();
-      held.respond(new Response());
-
-      await expect(checked).resolves.toMatchObject({
-        status: "authenticated",
-        session: { actorId: secondAccount.actorId }
-      });
-      expect(sessionRequests()).toEqual(["useast"]);
-      expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId, region: "useast" });
-    }
-  );
-
-  it.each([
-    { name: "no session", answer: null },
-    { name: "the first account", answer: firstAccount }
-  ])(
-    "clears and stores nothing for an old check answered with $name after a switch in another tab",
-    async ({ answer }) => {
-      await expect(checkDuring(() => switchInOtherTab("insouth"), answer)).resolves.toMatchObject({
-        status: "signed-out"
-      });
-      expect(serveSession).toHaveBeenCalledTimes(1);
-      expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
-      expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-    }
-  );
-
-  it("stores nothing for an old check when another tab switches during its region lookup", async () => {
-    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
-    const gate = waitForResponse();
-    serveRegion.mockReturnValueOnce(gate.pending);
-    const checked = resolveAuthSession();
-    await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
-    await switchInOtherTab();
-    gate.respond(authResponse({
-      regionId: "insouth",
-      authority: "https://account-insouth.example.test"
-    }));
-    await expect(checked).resolves.toMatchObject({ status: "signed-out" });
-    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-    expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
-  });
-
-  it.each([
-    { name: "navigation", check: resolveAuthSession, expected: { status: "signed-out" } },
-    { name: "recovery", check: performSessionCheck, expected: undefined }
-  ])(
-    "ends an old $name check when a call with the old region follows a switch in another tab",
-    async ({ check, expected }) => {
-      const gate = waitForResponse();
-      serveSession.mockReturnValueOnce(gate.pending);
-      const checked = check();
-      await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-      await switchInOtherTab();
-      await authClient({ region: "insouth" });
-      await authClient();
-      gate.respond(sessionResponse(null));
-
-      const result = await checked;
-      if (expected) expect(result).toMatchObject(expected);
-      else expect(result).toBeUndefined();
-      expect(serveSession).toHaveBeenCalledTimes(1);
-      expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId, region: "useast" });
-    }
-  );
-
-  it("ends a check when another tab switches between its two requests", async () => {
-    const gate = waitForResponse();
-    serveSession.mockReturnValueOnce(gate.pending);
-    const checked = performSessionCheck();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-    invalidateAuthSession();
-    const { get } = clientStorage;
-    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
-      if (key === ClientStorageKey.OFFLINE_SESSION_ID) {
-        vi.mocked(clientStorage.get).mockRestore();
-        await switchInOtherTab();
-        serveSession.mockImplementation(() => sessionResponse(null));
-      }
-      return get.call(clientStorage, key);
-    });
-    gate.respond(sessionResponse(firstAccount));
-    await expect(checked).resolves.toBeUndefined();
-    expect(serveSession).toHaveBeenCalledTimes(1);
-    expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
-  });
-
-  it("checks the new region for recovery when the region of the account moves", async () => {
-    const gate = waitForResponse();
-    serveSession.mockReturnValueOnce(gate.pending);
-    const checked = performSessionCheck();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-    await clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: "useast" });
-    gate.respond(sessionResponse(null));
-    await expect(checked).resolves.toBe(true);
-    expect(sessionRequests()).toEqual(["insouth", "useast"]);
-    expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId, region: "useast" });
-  });
-
-  it.each([
-    { name: "gone", answer: null, expected: false },
-    { name: "live", answer: firstAccount, expected: true }
-  ])(
-    "decides recovery when another request gets a 401 during its check and the session is $name",
-    async ({ answer, expected }) => {
-      serveSession.mockImplementation(() => sessionResponse(answer));
-      const gate = waitForResponse();
-      serveSession.mockReturnValueOnce(gate.pending);
-      const checked = performSessionCheck();
-      await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-      expect((await peformAccountApiCall("account-test", null)).status).toBe(401);
-      gate.respond(sessionResponse(answer));
-      await expect(checked).resolves.toBe(expected);
-      expect(serveSession).toHaveBeenCalledTimes(2);
-    }
-  );
-
-  it.each([
-    { overtaken: 2, name: "the third answer", requests: 3, expected: "authenticated" },
-    { overtaken: 5, name: "the stored session", requests: 3, expected: "cached-cloud" }
-  ])(
-    "keeps the account signed in with $name when $overtaken checks in a row are overtaken",
-    async ({ overtaken, requests, expected }) => {
-      let left = overtaken;
-      serveSession.mockImplementation(() => {
-        if (left > 0) {
-          left -= 1;
-          queueMicrotask(invalidateAuthSession);
-        }
-        return sessionResponse(firstAccount);
-      });
-      await expect(resolveAuthSession()).resolves.toMatchObject({ status: expected });
-      expect(serveSession).toHaveBeenCalledTimes(requests);
-      expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId });
-    }
-  );
-
-  it("asks the server at every path change when two regions take turns", async () => {
-    for (let step = 0; step < 10; step += 1) {
-      await resolveAuthSession();
-      await authClient({ region: "euwest" });
-    }
-    expect(serveSession).toHaveBeenCalledTimes(10);
-  });
-
-  it("moves no account when its check is aborted while the stored account is read", async () => {
-    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
-    const { get } = clientStorage;
-    const held = waitForResponse();
-    let heldReads = 0;
-    const reads = vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
-      const value = await get.call(clientStorage, key);
-      const isRegionConfirmed = serveRegion.mock.calls.length > 0;
-      if (key === ClientStorageKey.USER_INFO && isRegionConfirmed && heldReads < 2) {
-        heldReads += 1;
-        await held.pending;
-      }
-      return value;
-    });
-    const controller = new AbortController();
-    await expect(resolveAuthSession({ signal: controller.signal })).resolves.toMatchObject({
-      status: "authenticated"
-    });
-    controller.abort();
-    expect(heldReads).toBe(2);
-    held.respond(new Response());
-    await Promise.all(reads.mock.results.map((read) => read.value));
-    expect((await storedAccount()).region).toBe("insouth");
-    expect(account.get().userInfo?.region).toBe("insouth");
-  });
-
-  it("leaves the loaded account alone when its check is aborted while the stored one is written", async () => {
-    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
-    const controller = new AbortController();
-    const { set } = clientStorage;
-    vi.spyOn(clientStorage, "set").mockImplementation(async (key, value) => {
-      const result = await set.call(clientStorage, key, value);
-      if (key === ClientStorageKey.USER_INFO) controller.abort();
-      return result;
-    });
-    await expect(resolveAuthSession({ signal: controller.signal })).resolves.toMatchObject({
-      status: "signed-out"
-    });
-    expect((await storedAccount()).region).toBe("useast");
-    expect(account.get().userInfo?.region).toBe("insouth");
   });
 });

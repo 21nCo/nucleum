@@ -6,8 +6,8 @@ import {
   type UserAccount
 } from "@nucleum/client/runtime/account/account.type";
 import {
-  authClient,
-  clearStoredCloudAuthState
+  clearStoredCloudAuthState,
+  resolveAuthSession
 } from "@nucleum/client/runtime/account/auth";
 import { resolveAccountCookiePrefix } from "@nucleum/client/runtime/account/network";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -428,13 +428,12 @@ describe("FileFn client runtime", () => {
       });
     });
     account.set(cloudAccount("user-a", "insouth"));
-    const auth = await authClient();
-    await auth.getSession();
-    await auth.getSession();
+    await resolveAuthSession();
+    await resolveAuthSession();
     expect(sessionRequests).toHaveLength(1);
 
     await expect((await getFileFnClient())!.getFile("file-1")).rejects.toMatchObject({ status });
-    await auth.getSession();
+    await resolveAuthSession();
 
     expect(sessionRequests).toHaveLength(checks);
   });
