@@ -414,6 +414,69 @@ describe("a check whose stored account ends during its region lookup", () => {
   });
 });
 
+describe("a check that always asks and waits for its region lookup", () => {
+  beforeEach(async () => {
+    await loadFirstAccount();
+    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
+  });
+
+  it.each([
+    {
+      name: "a newer check clears the account",
+      change: async () => {
+        serveSession.mockImplementation(() => sessionResponse(null));
+        expect(await performSessionCheck()).toBe(false);
+      },
+      storedId: undefined,
+      requests: 2
+    },
+    {
+      name: "another tab signs out",
+      change: async () => window.localStorage.clear(),
+      storedId: undefined,
+      requests: 1
+    },
+    {
+      name: "another tab switches",
+      change: () => switchInOtherTab(),
+      storedId: secondAccount.actorId,
+      requests: 1
+    }
+  ])("stores nothing and ends without a result when $name", async ({ change, storedId, requests }) => {
+    await expect(changeDuringLookup(change, { fresh: true })).resolves.toMatchObject({
+      status: "unavailable"
+    });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(await clientStorage.get(ClientStorageKey.REGION)).toBeNull();
+    expect((await storedAccount())?.id).toBe(storedId);
+    expect(serveSession).toHaveBeenCalledTimes(requests);
+  });
+
+  it("stores the session when its own account is stored meanwhile", async () => {
+    await clientStorage.remove(ClientStorageKey.USER_INFO);
+    await expect(changeDuringLookup(loadFirstAccount, { fresh: true })).resolves.toMatchObject({
+      status: "authenticated"
+    });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toContain(firstAccount.actorId);
+  });
+
+  it("does not report a bearer session as expired after a switch in another tab", async () => {
+    vi.stubEnv("VITE_NATIVE_EMBED", "true");
+    await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "test-first-token");
+    const gate = waitForResponse();
+    serveRegion.mockReturnValueOnce(gate.pending);
+    const checked = accountSession.checkIfSessionExpired();
+    await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
+    await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "test-second-token");
+    await switchInOtherTab("insouth");
+    gate.respond(
+      authResponse({ regionId: "insouth", authority: "https://account-insouth.example.test" })
+    );
+    await expect(checked).resolves.toBe(false);
+    expect(await clientStorage.get(ClientStorageKey.AUTHFN_TOKEN)).toBe("test-second-token");
+  });
+});
+
 describe("a kept answer that waits for its region lookup", () => {
   beforeEach(async () => {
     await loadFirstAccount();
