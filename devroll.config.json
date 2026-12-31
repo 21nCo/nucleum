@@ -534,6 +534,9 @@
         "{{env.DEVFN_PORT_WORKTREE_APP}}",
         "--strictPort"
       ],
+      "env": {
+        "VITE_ENV": "dev"
+      },
       "ports": [
         "worktree-app"
       ],

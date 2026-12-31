@@ -107,6 +107,15 @@ function parseCaddyfileRoutes(source) {
   return routes;
 }
 
+test("the standalone worktree profile runs Nucleum in dev mode", () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(root, "devroll.config.json"), "utf8")
+  );
+  const profile = manifest.profiles["worktree-local-node"];
+  assert.ok(profile.processes.includes("worktree-app"));
+  assert.equal(manifest.processes["worktree-app"].env?.VITE_ENV, "dev");
+});
+
 test("devroll.config.json preserves Caddyfile path routes and preferred upstream ports on worktree hosts", () => {
   const caddySource = fs.readFileSync(path.join(root, "Caddyfile"), "utf8");
   const caddyRoutes = parseCaddyfileRoutes(caddySource);
