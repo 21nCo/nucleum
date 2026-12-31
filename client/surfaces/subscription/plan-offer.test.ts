@@ -188,6 +188,25 @@ describe("yearly terms", () => {
     expect(resolveNextRenewalDate(monthly)).toEqual(fallbackDate);
   });
 
+  it("ends a cancelled Pro plan with its entitlement, and leaves other plans alone", async () => {
+    const { resolveNextRenewalDate } = await loadOffer(TODAY_OFFER);
+    const renewalDate = new Date("2027-01-20T12:00:00");
+    const entitlementExpiresAt = new Date("2027-01-25T12:00:00");
+    const legacyDate = new Date("2027-01-19T12:00:00");
+    const cancelled = {
+      ...paidPlan(PlanType.NUCLEUS, { status: PlanStatus.CANCELLED, renewalDate }),
+      entitlementExpiresAt
+    };
+    const pro = { ...cancelled, proPriceId: "nucleus_pro_monthly" as const };
+    expect(resolveNextRenewalDate(pro)).toEqual(entitlementExpiresAt);
+    expect(resolveNextRenewalDate({ ...pro, status: PlanStatus.ACTIVE })).toEqual(renewalDate);
+    for (const missing of [undefined, new Date(NaN)]) {
+      expect(resolveNextRenewalDate({ ...pro, entitlementExpiresAt: missing })).toEqual(renewalDate);
+    }
+    expect(resolveNextRenewalDate(cancelled)).toEqual(legacyDate);
+    expect(resolveNextRenewalDate({ ...cancelled, plan: PlanType.CLOUD_SYNC })).toEqual(legacyDate);
+  });
+
   it("uses the provider's yearly date for Pro and keeps the legacy calculation for Apple", async () => {
     const { resolveNextRenewalDate } = await loadOffer(TODAY_OFFER);
     const yearly = {

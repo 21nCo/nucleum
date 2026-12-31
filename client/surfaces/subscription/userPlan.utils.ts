@@ -253,12 +253,15 @@ export function resolveDiscountLabel(plan: IUserPlan) {
   return null;
 }
 
+/** The date a plan renews next, or the end of access for a cancelled Pro plan. */
 export function resolveNextRenewalDate(plan: PlanWithProPrice) {
   if (!plan || plan.plan === PlanType.TRIAL || plan.cycle === BillingCycle.LIFETIME)
     return null;
-  if (plan.proPriceId && plan.renewalDate) {
-    const renewalDate = new Date(plan.renewalDate);
-    if (!Number.isNaN(renewalDate.getTime())) return renewalDate;
+  if (plan.proPriceId) {
+    const accessEnd =
+      plan.status === PlanStatus.CANCELLED ? toDateValue(plan.entitlementExpiresAt) : undefined;
+    const proDate = accessEnd ?? toDateValue(plan.renewalDate);
+    if (proDate) return proDate;
   }
   if (!plan.paymentDate) return null;
   const paymentDate = new Date(plan.paymentDate);
@@ -272,10 +275,4 @@ export function resolveNextRenewalDate(plan: PlanWithProPrice) {
     paymentDate.getTime() + 24 * 60 * 60 * 1000 * multiplier
   );
   return nextRenewal;
-}
-
-/** The end of access for a cancelled plan. */
-export function resolveCancelledPlanExpiryDate(plan: PlanWithProPrice) {
-  const entitlementExpiry = plan.proPriceId && toDateValue(plan.entitlementExpiresAt);
-  return entitlementExpiry || resolveNextRenewalDate(plan);
 }
