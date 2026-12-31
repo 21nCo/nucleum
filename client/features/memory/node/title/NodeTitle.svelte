@@ -14,16 +14,20 @@
     createEnterPress,
     registerTitleRenamer
   } from "@nucleum/features/records/title-rename";
+  import { discardRefusedLabel, isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
   type LabelChange = (label: string) => void | Promise<void>;
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
     isCopyDraftEnabled = false,
     onLabelChange = undefined,
+    onLabelInput = undefined,
     onEditModeChange = undefined
   }: {
     node: IActiveNode;
     accessPoint?: ResourceAccessPoint;
+    /** Every keystroke, for an owner that holds titles while they are typed. */
+    onLabelInput?: ((label: string) => void) | undefined;
     isCopyDraftEnabled?: boolean;
     onLabelChange?: LabelChange | undefined;
     onEditModeChange?: ((value: boolean) => void) | undefined;
@@ -42,6 +46,7 @@
   function updateLabel(label: string | undefined) {
     node.label = label;
     if (isCopyDraftEnabled) titleInput.capture();
+    if (onLabelInput && isHoldingSaves()) onLabelInput(label ?? "");
   }
 
   function saveLabel(label = node.label ?? "") {
@@ -51,6 +56,17 @@
 
   function propagateEditModeChange(value: boolean) {
     onEditModeChange?.(value);
+  }
+
+  function cancelLabel() {
+    isKeyboardEditorMounted = false;
+    if (discardRefusedLabel(String(node.id), (node.label ?? "").trim())) {
+      node.label = previousLabel;
+    } else {
+      updateLabel(previousLabel);
+      saveLabel();
+    }
+    propagateEditModeChange(false);
   }
 
   const nodeId = $derived(node.id);
@@ -80,7 +96,7 @@
           bind:value={() => node.label ?? "", updateLabel}
           bind:this={keyboardEditorRef}
           onDebouncedChange={(event) => {
-            saveLabel(event.detail);
+            if (!onLabelInput || !isHoldingSaves()) saveLabel(event.detail);
           }}
           onMount={() => {
             isKeyboardEditorMounted = true;
@@ -89,12 +105,7 @@
           onSave={() => {
             propagateEditModeChange(false);
           }}
-          onCancel={() => {
-            node.label = previousLabel;
-            isKeyboardEditorMounted = false;
-            saveLabel();
-            propagateEditModeChange(false);
-          }}
+          onCancel={cancelLabel}
         />
       {/if}
       <TextInput
@@ -119,11 +130,7 @@
           saveLabel();
           propagateEditModeChange(false);
         }}
-        onCancel={() => {
-          node.label = previousLabel;
-          saveLabel();
-          propagateEditModeChange(false);
-        }}
+        onCancel={cancelLabel}
       />
     {:else}
       <span class="text-start truncate">

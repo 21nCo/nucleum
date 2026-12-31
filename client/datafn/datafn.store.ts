@@ -52,6 +52,11 @@ import {
 } from "./search-provider";
 import { generateDatafnId } from "./record-id";
 import {
+  datafnRuntime as runtimeStore,
+  isPublicLinkOpen,
+  runBeforeDatafnClose
+} from "./runtime-lifecycle";
+import {
   readRemoteDatafnE2eeSettings,
   writeRemoteDatafnE2eeSettings,
   clearDatafnE2eeRecovery,
@@ -109,9 +114,7 @@ const initialStatus: NucleumDatafnStatus = {
 /** How long a change stays on the device after it was first sent, while the service has not taken it. */
 const CHANGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-const runtimeStore = writable<NucleumDatafnRuntime | null>(null);
-
-export const datafnRuntime = runtimeStore;
+export { runtimeStore as datafnRuntime };
 
 /** The DataFn context between ended and newly opened account sessions. */
 export const signedOutDatafnNamespace = "signed-out";
@@ -234,6 +237,7 @@ async function persistRemoteDatafnE2eeSettings(
     remoteUrl: string;
     http: DatafnHttpTransportOptions;
     expectedSettings?: NucleumDatafnE2eeSettings | null;
+    signal?: AbortSignal;
   }
 ) {
   const runtime = get(runtimeStore);
@@ -248,15 +252,20 @@ async function persistRemoteDatafnE2eeSettings(
     namespace,
     remoteUrl,
     http: context?.http ?? (await createNucleumDatafnHttpOptions({ account: namespace })),
+    signal: context?.signal,
     ...(context && "expectedSettings" in context
       ? { expectedSettings: context.expectedSettings }
       : {})
   });
 }
 
+/** Ends the startup reads that still wait for the service when the runtime is destroyed. */
+let startup = new AbortController();
+
 export async function initializeNucleumDatafn(
   input: InitializeNucleumDatafnInput
 ): Promise<NucleumDatafnRuntime> {
+  const { signal } = startup;
   const existing = get(runtimeStore);
   const dapId = input.dapId ?? (await getDapId()) ?? "unknown";
   const namespace = resolveDatafnNamespace({ account: input.account, dapId });
@@ -287,9 +296,11 @@ export async function initializeNucleumDatafn(
           dapId,
           namespace,
           remoteUrl: candidateRemoteUrl,
-          http: candidateHttp
+          http: candidateHttp,
+          signal
         })
       : null;
+  signal.throwIfAborted();
   const recoverySettings = await getLocalDatafnE2eeSettings(namespace);
   if (
     recoverySettings?.enabled &&
@@ -304,7 +315,8 @@ export async function initializeNucleumDatafn(
       namespace,
       remoteUrl: candidateRemoteUrl,
       http: candidateHttp,
-      expectedSettings: remoteE2eeSettings
+      expectedSettings: remoteE2eeSettings,
+      signal
     });
     await persistDatafnE2eeSettings(namespace, restoredSettings);
     remoteE2eeSettings = restoredSettings;
@@ -314,6 +326,7 @@ export async function initializeNucleumDatafn(
     remoteSettings: remoteE2eeSettings,
     hasRemoteSettingsAuthority
   });
+  signal.throwIfAborted();
   const isE2eeEnabled = e2ee.settings?.enabled === true;
   if (isE2eeEnabled && !isOfflinabilityEnabled) {
     await setDatafnOfflinabilityPreference(true);
@@ -441,6 +454,7 @@ export async function initializeNucleumDatafn(
       if (get(runtimeStore) === runtime) {
         clearNucleumDatafnStatusBinding();
       }
+      await runBeforeDatafnClose();
       await flushNucleumDatafnMutations();
       stopNucleumDatafnSync();
       const searchProvider = datafnSearchProvider;
@@ -457,6 +471,7 @@ export async function initializeNucleumDatafn(
     }
   };
 
+  isPublicLinkOpen.set(false);
   runtimeStore.set(runtime);
   bindNucleumDatafnStatus(runtime);
   await refreshNucleumDatafnStatus();
@@ -472,6 +487,8 @@ let connectivityTransition = Promise.resolve<
 
 /** Ends the runtime and its account context. */
 export async function destroyNucleumDatafn() {
+  startup.abort();
+  startup = new AbortController();
   connectivityGeneration += 1;
   await connectivityTransition.catch(() => undefined);
   const existing = get(runtimeStore);
@@ -789,6 +806,7 @@ export async function initializeNucleumPublicLinkDatafn(input: {
   region: string;
 }) {
   await destroyNucleumDatafn();
+  isPublicLinkOpen.set(true);
   const remoteUrl = `${resolveAccountBaseUrl(input.region).replace(/\/$/, "")}/datafn`;
   await datafn.switchContext({
     clientId: `public-link-${crypto.randomUUID()}`,

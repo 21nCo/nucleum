@@ -18,6 +18,7 @@
   import { resourceInList } from "@nucleum/datafn/resource.utils";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { dropzone } from "@21n/ui/actions/dragAndDrop.action";
+  import { ignoreReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IActiveCollectionStore } from "../collection.store";
   import CollectionItems from "@nucleum/features/collections/CollectionItems.svelte";
@@ -51,8 +52,12 @@
     filterNodesByPropertyValue(data, view.groupBy, group.value)
   );
 
+  /** The board itself tells the person about a move that was not saved. */
+  const dropItem = (event: CustomEvent<any>) =>
+    Promise.resolve(onDropItem?.(event)).catch(ignoreReportedSaveError);
+
   function handleDropForSubGroup(e: any) {
-    onDropItem?.(
+    void dropItem(
       new CustomEvent("dropItem", {
         detail: {
           subGroup: e.detail.subGroup,
@@ -65,7 +70,7 @@
 
   function handleDrop(e: any) {
     if (!e.id) return;
-    onDropItem?.(
+    void dropItem(
       new CustomEvent("dropItem", {
         detail: {
           item: e.id,

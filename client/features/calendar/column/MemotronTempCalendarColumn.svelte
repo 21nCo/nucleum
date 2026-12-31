@@ -16,20 +16,28 @@
     AlertType,
     type IInlineStatus
   } from "@nucleum/shared-state/notifications/notification.type";
-  import { setContext } from "svelte";
+  import { onDestroy, setContext } from "svelte";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { debouncer } from "@21n/shared-utils/debounce";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import { resolveCalendarNotesId } from "@nucleum/features/calendar/calendar.utils";
   import { properCase } from "@21n/shared-utils/text.utils";
+  import { noteSaveMessages } from "@nucleum/features/memory/node/held-note-saves";
 
   let { date, scale }: { date: Date; scale: TimeScaleUnit } = $props();
   let mdId = generateSimpleRandomId();
   let feedback = $state<IInlineStatus | undefined>(undefined);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function handleContentEvent(event: string, data: any) {
-    debouncedShowFeedback(event);
+  function handleContentEvent(event: string) {
+    clearTimeout(savedTimer);
+    debouncedShowFeedback.cancel();
+    if (event === "closed" || feedback?.type === AlertType.SUCCESS)
+      feedback = undefined;
+    if (event === "closed") return;
+    if (event === "retrying" || event === "error") showFeedback(event);
+    else debouncedShowFeedback(event);
   }
 
   const debouncedShowFeedback = debouncer(showFeedback, 1000);
@@ -45,15 +53,18 @@
         message: "",
         type: AlertType.PROGRESS
       };
-      setTimeout(() => {
+      savedTimer = setTimeout(() => {
         feedback = {
           message: "Saved!",
           type: AlertType.SUCCESS
         };
       }, 600);
-    } else if (event === "error") {
+    } else if (event === "retrying" || event === "error") {
       feedback = {
-        message: "Save failed",
+        message:
+          event === "retrying"
+            ? noteSaveMessages.retrying
+            : noteSaveMessages.refused,
         type: AlertType.ERROR
       };
     }
@@ -64,6 +75,10 @@
   };
 
   setContext(Context.CALENDAR_CONTENT, calendarContentContext);
+  onDestroy(() => {
+    debouncedShowFeedback.cancel();
+    clearTimeout(savedTimer);
+  });
 
   function openNotesInFullScreen() {
     const id = resolveCalendarNotesId(date, scale);
@@ -93,7 +108,9 @@
         isPreventProperCasing={scale === TimeScaleUnit.WEEK}
       />
       <span class="text-b2 text-fgs3">| {properCase(scale)} Notes </span>
-      <InlineFeedbackText {feedback} size={Size.sm} />
+      {#if feedback?.type !== AlertType.ERROR}
+        <InlineFeedbackText bind:feedback size={Size.sm} />
+      {/if}
     </div>
     <div class="flex items-center">
       <Button
@@ -112,6 +129,15 @@
       />
     </div>
   </div>
+  {#if feedback?.type === AlertType.ERROR}
+    <div class="px-4">
+      <InlineFeedbackText
+        bind:feedback
+        isAutoDissappear={feedback.message !== noteSaveMessages.retrying}
+        size={Size.sm}
+      />
+    </div>
+  {/if}
   <div class="px-1 flex-grow">
     <CalendarNotesPanel {date} {scale} {mdId} />
   </div>

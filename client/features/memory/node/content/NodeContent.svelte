@@ -19,6 +19,13 @@
     isValidArrayWithData,
     shallowDiff
   } from "@21n/shared-utils/obj.utils";
+  import {
+    flushHeldSaves,
+    hasRefusedEdits,
+    heldSavesState,
+    waitForHeldEdits
+  } from "@nucleum/features/memory/node/held-note-saves";
+  import { ignoreReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import NodularMarkdown from "@nucleum/features/memory/markdown/NodularMarkdown.svelte";
   import {
     getNotePaneEditor,
@@ -29,7 +36,7 @@
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import { formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
 
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -115,6 +122,44 @@
       calendarContentContext.publish(event, data);
     }
   }
+
+  let latestSave = 0;
+  let isSavePending = $state(false);
+
+  const contentIds = $derived([
+    String($node.id),
+    ...($node.md?.blocks ?? []).map((block) => String(block.id))
+  ]);
+
+  const deletedIds: string[] = [];
+
+  /** Keeps retry feedback active until all displayed direct-mode edits and deletions settle. */
+  async function trackSaves(saves: Promise<unknown>[]) {
+    const save = ++latestSave;
+    isSavePending = true;
+    const results = await Promise.allSettled(saves);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) logger.error({ at: "NodeContent.save", error: failure.reason });
+    if (save !== latestSave) return;
+    await waitForHeldEdits(() => [...contentIds, ...deletedIds]);
+    if (save !== latestSave || isDestroyed) return;
+    isSavePending = false;
+    propagateSavingFeedback(
+      failure || hasRefusedEdits([...contentIds, ...deletedIds]) ? "error" : "success"
+    );
+  }
+
+  $effect(() => {
+    if (isSavePending) {
+      const feedback =
+        $heldSavesState === "failing"
+          ? "retrying"
+          : hasRefusedEdits([...contentIds, ...deletedIds])
+            ? "error"
+            : "start";
+      untrack(() => propagateSavingFeedback(feedback));
+    }
+  });
 
   async function handleEvent(event: string, data: any) {
     logger.log({
@@ -344,6 +389,8 @@
 
   onDestroy(() => {
     isDestroyed = true;
+    flushHeldSaves();
+    if (isSavePending) propagateSavingFeedback("closed");
     reportNoteContentState(node.get().id, contentPane.id, undefined);
     paneEditor?.setContentState(resolveUnmountedNoteContentState(contentState));
     if (focusEventSub && typeof focusEventSub === "function") {
@@ -363,11 +410,12 @@
     const block = e.detail.block;
     if (!block.source && !block.id) return;
     const id = block.id ?? block.source;
-
-    propagateSavingFeedback("start");
+    const saves: Promise<unknown>[] = [];
+    const save = (...edit: Parameters<typeof node.updateBlock>) =>
+      saves.push(node.updateBlock(...edit));
 
     if ("body" in block) {
-      node.updateBlock(
+      save(
         id,
         { body: block.body },
         {
@@ -387,7 +435,7 @@
           const mdText = generateMarkdownText(childrenNodes);
           const parentId = parent?.id ?? $node?.id;
           if (parentId) {
-            node.updateBlock(
+            save(
               parentId,
               { text: mdText },
               {
@@ -399,7 +447,7 @@
         }
       }
     } else if ("label" in block) {
-      node.updateBlock(
+      save(
         id,
         { label: block.label },
         {
@@ -408,12 +456,10 @@
         }
       );
     } else if ("metadata" in block) {
-      node.updateBlock(id, { metadata: block.metadata });
+      save(id, { metadata: block.metadata });
     }
 
-    setTimeout(() => {
-      propagateSavingFeedback("success");
-    }, 600);
+    void trackSaves(saves);
   }
 
   function onReStructure(e: CustomEvent) {
@@ -422,9 +468,7 @@
     try {
       const differences = shallowDiff(previousRootStructure, e.detail.root);
       if (isValidArrayWithData(differences)) {
-        propagateSavingFeedback("start");
-
-        node.updateBlock(
+        const save = node.updateBlock(
           $node.id,
           { mdChildOrder: deepCopy(e.detail.root) },
           {
@@ -433,9 +477,7 @@
           }
         );
 
-        setTimeout(() => {
-          propagateSavingFeedback("success");
-        }, 600);
+        void trackSaves([save]);
       }
       previousRootStructure = deepCopy(e.detail.root);
       const structure = e.detail.children;
@@ -587,13 +629,15 @@
     function onDelete(e: CustomEvent) {
       logger.log({ at: "NodeContent - onDelete", e });
       if (!e.detail.source) return;
-      node.deleteBlock(e.detail.source);
+      deletedIds.push(String(e.detail.source));
+      node.deleteBlock(e.detail.source).catch(ignoreReportedSaveError);
     }
 
     function onDeleteMany(e: CustomEvent) {
       logger.log({ at: "NodeContent - onDeleteMany", ...e.detail });
       if (!e.detail.source) return;
-      node.deleteMany(e.detail.source);
+      deletedIds.push(...e.detail.source.map(String));
+      node.deleteMany(e.detail.source).catch(ignoreReportedSaveError);
     }
   }
 </script>
