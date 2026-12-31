@@ -238,7 +238,13 @@ it.each([
   { property: checked, from: true, to: UNASSIGNED_VALUE, saved: null },
   { property: multi, from: ["todo"], to: UNASSIGNED_VALUE, saved: [] },
   { property: languages, from: ["en"], to: UNASSIGNED_VALUE, saved: [] },
-  { property: languages, from: ["en"], to: "fr", saved: ["en", "fr"] }
+  { property: languages, from: ["en"], to: "fr", saved: ["en", "fr"] },
+  { property: multi, from: "todo", to: "doing", saved: ["todo", "doing"] },
+  { property: languages, from: "en", to: "fr", saved: ["en", "fr"] },
+  { property: multi, from: "todo", to: UNASSIGNED_VALUE, saved: [] },
+  { property: multi, from: UNASSIGNED_VALUE, to: "doing", saved: ["doing"] },
+  { property: multi, from: "none", to: "doing", saved: ["doing"] },
+  { property: multi, from: "", to: "doing", saved: ["doing"] }
 ])("saves $property.label from $from to $to and preserves the other property", async ({ property, from, to, saved }) => {
   datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
   const reloaded = {
@@ -277,6 +283,31 @@ it.each([
   if (reopened && to === UNASSIGNED_VALUE) {
     expect(filterNodesByPropertyValue([reopened], property.id, to)).toEqual([reopened]);
   }
+});
+
+it.each([
+  { slot: "group", to: "todo", saved: "todo", saves: 0 },
+  { slot: "subGroup", to: "todo", saved: "todo", saves: 0 },
+  { slot: "subGroup", to: "doing", saved: ["todo", "doing"], saves: 1 },
+  { slot: "subGroup", to: UNASSIGNED_VALUE, saved: [], saves: 1 }
+])("reads one saved text as the selected choice when its $slot moves to $to", async ({ slot, to, saved, saves }) => {
+  datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
+  const row = { ...multi, $relation_metadata: { collectionId, value: "todo" } };
+  server.records.set(note.id, { ...note, propertyValues: [...propertyValues, row] });
+  const collection = new ActiveCollectionStore(collectionId);
+  collection.set({ id: collectionId, properties: [status, multi, remark] } as never);
+  const card = await collection.selectItem(note.id);
+  const view = slot === "group" ? { groupBy: multi.id } : { groupBy: status.id, subGroupBy: multi.id };
+  render(BoardView, { props: { collection, view, data: [card] } as never });
+
+  const detail = { item: resourceIdToElementId("item", note.id), [slot]: to };
+  await mocks.drop!(new CustomEvent("dropItem", { detail }));
+
+  expect(server.mutations()).toHaveLength(saves);
+  const reopened = await collection.selectItem(note.id);
+  const values = new Map(reopened?.propertyValues?.map(({ id, value }) => [id, value]));
+  expect(values.get(multi.id)).toEqual(saved);
+  expect(values.get(status.id)).toBe("todo");
 });
 
 it.each([

@@ -31,7 +31,10 @@
     type IPropertyValue,
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
-  import { resolveIsMultiSelectProperty } from "@nucleum/features/collections/properties/property.utils";
+  import {
+    resolveIsMultiSelectProperty,
+    resolveSelectPropertySelection
+  } from "@nucleum/features/collections/properties/property.utils";
   import {
     forgetRefusedEdits,
     isHoldingSaves,
@@ -217,7 +220,8 @@
         if (isMultiSelect) value = [];
         else if (propertyConfig.type === PropertyType.RATING || propertyConfig.type === PropertyType.CHECKBOX) value = null;
       } else if (isMultiSelect && typeof newValue === "string") {
-        value = [...selected, newValue];
+        const isSavedText = typeof currentValue === "string" && currentValue !== UNASSIGNED_VALUE;
+        value = resolveSelectPropertySelection(isSavedText ? currentValue : selected, newValue, { isMultiSelect });
       }
       return [
         ...nodePropValues.filter((property) => !isSameResource(property.id, propertyId)),
