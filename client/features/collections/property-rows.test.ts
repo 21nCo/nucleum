@@ -1,5 +1,5 @@
 import "@tests/fixtures/match-media";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import { writable } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { datafnRuntime, destroyNucleumDatafn } from "@nucleum/datafn/datafn.store";
@@ -98,27 +98,43 @@ it.each([false, 0, ""])("keeps explicit %j distinct from an unassigned value", (
   expect(filterNodesByPropertyValue(items, status.id, UNASSIGNED_VALUE)).toEqual([items[1]]);
 });
 
-it("preserves the second stored property in a board move that writes every value", async () => {
+const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
+const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
+
+it.each([
+  { property: status, from: "todo", to: "doing" },
+  { property: rating, from: 2, to: 3 },
+  { property: checked, from: true, to: false },
+  { property: checked, from: false, to: true }
+])("saves $property.label from $from to $to and preserves the other property", async ({ property, from, to }) => {
   datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
+  const reloaded = {
+    ...note,
+    propertyValues: [
+      { ...property, $relation_metadata: { collectionId, value: from } },
+      propertyValues[1]
+    ]
+  };
+  server.records.set(note.id, reloaded);
   const collection = new ActiveCollectionStore(collectionId);
-  collection.set({ id: collectionId, properties: [status, remark] } as never);
+  collection.set({ id: collectionId, properties: [property, remark] } as never);
   expect(await collection.selectItem(note.id)).toMatchObject({ id: note.id });
   render(BoardView, {
-    props: { collection, view: { groupBy: status.id }, data: [note] } as never
+    props: { collection, view: { groupBy: property.id }, data: [reloaded] } as never
   });
 
   await mocks.drop!(new CustomEvent("dropItem", {
-    detail: { item: resourceIdToElementId("item", note.id), group: "doing" }
+    detail: { item: resourceIdToElementId("item", note.id), group: to }
   }));
 
   await waitFor(() => expect(server.mutations()).toHaveLength(1), { timeout: 4_000 });
   expect(server.mutations().flat()[0].relations.propertyValues).toMatchObject([
     { $ref: remark.id, collectionId, value: "Stored remark" },
-    { $ref: status.id, collectionId, value: "doing" }
+    { $ref: property.id, collectionId, value: to }
   ]);
   expect(server.records.get(note.id)?.properties).toEqual({
     [remark.id]: "Stored remark",
-    [status.id]: "doing"
+    [property.id]: to
   });
 });
 
@@ -130,6 +146,39 @@ it("shows the stored property in the pane and sends no save when left untouched"
 
   await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("Stored remark"));
   pane.unmount();
+  expect(server.mutations()).toHaveLength(0);
+});
+
+it.each([
+  { value: 0, shown: 0 },
+  { value: "0", shown: 0 },
+  { value: undefined, shown: null },
+  { value: "invalid", shown: null }
+])("shows Number property $value as $shown in the pane and thumbnail", async ({ value, shown }) => {
+  const number = {
+    id: "property:test-number",
+    label: "Estimate",
+    type: PropertyType.NUMBER,
+    isShowOnNodePage: true
+  };
+  const rows = [{ ...number, $relation_metadata: { collectionId, value } }];
+  server.records.set(note.id, { ...note, propertyValues: rows });
+  const state = { ...note, propertyValues: [], types: [{ id: collectionId, properties: [number] }] };
+  const pane = render(PropertiesPane, {
+    props: { item: { ...writable(state), id: note.id }, resource: Resource.node, isVisibleProps: true } as never
+  });
+  const thumbnail = render(GoalThumbnail, {
+    props: {
+      item: { ...goal, propertyValues: normalizePropertyRows(rows) },
+      accessPointId: collectionId,
+      visibleProps: [number]
+    } as never
+  });
+
+  await waitFor(() => {
+    expect(within(pane.container).getByRole("spinbutton")).toHaveValue(shown);
+    expect(within(thumbnail.container).getByRole("spinbutton")).toHaveValue(shown);
+  });
   expect(server.mutations()).toHaveLength(0);
 });
 

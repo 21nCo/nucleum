@@ -95,14 +95,13 @@
   );
 
   function assignDefaultValue(value: IPropertyValue | null) {
+    if (property.type === PropertyType.NUMBER) {
+      const number = typeof value === "string" ? parseFloat(value) : value;
+      return typeof number === "number" && !Number.isNaN(number) ? number : null;
+    }
     if (property.type === PropertyType.DATE && typeof value === "string") {
       const dateObj = new Date(value);
       value = !isNaN(dateObj.getTime()) ? dateObj : null;
-    } else if (
-      property.type === PropertyType.NUMBER &&
-      typeof value === "string"
-    ) {
-      value = parseFloat(value);
     } else if (
       textPropertyTypes.includes(property.type) &&
       Array.isArray(value)
@@ -120,8 +119,7 @@
       !value ||
       (Array.isArray(value) && value.length === 0) ||
       (property.type === PropertyType.SINGLE_SELECT &&
-        typeof value !== "string") ||
-      (property.type === PropertyType.NUMBER && typeof value !== "number")
+        typeof value !== "string")
     ) {
       value = resolvePropertyDefaultValue(property.type) ?? null;
     }
@@ -313,7 +311,7 @@
             count={property.config?.scale ?? 5}
           />
         {:else}
-          {_value && isValidString(_value.toString())
+          {(_value || _value === 0) && isValidString(_value.toString())
             ? formatValue(_value)
             : "N/A"}
         {/if}

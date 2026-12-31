@@ -23,6 +23,7 @@
   } from "@nucleum/datafn/resource.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
+  import type { ISelectValue } from "@21n/ui/elements/select/select.type";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IActiveCollectionStore } from "../collection.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -176,51 +177,30 @@
 
     function assignValueIfApplicable(
       currentValue: IPropertyValue | null | undefined,
-      newValue: string,
+      newValue: ISelectValue | undefined,
       nodePropValues: ICollectionItemPropertyValue[],
       propertyId: IRecordId
     ) {
-      if (!propertyId || !newValue) return;
+      if (!propertyId || newValue == null || newValue === "") return;
+      if (currentValue === newValue) return;
+      const selected = Array.isArray(currentValue) ? currentValue : [];
+      if (typeof newValue === "string" && selected.includes(newValue)) return;
 
       const propertyConfig = $collection.properties?.find(
         resourceInList(propertyId)
       );
-      if (!currentValue || typeof currentValue === "string") {
-        if (newValue && currentValue !== newValue) {
-          nodePropValues = nodePropValues.filter(
-            (property: ICollectionItemPropertyValue) =>
-              !isSameResource(property.id, propertyId)
-          );
-          nodePropValues.push({
-            id: propertyId,
-            collectionId: collection.id,
-            value:
-              propertyConfig?.type === PropertyType.MULTI_SELECT
-                ? [newValue]
-                : newValue
-          });
-          return nodePropValues;
-        }
-      } else if (Array.isArray(currentValue)) {
-        if (newValue && !currentValue.includes(newValue)) {
-          nodePropValues = nodePropValues.filter(
-            (property: ICollectionItemPropertyValue) =>
-              !isSameResource(property.id, propertyId)
-          );
-          const newValToBeAssigned =
-            newValue === UNASSIGNED_VALUE
-              ? []
-              : propertyConfig?.type === PropertyType.MULTI_SELECT
-                ? [...currentValue, newValue]
-                : newValue;
-          nodePropValues.push({
-            id: propertyId,
-            collectionId: collection.id,
-            value: newValToBeAssigned
-          });
-          return nodePropValues;
-        }
+      let value: IPropertyValue = newValue;
+      if (
+        typeof newValue === "string" &&
+        propertyConfig?.type === PropertyType.MULTI_SELECT
+      ) {
+        if (newValue === UNASSIGNED_VALUE && selected.length === 0) return;
+        value = newValue === UNASSIGNED_VALUE ? [] : [...selected, newValue];
       }
+      return [
+        ...nodePropValues.filter((property) => !isSameResource(property.id, propertyId)),
+        { id: propertyId, collectionId: collection.id, value }
+      ];
     }
   }
 </script>
