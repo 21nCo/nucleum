@@ -194,8 +194,7 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
   });
   state.update((current) => ({ ...current, isInReadOnlyMode: true }));
   expect(await within(pane.container).findByRole("button", {
-    name: shown === null ? "N/A" : String(shown),
-    exact: true
+    name: shown === null ? "N/A" : String(shown)
   })).toBeVisible();
   expect(server.mutations()).toHaveLength(0);
 });
