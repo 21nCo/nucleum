@@ -816,6 +816,28 @@ describe("files a signed-in cloud account captures offline", () => {
     }
   );
 
+  it("keeps the original DataFn authority when the first FileFn bind moves regions", async () => {
+    await openData("user-a");
+    const region = deferred<"euwest">();
+    const getStorage = clientStorage.get.bind(clientStorage);
+    vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+      key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+    );
+    const user = cloudAccount("user-a");
+    account.set({ ...user, userInfo: { ...user.userInfo!, region: undefined } });
+    const capture = capturePhoto();
+    const rejected = expect(capture).rejects.toMatchObject({ name: "AbortError" });
+    isOnline = false;
+    authority.url = "https://account-euwest-dev.nucleum.app/datafn";
+    await openData("user-a");
+    region.resolve("euwest");
+
+    await rejected;
+    expect((await datafn.file.query({})).data).toEqual([]);
+    expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]);
+    expect(sdk.started).toEqual([]);
+  });
+
   it("checks the original account generation between DataFn writes for two offline captures", async () => {
     await openData("user-a");
     const region = deferred<"useast">();
