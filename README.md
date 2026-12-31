@@ -69,20 +69,28 @@ migrations. The profile uses its own generated account authority and exact
 web origin, and sends sign-in emails only to the local account service log.
 
 When testing alongside an existing proxy, use a separate Devroll state
-directory and unused admin, HTTP, and HTTPS ports. Pass the same state
-directory and ports on every Devroll invocation, and set
-`ACCOUNT_LOCAL_HTTP_PORT` to the chosen HTTP port for the account service.
-The trial uses HTTP on each checkout's `.localhost` domain.
+directory and unused HTTP and HTTPS ports. Pass the same state directory and
+ports on every Devroll invocation, and set `ACCOUNT_LOCAL_HTTP_PORT` to the
+chosen HTTP port for the account service. On macOS and Linux the proxy takes
+its settings through a socket file in the state directory, so it needs no
+admin port. On Windows also set `DEVFN_PROXY_ADMIN_PORT` to an unused port.
+This setup uses HTTP on each checkout's `.localhost` domain.
 
 ```bash
 export XDG_STATE_HOME="$(mktemp -d)"
-export DEVFN_PROXY_ADMIN_PORT=12019
 export DEVFN_PROXY_HTTP_PORT=18080
 export DEVFN_PROXY_HTTPS_PORT=18443
 export ACCOUNT_LOCAL_HTTP_PORT="$DEVFN_PROXY_HTTP_PORT"
 npx devroll doctor --trust --profile worktree-local-node
 POSTGRES_PASSWORD=test-password npm run dev:worktree
 ```
+
+A shared proxy that a Devroll release before 0.2.0 started keeps running with
+its admin port, and `npx devroll doctor` reports it. Run
+`npx devroll dev proxy restart` once to change it over. Local names do not
+answer for a moment. Update the other projects that use the proxy first,
+because older Devroll and DevFn releases cannot add local names to it
+afterwards.
 
 ### Profile prerequisites
 
