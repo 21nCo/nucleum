@@ -258,8 +258,11 @@ type FileUploadInput = {
  * account or DataFn namespace other than the one the capture started in
  * fails the capture before its record is saved.
  */
-async function saveOnDevice(input: FileUploadInput, owner: FileFnOwner | null) {
-  const assertScope = captureDeviceScope(owner);
+async function saveOnDevice(
+  input: FileUploadInput,
+  owner: FileFnOwner | null,
+  assertScope = captureDeviceScope(owner)
+) {
   let { blob, contentType, fileName } = input;
   const artifacts: IFileProcessing["artifacts"] = {};
   if (isHeicFile(fileName, contentType)) {
@@ -439,9 +442,12 @@ async function uploadThroughFileFn(owner: UploadOwner, input: FileUploadInput) {
   const assertCaptureScope = captureDeviceScope(owner);
   const owned = await getOwnedFileFnClient(owner);
   if (isAppOffline()) {
-    assertCaptureScope();
-    assertDatafnOwner(owner, owned);
-    return saveOnDevice(input, owner);
+    const assertScope = () => {
+      assertCaptureScope();
+      assertDatafnOwner(owner, owned);
+    };
+    assertScope();
+    return saveOnDevice(input, owner, assertScope);
   }
   const mode = resolveFileProcessingMode();
   const file =

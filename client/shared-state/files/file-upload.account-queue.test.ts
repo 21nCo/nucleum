@@ -816,6 +816,55 @@ describe("files a signed-in cloud account captures offline", () => {
     }
   );
 
+  it("checks the original account generation between DataFn writes for two offline captures", async () => {
+    await openData("user-a");
+    const region = deferred<"useast">();
+    const getStorage = clientStorage.get.bind(clientStorage);
+    vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+      key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+    );
+    const user = cloudAccount("user-a");
+    const restoring = {
+      ...user,
+      userInfo: { ...user.userInfo!, region: undefined }
+    };
+    account.set(restoring);
+    const staged = deferred<void>();
+    const resume = deferred<void>();
+    const stage = OPFSStore.prototype.stagePendingUpload;
+    vi.spyOn(OPFSStore.prototype, "stagePendingUpload").mockImplementation(
+      async function (this: InstanceType<typeof OPFSStore>, pending) {
+        await stage.call(this, pending);
+        if (pending.fileName === "second.png") {
+          staged.resolve();
+          await resume.promise;
+        }
+      }
+    );
+    const first = capturePhoto();
+    const second = fileUpload.uploadFileV2(
+      "image/png",
+      "second.png",
+      new Blob(["second photo"], { type: "image/png" })
+    );
+    const rejected = expect(second).rejects.toMatchObject({ name: "AbortError" });
+    isOnline = false;
+    region.resolve("useast");
+
+    await staged.promise;
+    const saved = await first;
+    expect((await savedRecord(saved.id))?.fileId).toBe(saved.fileId);
+    account.set(cloudAccount("user-b"));
+    account.set(restoring);
+    resume.resolve();
+
+    await rejected;
+    expect((await datafn.file.query({})).data).toEqual([
+      expect.objectContaining({ id: saved.id, fileId: saved.fileId })
+    ]);
+    expect(opfs.list(ACCOUNT_QUEUE)).toEqual([`queued_${saved.fileId}`]);
+  });
+
   it("leaves at the old authority a capture whose torn-down real FileFn client sent its upload request", async () => {
     const passes = trackReplayPasses();
     const atA = resolveFileFnBaseUrl("useast");

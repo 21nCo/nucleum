@@ -6,6 +6,7 @@ import {
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createFileFnClient,
   FileFnHttpError,
   type FileFnClient,
   type UploadArtifactInput,
@@ -109,6 +110,55 @@ async function enqueuePhoto(queue: FileQueue) {
 
 function fileFnError(code: string, status: number) {
   return new FileFnHttpError(code, status, { error: { code, message: code } });
+}
+
+/** Serves a single-part upload while letting a test decide each keyed init. */
+function serveKeyedUpload(
+  init: (key: string | null) => Record<string, unknown>,
+  versionRead: () => Response = () => new Response(null, { status: 404 })
+) {
+  const keys: (string | null)[] = [];
+  const versions: string[] = [];
+  const client = createFileFnClient({
+    baseUrl: AUTHORITY_A.baseUrl,
+    fetch: async (input, request) => {
+      const url = String(input);
+      if (url.endsWith("/upload/init")) {
+        const key = new Headers(request?.headers).get("x-idempotency-key");
+        keys.push(key);
+        return Response.json(init(key));
+      }
+      if (request?.method === "GET" && url.includes("/versions/")) {
+        return versionRead();
+      }
+      if (url.endsWith("/upload/session-first/parts/1/sign")) {
+        return Response.json(
+          {
+            error: {
+              code: "FILEFN_UPLOAD_EXPIRED",
+              message: "Upload session expired"
+            }
+          },
+          { status: 410 }
+        );
+      }
+      if (url.endsWith("/parts/1/sign")) {
+        return Response.json({ url: "/upload/session-next/parts/1/data" });
+      }
+      if (url.endsWith("/parts/1/data")) {
+        return Response.json({ etag: "etag-1", recorded: true });
+      }
+      if (url.endsWith("/upload/session-next/complete")) {
+        versions.push("version-next");
+        return Response.json({ fileId: FILE_ID, versionId: "version-next" });
+      }
+      if (request?.method === "PUT" && url.includes("/artifacts/")) {
+        return Response.json({ artifactId: "artifact-thumb" });
+      }
+      throw new Error(`Unexpected FileFn request: ${url}`);
+    }
+  });
+  return { client, keys, versions };
 }
 
 beforeEach(() => {
@@ -339,7 +389,7 @@ describe("FileFn OPFS queue", () => {
     ]);
   });
 
-  it("keeps a file whose session expired and replays it with a new session", async () => {
+  it("keeps the file and its key when FileFn refuses an upload as expired", async () => {
     installDevice();
     const tab = await openTab();
     await enqueuePhoto(tab);
@@ -362,10 +412,106 @@ describe("FileFn OPFS queue", () => {
     );
 
     expect(retried.uploads[0].fileId).toBe(FILE_ID);
-    expect(retried.uploads[0].idempotencyKey).not.toBe(
+    expect(retried.uploads[0].idempotencyKey).toBe(
       expired.uploads[0].idempotencyKey
     );
     expect(opfs.list(QUEUE)).toEqual([]);
+  });
+
+  it("uses the same key after an expiry refusal and advances it only after keyed init confirms the end", async () => {
+    installDevice();
+    const tab = await openTab();
+    await enqueuePhoto(tab);
+    const key = `queued_${FILE_ID}:0`;
+    let expired = false;
+    const { client, keys, versions } = serveKeyedUpload((incoming) => ({
+      uploadSessionId: incoming === key ? "session-first" : "session-next",
+      status: incoming === key && expired ? "expired" : "pending",
+      totalParts: 1,
+      chunkSizeBytes: 32
+    }));
+    const signal = new AbortController().signal;
+
+    await tab.replayFileQueue(QUEUE, client, signal);
+    expect(keys).toEqual([key]);
+    expect(versions).toEqual([]);
+    expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
+
+    expired = true;
+    await tab.replayFileQueue(QUEUE, client, signal);
+    expect(keys).toEqual([key, key]);
+    expect(versions).toEqual([]);
+    expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
+
+    await tab.replayFileQueue(QUEUE, client, signal);
+    expect(keys).toEqual([key, key, `queued_${FILE_ID}:1`]);
+    expect(versions).toEqual(["version-next"]);
+    expect(opfs.list(QUEUE)).toEqual([]);
+  });
+
+  it("replays a queued backup with a new key once the recorded version is confirmed missing", async () => {
+    installDevice({ locks: createFakeLocks() });
+    const tab = await openTab();
+    await enqueuePhoto(tab);
+    const backup = await tab.exportQueuedFiles(QUEUE, async () => null);
+    await tab.dequeueFile(QUEUE, FILE_ID);
+    const restored = await tab.stageRestoredFiles(QUEUE, backup.files, {
+      isOwnAccount: true,
+      account: AUTHORITY_A.userId,
+      authority: AUTHORITY_A.baseUrl
+    });
+    await tab.settleRestoredFiles(restored, async () => true);
+    const key = `queued_${FILE_ID}:0`;
+    let versionMissing = false;
+    const { client, keys, versions } = serveKeyedUpload(
+      (incoming) =>
+        incoming === key
+          ? {
+              uploadSessionId: "session-first",
+              status: "completed",
+              fileId: FILE_ID,
+              versionId: "version-first"
+            }
+          : {
+              uploadSessionId: "session-next",
+              status: "pending",
+              totalParts: 1,
+              chunkSizeBytes: 32
+            },
+      () =>
+        versionMissing
+          ? Response.json(
+              {
+                error: { code: "FILEFN_NOT_FOUND", message: "Version not found" }
+              },
+              { status: 404 }
+            )
+          : new Response(null, { status: 404 })
+    );
+    const references: QueuedFileReferences = {
+      owner: AUTHORITY_A,
+      isCurrent: () => true,
+      sync: async () => true,
+      isReferenced: async (fileId) => fileId === FILE_ID,
+      discard: async () => undefined
+    };
+    const signal = new AbortController().signal;
+    const replay = () =>
+      tab.replayFileQueue(QUEUE, client, signal, undefined, references);
+
+    await replay();
+    expect(keys).toEqual([key]);
+    expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
+
+    versionMissing = true;
+    await replay();
+    expect(keys).toEqual([key, key]);
+    expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
+
+    await replay();
+    expect(keys).toEqual([key, key, `queued_${FILE_ID}:1`]);
+    expect(versions).toEqual(["version-next"]);
+    expect(opfs.list(QUEUE)).not.toContain(`queued_${FILE_ID}`);
   });
 
   it.each([
