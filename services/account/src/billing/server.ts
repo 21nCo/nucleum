@@ -140,12 +140,14 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
 
 /** Rejects new purchases of retired prices before BillFn creates a checkout. */
 async function refuseRetiredCheckoutPrice(request: Request, catalog: BillFnCatalog) {
-  const body = await request.clone().json().catch(() => undefined);
-  if (typeof body?.priceId !== "string") return;
-  const plan = catalog.plans.find(({ planKey }) => planKey === body.planKey);
-  const price = plan?.prices.find(({ priceId, provider, interval }) =>
-    priceId === body.priceId && provider === body.provider &&
-    (body.interval === undefined || interval === body.interval)
+  const body: unknown = await request.clone().json().catch(() => undefined);
+  if (!body || typeof body !== "object") return;
+  const { priceId, planKey, provider, interval } = body as Record<string, unknown>;
+  if (typeof priceId !== "string") return;
+  const plan = catalog.plans.find((entry) => entry.planKey === planKey);
+  const price = plan?.prices.find((entry) =>
+    entry.priceId === priceId && entry.provider === provider &&
+    (interval === undefined || entry.interval === interval)
   );
   if (price && !isSoldToNewCustomers(catalog, price.priceId)) {
     throw checkoutUnavailable({ priceId: price.priceId, reason: "retired-price" });
