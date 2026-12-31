@@ -39,7 +39,10 @@
   import type { IContainer } from "@nucleum/shell/layout.type";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { resolveMinWidth } from "@nucleum/shell/layout.utils";
-  import { hasHighlightedMoveAction } from "@nucleum/features/records/resource-action-keys";
+  import {
+    hasHighlightedMoveAction,
+    highlightedMoveKeyEvent
+  } from "@nucleum/features/records/resource-action-keys";
   import type { IKeyboardShortcut } from "@21n/ui/elements/keyboard/shortcut.type";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
@@ -113,16 +116,17 @@
     await activeSession.startSession();
   }
 
-  /** Gives the active page and its highlighted Move to action first use of M. */
+  /** Routes M to the highlighted Move to action before window shortcuts run. */
   function checkFocusShortcut(
     event: KeyboardEvent,
     shortcut: string | IKeyboardShortcut
   ) {
     if (!keyboardShortcuts.checkPageShortcut(event, shortcut)) return false;
-    return (
-      shortcut !== manualLogHotKey ||
-      (!event.defaultPrevented && !highlightedMoveClaimsM())
-    );
+    if (shortcut !== manualLogHotKey) return true;
+    if (event.defaultPrevented) return false;
+    if (!highlightedMoveClaimsM()) return true;
+    window.dispatchEvent(new CustomEvent(highlightedMoveKeyEvent, { detail: event }));
+    return false;
   }
 
   const hostVisibility = resolveHostVisibility();

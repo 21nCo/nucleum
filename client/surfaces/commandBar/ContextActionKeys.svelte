@@ -2,6 +2,7 @@
 
 <script lang="ts">
   import { get } from "svelte/store";
+  import { on } from "svelte/events";
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import {
     findContextActionByKey,
@@ -10,6 +11,7 @@
   } from "@nucleum/surfaces/commandBar/super-bar";
   import {
     CONFIRMED_RESOURCE_ACTIONS,
+    highlightedMoveKeyEvent,
     isReservedHighlightedItemKey,
     keyedContextActions,
     requestItemActions
@@ -67,6 +69,12 @@
     event.stopPropagation();
   }
 
+  $effect(() =>
+    on(window, highlightedMoveKeyEvent, (event: Event) => {
+      onKeydown((event as CustomEvent<KeyboardEvent>).detail, true);
+    })
+  );
+
   /**
    * Runs the menu item whose single key was pressed, such as S to star, on
    * the highlighted list item, or without one on the open resource of the
@@ -79,9 +87,10 @@
    * runs after the open editor saves, and only if the resource still holds
    * the letters then.
    */
-  function onKeydown(event: KeyboardEvent) {
+  function onKeydown(event: KeyboardEvent, highlightedMoveOnly = false) {
     if ($context.embed === Embed.HANDSET || !isPlainPageKey(event)) return;
     const { entry, isHighlightedItem, isCurrent } = resolveKeyTarget();
+    if (highlightedMoveOnly && !isHighlightedItem) return;
     if (isHighlightedItem && isReservedHighlightedItemKey(event.key))
       claimKey(event);
     if (!entry) return;
@@ -96,7 +105,7 @@
       hasActionHandler: Boolean(entry.onAction)
     });
     const action = findContextActionByKey(actions, event.key);
-    if (!action) return;
+    if (!action || (highlightedMoveOnly && action.item.value !== "moveTo")) return;
     claimKey(event);
     const value = action.item.value;
     const report = (error: unknown) =>

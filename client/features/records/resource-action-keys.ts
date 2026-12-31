@@ -84,6 +84,9 @@ export type ItemActionsRequest = { actions?: ItemActions };
 /** Event dispatched on a list item to ask for its menu actions. */
 export const itemActionsEvent = "itemactions";
 
+/** Carries Focus's M key to the highlighted-item dispatcher before it bubbles. */
+export const highlightedMoveKeyEvent = "highlightedmovekey";
+
 /** Asks a list item for its menu actions; undefined when it has no menu. */
 export function requestItemActions(
   element: HTMLElement

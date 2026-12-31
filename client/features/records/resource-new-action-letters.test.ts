@@ -312,21 +312,29 @@ describe("letters for Rename, Move to, and Duplicate", () => {
     }
   );
 
-  it("gives M to a highlighted collection item before the Focus panel", async () => {
+  it("gives the Focus panel's M to Move to before a saved shortcut", async () => {
     const runAction = vi.fn();
     configureCommandHost({
       runAction,
-      resolveAction: vi.fn(() => null),
+      resolveAction: vi.fn((action) =>
+        action === Action.SEARCH ? { action, type: ActionType.FUNCTION } : null
+      ),
       runResourceAction: vi.fn()
     });
+    configureShortcutHost({ defaults: {}, configurableActions: () => [] });
+    const saved = vi
+      .spyOn(keyboardShortcuts, "get")
+      .mockReturnValue({ [Action.SEARCH]: { key: "m" } });
+    release.push(() => saved.mockRestore());
     const requestMove = vi.fn();
     configureResourceActionHost({
       requestMove
     } as unknown as ResourceActionHost);
     configureActionRenderer(() => ({}));
+    render(ShortcutRunner);
     render(ContextActionKeys);
     const empty = createRawSnippet(() => ({ render: () => "<span></span>" }));
-    render(Focus, { props: { nonPadded: empty, right: empty } });
+    const focus = render(Focus, { props: { nonPadded: empty, right: empty } });
 
     let accessPointId: ICollection["id"] | undefined = collection.id;
     await highlightNote(() =>
@@ -346,6 +354,13 @@ describe("letters for Rename, Move to, and Duplicate", () => {
     expect(runAction).toHaveBeenCalledExactlyOnceWith(
       PointronAction.MANUAL_FOCUS_ENTRY
     );
+    expect(requestMove).toHaveBeenCalledOnce();
+
+    focus.unmount();
+    accessPointId = collection.id;
+    await fireEvent.keyDown(document.body, { key: "m" });
+    expect(runAction).toHaveBeenCalledTimes(2);
+    expect(runAction).toHaveBeenLastCalledWith(Action.SEARCH);
     expect(requestMove).toHaveBeenCalledOnce();
   });
 
