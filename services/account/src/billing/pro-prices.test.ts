@@ -1,4 +1,5 @@
 import type { BillFnCatalog } from "@billfn/core";
+import { PRO_PRICE_IDS } from "@nucleum/schema/account/subscription";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { describe, expect, it } from "vitest";
 import { createCapturedLogger } from "../testing/logger.js";
@@ -6,7 +7,6 @@ import {
   createBillingCatalog,
   isSoldToNewCustomers,
   PRO_DODO_PRODUCTS,
-  PRO_PRICE_IDS,
   type DodoEnvironment,
   type ProDodoProducts
 } from "./catalog/catalog.js";

@@ -1,5 +1,5 @@
 import type { BillFnCatalog, BillFnPriceDefinition } from "@billfn/core";
-import { BillingCycle, PlanType } from "@nucleum/schema/account/subscription";
+import { BillingCycle, PlanType, PRO_PRICE_IDS } from "@nucleum/schema/account/subscription";
 import { Product } from "@nucleum/schema/product.type";
 import { DISCOUNT_TIERS, discountTierTag, type DiscountTier } from "./discount-tiers.js";
 
@@ -103,9 +103,6 @@ export const PRO_DODO_PRODUCTS: Record<DodoEnvironment, ProDodoProducts> = {
   live_mode: { monthly: null, yearly: null, firstYearCode: null }
 };
 
-/** The price IDs of new Pro, monthly and yearly. */
-export const PRO_PRICE_IDS = ["nucleus_pro_monthly", "nucleus_pro_yearly"] as const;
-
 const PRO_LIST_PRICE = { monthly: 30, yearly: 300 };
 
 /**
@@ -144,7 +141,7 @@ export const BILLING_PLAN_IDENTITIES = Object.fromEntries(
  * it exists at Dodo, so BillFn refuses a checkout for a missing one. They come first,
  * because BillFn sells the first untagged price of an interval by default. The old
  * Nucleus prices stay listed, because present customers' subscriptions name them.
- * `isSoldToNewCustomers` says which prices a new customer may buy.
+ * `isSoldToNewCustomers` identifies prices still available for checkout.
  *
  * The one-time yearly prices take their one-year term from BILL-99, which comes
  * before checkout opens.
@@ -182,8 +179,9 @@ export function createBillingCatalog(
 }
 
 /**
- * Whether a new customer may buy a catalog price. Once both new Pro prices are
- * listed, the old Nucleus prices, lifetime included, are for present customers only.
+ * Whether a catalog price is still available for sale. Once both new Pro prices
+ * are listed, checkout refuses the old Nucleus prices for every caller. Existing
+ * subscriptions can still reference those prices.
  */
 export function isSoldToNewCustomers(catalog: BillFnCatalog, priceId: string): boolean {
   const plan = catalog.plans.find(({ prices }) => prices.some((price) => price.priceId === priceId));

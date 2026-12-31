@@ -3,6 +3,7 @@ import {
   BillingCycle,
   PlanStatus,
   PlanType,
+  PRO_PRICE_IDS,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
 import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
@@ -66,6 +67,25 @@ describe("offered plans", () => {
       const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
         await loadOffer(NEW_PRO_OFFER);
       const catalog = createBillingCatalog("test_mode", { ...proProducts, [missing]: null });
+      expect(resolveOfferedPlans(trialWith(35), false, catalog)).toBe(SUBSCRIPTION_PLANS);
+    }
+  );
+
+  it.each(PRO_PRICE_IDS)(
+    "keeps today's offer when only a non-Dodo provider lists %s",
+    async (unavailableDodoPrice) => {
+      const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
+        await loadOffer(NEW_PRO_OFFER);
+      const catalog = {
+        plans: proCatalog.plans.map((plan) => ({
+          ...plan,
+          prices: plan.prices.map((price) =>
+            price.priceId === unavailableDodoPrice
+              ? { ...price, provider: "stripe" as const }
+              : price
+          )
+        }))
+      };
       expect(resolveOfferedPlans(trialWith(35), false, catalog)).toBe(SUBSCRIPTION_PLANS);
     }
   );

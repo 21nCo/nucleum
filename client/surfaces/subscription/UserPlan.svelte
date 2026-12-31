@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { subscription } from "@nucleum/surfaces/subscription/subscription";
 
@@ -12,7 +11,6 @@
   import FullScreenCloseButton from "@nucleum/shell/navigation/components/FullScreenCloseButton.svelte";
   import { Action } from "@nucleum/client/config/action.enum";
   import account from "@nucleum/client/runtime/account/account.store";
-  import type { BillFnCatalog } from "@nucleum/client/runtime/account/billfn-plan";
   import {
     resolveOfferedPlans,
     resolveYearlyTerms,
@@ -34,53 +32,18 @@
   let selectedCycle: BillingCycle = BillingCycle.YEARLY;
   let isBillingAddressCapture = false;
   let selectedPlan: IPlan | null = null;
-  let billingAddress: IBillingAddress = {
-    name: "",
-    email: "",
-    street: "",
-    city: "",
-    state: "",
-    country: "",
-    zipcode: ""
-  };
+  let submittedBillingAddress: IBillingAddress | undefined;
   let isRedirecting = false;
   let isSwitching = false;
-  /** TIDY-566 enables this alongside the BillFn web purchase handlers. */
-  const isBillFnWebPurchaseEnabled = false;
-  let billFnCheckoutCatalog: BillFnCatalog | undefined;
   $: isAppleContext =
     $context.isEmbed &&
     ($context.os === OperatingSystem.IOS || $context.os === OperatingSystem.MACOS);
-  $: offeredPlans = resolveOfferedPlans(
-    $account.plan,
-    isAppleContext,
-    billFnCheckoutCatalog
-  );
+  $: offeredPlans = resolveOfferedPlans($account.plan, isAppleContext);
   $: isNewProOffered = offeredPlans.some((plan) => plan.firstYearDiscount);
   $: selectedTerms =
     selectedPlan && selectedCycle === BillingCycle.YEARLY
       ? resolveYearlyTerms(selectedPlan, $account.plan)
       : undefined;
-
-  onMount(() => {
-    if (isBillFnWebPurchaseEnabled && !isAppleContext) void loadCheckoutCatalog();
-  });
-
-  /** Keep the existing offer when the account's regional catalog is unavailable. */
-  async function loadCheckoutCatalog() {
-    try {
-      const [{ resolveAccountRegion }, { createNucleumBillFnClient }] =
-        await Promise.all([
-          import("@nucleum/client/runtime/account/account-storage"),
-          import("@nucleum/client/runtime/account/billfn-client")
-        ]);
-      const client = await createNucleumBillFnClient(await resolveAccountRegion());
-      const result = await client.getCatalog();
-      if (result.ok) billFnCheckoutCatalog = result.data;
-    } catch {
-      billFnCheckoutCatalog = undefined;
-    }
-  }
 
   /** The yearly badge holds for both plans of today's offer; with new Pro each card shows its own saving. */
   function resolveBillingPeriods(isSavingOnCards: boolean, isAppleContext: boolean) {
@@ -108,7 +71,7 @@
     isSwitching = true;
   }
 
-  async function onSwitchProceed() {
+  async function onSwitchProceed(billingAddress: IBillingAddress) {
     isRedirecting = true;
     const response = await subscription.modifySubscription({
       type: "switch",
@@ -164,7 +127,7 @@
   }
 
   /** The old payment routes sell only the old Nucleus products, so new Pro never reaches them. */
-  async function onProceed() {
+  async function onProceed({ detail: billingAddress }: CustomEvent<IBillingAddress>) {
     if (!selectedPlan) {
       return;
     }
@@ -172,8 +135,9 @@
       showPurchaseError(undefined);
       return;
     }
+    submittedBillingAddress = billingAddress;
     if (isSwitching) {
-      await onSwitchProceed();
+      await onSwitchProceed(billingAddress);
       return;
     }
     isRedirecting = true;
@@ -212,7 +176,7 @@
         {selectedPlan?.name} yearly: {resolveYearlyTermsLabel(selectedTerms)}
       </p>
     {/if}
-    <BillingAddressCapture bind:billingAddress {onProceed} />
+    <BillingAddressCapture billingAddress={submittedBillingAddress} {onProceed} />
   </div>
 {:else}
   <div

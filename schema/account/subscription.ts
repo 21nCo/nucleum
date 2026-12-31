@@ -10,6 +10,9 @@ export enum PlanType {
   NUCLEUS = "nucleus"
 }
 
+/** The catalog price IDs that distinguish paid Pro from legacy Nucleus, in monthly and yearly order. */
+export const PRO_PRICE_IDS = ["nucleus_pro_monthly", "nucleus_pro_yearly"] as const;
+
 /**
  * @deprecated - use IUserPlan instead
  */

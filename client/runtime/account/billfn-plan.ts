@@ -5,6 +5,7 @@ import {
   BillingCycle,
   PlanStatus,
   PlanType,
+  PRO_PRICE_IDS,
   TrialPlanType,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
@@ -26,9 +27,6 @@ export type BillFnCatalog = SuccessData<
 type EntitlementSnapshot = NonNullable<BillFnEntitlements["entitlements"]>;
 type Subscription = NonNullable<BillFnEntitlements["subscription"]>;
 type CatalogPlan = BillFnCatalog["plans"][number];
-
-/** The catalog price IDs that distinguish paid Pro from legacy Nucleus. */
-export const PRO_PRICE_IDS = ["nucleus_pro_monthly", "nucleus_pro_yearly"] as const;
 
 /** The server's verdict on an account's entitlements. */
 export type EntitlementStatus = EntitlementSnapshot["status"];

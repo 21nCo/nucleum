@@ -3,15 +3,16 @@ import {
   determineIfSubscriptionExpired
 } from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
-import {
-  PRO_PRICE_IDS,
-  type BillFnCatalog,
-  type EntitledUserPlan
-} from "@nucleum/client/runtime/account/billfn-plan";
-import { PlanStatus, type IUserPlan } from "@nucleum/schema/account/subscription";
+import type { BillFnCatalog, EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
 import { enumToString } from "@21n/shared-utils/text.utils";
-import { BillingCycle, PlanType } from "@nucleum/schema/account/subscription";
+import {
+  BillingCycle,
+  PlanStatus,
+  PlanType,
+  PRO_PRICE_IDS,
+  type IUserPlan
+} from "@nucleum/schema/account/subscription";
 import { type IPlan } from "@nucleum/surfaces/subscription/plan-presentation.type";
 
 const plans = import.meta.env?.VITE_PLANS;
@@ -103,7 +104,7 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
 type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId">;
 
 /**
- * Uses the regional catalog only when the web purchase goes through BillFn.
+ * Callers pass the regional catalog when web purchases go through BillFn.
  * Legacy Nucleus customers and Apple purchases keep their existing offer.
  */
 export function resolveOfferedPlans(
@@ -118,8 +119,12 @@ export function resolveOfferedPlans(
     ({ metadata }) => metadata?.planType === PlanType.NUCLEUS
   )?.prices;
   const [monthlyId, yearlyId] = PRO_PRICE_IDS;
-  const monthly = prices?.find(({ priceId }) => priceId === monthlyId);
-  const yearly = prices?.find(({ priceId }) => priceId === yearlyId);
+  const monthly = prices?.find(
+    ({ priceId, provider }) => priceId === monthlyId && provider === "dodo"
+  );
+  const yearly = prices?.find(
+    ({ priceId, provider }) => priceId === yearlyId && provider === "dodo"
+  );
   const firstYear = yearly?.metadata?.firstYearAmount;
   if (
     !monthly || !yearly || typeof firstYear !== "number" ||

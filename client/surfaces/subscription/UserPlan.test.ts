@@ -146,18 +146,34 @@ describe("plan screen with new Pro", () => {
     }
   );
 
-  it("still sells Sync through the old payment routes", async () => {
-    openPlans(newAccount);
-    await fireEvent.click(
-      screen.getAllByRole("button", { name: /Choose Plan/ })[0]
-    );
+  it.each([
+    {
+      name: "a new Sync purchase",
+      currentPlan: newAccount,
+      action: /Choose Plan/,
+      method: mocks.initiateSubscription,
+      targetPlan: PlanType.CLOUD_SYNC
+    },
+    {
+      name: "an upgrade from Sync",
+      currentPlan: syncCustomer,
+      action: /Upgrade/,
+      method: mocks.modifySubscription,
+      targetPlan: PlanType.NUCLEUS
+    }
+  ])("sends the submitted billing address through the old payment routes for $name", async ({
+    currentPlan, action, method, targetPlan
+  }) => {
+    openPlans(currentPlan);
+    await fireEvent.click(screen.getAllByRole("button", { name: action })[0]);
     await fireEvent.click(
       screen.getByRole("button", { name: /Proceed to Payment/ })
     );
-    expect(mocks.initiateSubscription).toHaveBeenCalledWith(
+    expect(method).toHaveBeenCalledWith(
       expect.objectContaining({
-        plan: PlanType.CLOUD_SYNC,
-        cycle: BillingCycle.YEARLY
+        plan: targetPlan,
+        cycle: BillingCycle.YEARLY,
+        billing: expect.objectContaining({ name: "Fake Name", country: "US" })
       })
     );
   });
@@ -168,6 +184,20 @@ describe("plan screen with new Pro", () => {
     expect(container).not.toHaveTextContent(/\$25\.00|-17%|every year from/);
     await fireEvent.click(screen.getByRole("button", { name: /Lifetime/ }));
     expect(screen.getAllByRole("button", { name: /Choose Plan/ })).toHaveLength(2);
+  });
+
+  it("uses the legacy rates in every period even with extra Pro rates configured", async () => {
+    const container = openPlans({ plan: PlanType.TRIAL });
+    expect(container).toHaveTextContent("$60 /year");
+    expect(container).toHaveTextContent("$144 /year");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Billed monthly/ }));
+    expect(container).toHaveTextContent("$7 /month");
+    expect(container).toHaveTextContent("$15 /month");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Lifetime/ }));
+    expect(container).toHaveTextContent("$200 one-time");
+    expect(container).toHaveTextContent("$450 one-time");
   });
 
   it("shows a present Nucleus customer today's offer", () => {

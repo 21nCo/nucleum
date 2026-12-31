@@ -1,10 +1,22 @@
 <script lang="ts">
-  let { billingAddress = $bindable({}), onProceed } = $props();
+  import type { IBillingAddress } from "@nucleum/schema/account/subscription";
+
+  const testAddress: IBillingAddress = {
+    name: "Fake Name",
+    email: "billing@example.test",
+    street: "Test Street",
+    city: "Test City",
+    state: "Test State",
+    country: "US",
+    zipcode: "00000"
+  };
+  let { billingAddress = testAddress, onProceed }: {
+    billingAddress?: IBillingAddress;
+    onProceed?: (event: CustomEvent<IBillingAddress>) => void;
+  } = $props();
 </script>
 
 <button
-  onclick={() => {
-    billingAddress = { name: "Fake Name", country: "US" };
-    onProceed?.();
-  }}>Proceed to Payment</button
+  onclick={() => onProceed?.(new CustomEvent("proceed", { detail: billingAddress }))}
+  >Proceed to Payment</button
 >
