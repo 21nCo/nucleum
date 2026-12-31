@@ -390,11 +390,73 @@ describe("a check whose stored account ends during its region lookup", () => {
         await clientStorage.remove(ClientStorageKey.REGION);
       }
       serveRegion.mockClear();
-      await changeDuringLookup(change, { fresh: !isReused });
+      const changeAtStart = async () => {
+        await change();
+        vi.setSystemTime(clockStart);
+      };
+      await changeDuringLookup(changeAtStart, { fresh: !isReused });
       return { ...window.localStorage };
     };
     const stored = await run(false);
     expect(await run(true)).toEqual(stored);
+  });
+});
+
+describe("two checks of which one finds no session", () => {
+  beforeEach(loadFirstAccount);
+
+  /** Starts two checks whose session requests stay open until the test answers each of them. */
+  async function startTwoChecks(older: { fresh: boolean }, newer: { fresh: boolean }) {
+    const gates = [waitForResponse(), waitForResponse()];
+    serveSession.mockReturnValueOnce(gates[0].pending).mockReturnValueOnce(gates[1].pending);
+    const olderCheck = resolveAuthSession(older);
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+    const newerCheck = resolveAuthSession(newer);
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
+    return {
+      olderCheck,
+      newerCheck,
+      answerOlder: (session: typeof firstAccount | null) => gates[0].respond(sessionResponse(session)),
+      answerNewer: (session: typeof firstAccount | null) => gates[1].respond(sessionResponse(session))
+    };
+  }
+
+  it.each([
+    { name: "a path change", newer: { fresh: false } },
+    { name: "a check that always asks", newer: { fresh: true } }
+  ])("keeps the live answer of $name that asked after the one that cleared the account", async ({ newer }) => {
+    const checks = await startTwoChecks({ fresh: true }, newer);
+    checks.answerOlder(null);
+    await expect(checks.olderCheck).resolves.toMatchObject({ status: "expired" });
+    checks.answerNewer(firstAccount);
+    await expect(checks.newerCheck).resolves.toMatchObject({
+      status: "authenticated",
+      session: firstAccount
+    });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toContain(firstAccount.actorId);
+  });
+
+  it.each([
+    { name: "a path change", older: { fresh: false } },
+    { name: "a check that always asks", older: { fresh: true } }
+  ])("signs $name out without another request when a newer check cleared the account", async ({ older }) => {
+    const checks = await startTwoChecks(older, { fresh: true });
+    checks.answerNewer(null);
+    await expect(checks.newerCheck).resolves.toMatchObject({ status: "expired" });
+    checks.answerOlder(firstAccount);
+    await expect(checks.olderCheck).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("stores no session after a sign-out in another tab that an older check then confirms", async () => {
+    const checks = await startTwoChecks({ fresh: true }, { fresh: true });
+    window.localStorage.clear();
+    checks.answerOlder(null);
+    await checks.olderCheck;
+    checks.answerNewer(firstAccount);
+    await expect(checks.newerCheck).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
   });
 });
 
