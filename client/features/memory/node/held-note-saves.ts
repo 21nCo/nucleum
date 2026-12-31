@@ -19,6 +19,7 @@ import {
 } from "@nucleum/features/records/reported-save-error";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { normalizePropertyRows } from "@nucleum/features/collections/collection.utils";
 
 /** How long a save waits for the next keystroke. */
 export const HELD_SAVE_DELAY_MS = 1_500;
@@ -351,12 +352,8 @@ function valuesOf({ record, relations }: Partial<HeldMutation>) {
   } as Record<string, unknown>;
 }
 
-/** The server returns the property itself, with the record's value in `$relation_metadata`. */
 function storedValuesOf({ propertyValues, ...record }: Record<string, any>) {
-  const targets = (propertyValues ?? []).map(({ id, $relation_metadata, value }: any) => ({
-    $ref: id,
-    value: $relation_metadata ? $relation_metadata.value : value
-  }));
+  const targets = normalizePropertyRows(propertyValues).map(({ id, value }) => ({ $ref: id, value }));
   return valuesOf({ record, relations: { targets } });
 }
 

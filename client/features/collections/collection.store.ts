@@ -39,6 +39,7 @@ import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import view from "@21n/ui/environment/view.store";
 import type { IProperty } from "@nucleum/features/collections/properties/property.type";
+import { normalizePropertyRows } from "./collection.utils";
 
 const viewDefaults = {
   layout: CollectionLayout.BOARD,
@@ -183,6 +184,11 @@ const collectionItemSelects = {
 
 const openCollectionItemLists = new Map<string, Set<() => Promise<void>>>();
 
+/** Converts the two item reads used by collection views and board moves. */
+function withFlatPropertyValues(item: ICollectionItem): ICollectionItem {
+  return { ...item, propertyValues: normalizePropertyRows(item.propertyValues) };
+}
+
 /** Reads a live item list and lets a committed server move update an open view. */
 export function collectionItemsStore(id: string, resource: Resource) {
   if (resource !== Resource.node && resource !== Resource.objective) return;
@@ -207,7 +213,7 @@ export function collectionItemsStore(id: string, resource: Resource) {
       const result = await table.query(query);
       if (subscribed && requestedRevision > published && runtime === get(datafnRuntime)) {
         published = requestedRevision;
-        set({ data: result.data as unknown as ICollectionItem[], loading: false });
+        set({ data: (result.data as unknown as ICollectionItem[]).map(withFlatPropertyValues), loading: false });
       }
     };
     const listeners = openCollectionItemLists.get(id) ?? new Set();
@@ -215,7 +221,7 @@ export function collectionItemsStore(id: string, resource: Resource) {
     openCollectionItemLists.set(id, listeners);
     const unsubscribe = signalStore.subscribe((value) => {
       if (readFresh) void refresh().catch(() => undefined);
-      else set(value);
+      else set({ ...value, data: value.data.map(withFlatPropertyValues) });
     });
     return () => {
       subscribed = false;
@@ -528,7 +534,8 @@ export class ActiveCollectionStore extends ActiveResourceStore<
         includeArchived: true
       }
     } as any);
-    return result.data?.[0] as ICollectionItem | undefined;
+    const item = result.data?.[0] as ICollectionItem | undefined;
+    return item && withFlatPropertyValues(item);
   }
 }
 
