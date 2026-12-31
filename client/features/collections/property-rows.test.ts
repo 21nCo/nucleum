@@ -12,6 +12,7 @@ import {
   filterCollectionItemsByTab,
   filterNodesByPropertyValue,
   normalizePropertyRows,
+  resolveOptionsForGrouping,
   UNASSIGNED_VALUE
 } from "./collection.utils";
 import type { ICollectionItem } from "./collection.type";
@@ -70,6 +71,7 @@ const propertyValues = [
 const note = { id: "node:testnote", label: "Test note", propertyValues };
 const goal = { id: "objective:test-goal", label: "Test goal", propertyValues };
 const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
+const tenPointRating = { ...rating, config: { avatar: "star", scale: 10 } };
 const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
 const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
 const languages = {
@@ -143,9 +145,34 @@ it.each([false, 0, ""])("keeps explicit %j distinct from an unassigned value", (
   expect(filterNodesByPropertyValue(items, status.id, UNASSIGNED_VALUE)).toEqual([items[1]]);
 });
 
+it("groups and tabs stored ratings using their configured scale", () => {
+  const items = [10, 7, 0, null].map((value) => ({
+    ...note,
+    id: `node:test-rating-${value}`,
+    propertyValues: normalizePropertyRows([
+      { ...tenPointRating, $relation_metadata: { collectionId, value } }
+    ])
+  })) as ICollectionItem[];
+  const counts = calculateGroupingCounts(items, rating.id);
+
+  const groups = resolveOptionsForGrouping(rating.id, [tenPointRating], counts, { isBoardView: true });
+  expect(groups.map(({ value }) => value)).toEqual([UNASSIGNED_VALUE, 0, 7, 10]);
+  expect(groups.map(({ value }) => filterNodesByPropertyValue(items, rating.id, value))).toEqual(
+    [[items[3]], [items[2]], [items[1]], [items[0]]]
+  );
+
+  const tabs = resolveOptionsForGrouping(rating.id, [tenPointRating], counts);
+  expect(tabs.map(({ label }) => label)).toEqual(["0", "7", "10"]);
+  expect(tabs.map(({ value }) => filterCollectionItemsByTab(items, rating.id, String(value)))).toEqual(
+    [[items[2]], [items[1]], [items[0]]]
+  );
+});
+
 it.each([
   { property: status, from: "todo", to: "doing", saved: "doing" },
   { property: rating, from: 2, to: 3, saved: 3 },
+  { property: tenPointRating, from: 7, to: 0, saved: 0 },
+  { property: tenPointRating, from: 0, to: 7, saved: 7 },
   { property: checked, from: true, to: false, saved: false },
   { property: checked, from: false, to: true, saved: true },
   { property: rating, from: 2, to: UNASSIGNED_VALUE, saved: null },

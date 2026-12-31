@@ -190,7 +190,12 @@ export function resolveOptionsForGrouping(
       return [unassignedOption, ...filteredOptions];
     } else return filteredOptions;
   } else {
-    propertyOptions = _resolvePropertyOptions(id, properties, additionalParams);
+    propertyOptions = _resolvePropertyOptions(
+      id,
+      properties,
+      counts,
+      additionalParams
+    );
     const filteredOptions = propertyOptions.filter((option) => {
       const count = counts.get(resolveGroupingCountKey(option.value));
       return count && count > 0;
