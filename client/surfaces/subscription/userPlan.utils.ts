@@ -116,7 +116,10 @@ export function resolveOfferedPlans(
     return SUBSCRIPTION_PLANS;
   }
   const { monthly, yearly, firstYear } = proPrices;
-  if (!Number.isFinite(firstYear) || firstYear <= 0 || firstYear >= yearly) {
+  if (
+    ![monthly, yearly, firstYear].every((amount) => Number.isFinite(amount) && amount > 0) ||
+    firstYear >= yearly
+  ) {
     return SUBSCRIPTION_PLANS;
   }
   return [
@@ -127,7 +130,7 @@ export function resolveOfferedPlans(
         [BillingCycle.MONTHLY]: monthly,
         [BillingCycle.YEARLY]: yearly
       },
-      firstYearDiscount: Math.round(100 * (1 - firstYear / yearly))
+      firstYearAmount: firstYear
     }
   ];
 }
@@ -150,18 +153,16 @@ export function resolveYearlySaving({ price }: IPlan) {
 
 /** What a buyer of a renewing yearly plan pays today, what later years cost, and when it first renews. */
 export function resolveYearlyTerms(
-  { price, firstYearDiscount }: IPlan,
+  { price, firstYearAmount }: IPlan,
   currentPlan: IUserPlan | undefined,
   purchaseDate = new Date()
 ) {
-  if (!firstYearDiscount) return undefined;
+  if (firstYearAmount === undefined) return undefined;
   const yearly = price[BillingCycle.YEARLY];
   const renewalDate = new Date(purchaseDate);
   renewalDate.setFullYear(renewalDate.getFullYear() + 1);
   return {
-    firstYear: currentPlan?.discount?.first
-      ? (yearly * (100 - firstYearDiscount)) / 100
-      : yearly,
+    firstYear: currentPlan?.discount?.first ? firstYearAmount : yearly,
     yearly,
     renewalDate
   };
@@ -254,7 +255,7 @@ export function resolveDiscountLabel(plan: IUserPlan) {
 export function resolveNextRenewalDate(plan: PlanWithProPrice) {
   if (!plan || plan.plan === PlanType.TRIAL || plan.cycle === BillingCycle.LIFETIME)
     return null;
-  if (plan.proPriceId && plan.cycle === BillingCycle.YEARLY && plan.renewalDate) {
+  if (plan.proPriceId && plan.renewalDate) {
     const renewalDate = new Date(plan.renewalDate);
     if (!Number.isNaN(renewalDate.getTime())) return renewalDate;
   }

@@ -39,7 +39,7 @@
     $context.isEmbed &&
     ($context.os === OperatingSystem.IOS || $context.os === OperatingSystem.MACOS);
   $: offeredPlans = resolveOfferedPlans($account.plan, isAppleContext);
-  $: isNewProOffered = offeredPlans.some((plan) => plan.firstYearDiscount);
+  $: isNewProOffered = offeredPlans.some((plan) => plan.firstYearAmount !== undefined);
   $: selectedTerms =
     selectedPlan && selectedCycle === BillingCycle.YEARLY
       ? resolveYearlyTerms(selectedPlan, $account.plan)
@@ -131,7 +131,7 @@
     if (!selectedPlan) {
       return;
     }
-    if (selectedPlan.firstYearDiscount) {
+    if (selectedPlan.firstYearAmount !== undefined) {
       showPurchaseError(undefined);
       return;
     }

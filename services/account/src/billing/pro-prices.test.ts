@@ -25,7 +25,7 @@ const proPriceIds = (catalog: BillFnCatalog) =>
   allPrices(catalog).map(({ priceId }) => priceId).filter((id) => PRO_PRICE_IDS.some((proId) => proId === id));
 
 /** Builds checkout against fake products without leaving any changes to the environment's catalog. */
-function checkoutFromCatalog(environment: DodoEnvironment, products = PRO_DODO_PRODUCTS[environment]) {
+function checkoutFromCatalog(environment: DodoEnvironment, products: ProDodoProducts) {
   const session = async () => ({ actorId: "test-user", scopes: ["nucleum:*"] });
   const database = memoryAdapter({ debug: false });
   const original = PRO_DODO_PRODUCTS[environment];
@@ -45,16 +45,17 @@ function checkoutFromCatalog(environment: DodoEnvironment, products = PRO_DODO_P
       },
       logger: createCapturedLogger().logger
     });
-    return {
-      database,
-      checkout: (priceId: string) => billing.router.handle(
-        new Request(`https://billing.account.test${ACCOUNT_BILLING_BASE_PATH}/checkouts`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ provider: "dodo", planKey: "nucleus", priceId })
-        })
-      )
-    };
+    const postCheckout = (init: RequestInit) => billing.router.handle(
+      new Request(`https://billing.account.test${ACCOUNT_BILLING_BASE_PATH}/checkouts`, {
+        method: "POST",
+        ...init
+      })
+    );
+    const checkout = (priceId: string) => postCheckout({
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider: "dodo", planKey: "nucleus", priceId })
+    });
+    return { database, checkout, postCheckout };
   } finally {
     PRO_DODO_PRODUCTS[environment] = original;
   }
@@ -117,10 +118,8 @@ describe.each(environments)("new Pro prices in %s", (environment) => {
   });
 
   it("refuses a checkout for a new Pro price that is not listed", async () => {
-    const { checkout } = checkoutFromCatalog(environment);
-    const listed = proPriceIds(createBillingCatalog(environment));
-    const unlisted = PRO_PRICE_IDS.filter((id) => !listed.includes(id));
-    for (const priceId of unlisted) {
+    const { checkout } = checkoutFromCatalog(environment, missing);
+    for (const priceId of PRO_PRICE_IDS) {
       const response = await checkout(priceId);
       expect(response.status, priceId).toBe(400);
       expect(await response.json()).toMatchObject({
@@ -144,8 +143,23 @@ describe.each(environments)("new Pro prices in %s", (environment) => {
     expect(await database.findMany({ model: "billingAccounts", where: [], namespace: "billfn" })).toEqual([]);
   });
 
-  it("holds both prices and the code as not created yet", () => {
-    expect(PRO_DODO_PRODUCTS[environment]).toEqual(missing);
-    expect(proPriceIds(createBillingCatalog(environment))).toEqual([]);
+  it("lists no Pro prices when both products and the code are missing", () => {
+    expect(proPriceIds(createBillingCatalog(environment, missing))).toEqual([]);
   });
+});
+
+it.each([true, false])("limits checkout body bytes with content-length present: %s", async (declared) => {
+  const { database, postCheckout } = checkoutFromCatalog("test_mode", created);
+  const body = JSON.stringify({
+    planKey: "nucleus",
+    priceId: "nucleus_monthly",
+    provider: "dodo",
+    metadata: { note: "x".repeat(16_384) }
+  });
+  const headers = new Headers({ "content-type": "application/json" });
+  if (declared) headers.set("content-length", String(Buffer.byteLength(body)));
+  const response = await postCheckout({ headers, body });
+  expect(response.status).toBe(413);
+  expect(await response.json()).toMatchObject({ ok: false, error: { code: "BILLFN_PAYLOAD_TOO_LARGE" } });
+  expect(await database.findMany({ model: "billingAccounts", where: [], namespace: "billfn" })).toEqual([]);
 });

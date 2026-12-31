@@ -12,6 +12,7 @@ import { createDodoProvider } from "@billfn/provider-dodo";
 import type { Logger } from "@logfn/core";
 import { readBearerToken } from "@mcpfn/auth";
 import { wrapWithSchema, type Adapter } from "@superfunctions/db";
+import { createRouteContext, PayloadTooLargeError } from "@superfunctions/http";
 import { AuthFnError } from "authfn";
 import { jsonError } from "authfn/http/envelopes";
 import {
@@ -25,6 +26,7 @@ export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
 const CHECKOUT_ROUTE_PATH = "/checkouts";
+const MAX_CHECKOUT_BODY_BYTES = 16_384;
 const REFUND_ROUTE_PATH = "/subscriptions/refund";
 const CHANGE_ROUTE_PATH = "/subscriptions/change";
 const REFUSED_CAPABILITIES = new Set(["checkout.create", "subscription.refund", "subscription.change"]);
@@ -128,20 +130,59 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
         message: "Plan changes are not available to customers"
       });
     }
-    if (routePath === CHECKOUT_ROUTE_PATH) await refuseRetiredCheckoutPrice(request, catalog);
     const response = await next();
     if (routePath === CHECKOUT_ROUTE_PATH && response.status === PROVIDER_UNSUPPORTED_STATUS) {
       throw checkoutUnavailable();
     }
     return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefusedCapabilities(response) : response;
   });
+  const checkout = billing.router.match("POST", `${ACCOUNT_BILLING_BASE_PATH}${CHECKOUT_ROUTE_PATH}`)?.route;
+  if (checkout) {
+    const handleCheckout = checkout.handler;
+    checkout.handler = async (request, context) => {
+      const body = await readCheckoutBody(request);
+      if (body instanceof Response) return body;
+      refuseRetiredCheckoutPrice(body, catalog);
+      const boundedRequest = new Request(request, { body });
+      subjects.set(boundedRequest, await resolveSubject(request));
+      return handleCheckout(boundedRequest, context);
+    };
+  }
   return billing;
 }
 
+/** Buffers the authenticated checkout body once before sale validation and dispatch. */
+async function readCheckoutBody(request: Request): Promise<string | Response> {
+  try {
+    return await createRouteContext(request, {}, { maxBodyBytes: MAX_CHECKOUT_BODY_BYTES }).text();
+  } catch (error) {
+    if (!(error instanceof PayloadTooLargeError)) {
+      throw createBillFnError({
+        code: "BILLFN_VALIDATION_ERROR",
+        message: "Request body must contain valid JSON"
+      });
+    }
+    return Response.json({
+      ok: false,
+      error: {
+        code: "BILLFN_PAYLOAD_TOO_LARGE",
+        message: `The checkout body may hold at most ${MAX_CHECKOUT_BODY_BYTES} bytes`,
+        status: 413,
+        retryable: false
+      }
+    }, { status: 413 });
+  }
+}
+
 /** Rejects new purchases of retired prices before BillFn creates a checkout. */
-async function refuseRetiredCheckoutPrice(request: Request, catalog: BillFnCatalog) {
-  const body: unknown = await request.clone().json().catch(() => undefined);
-  if (!body || typeof body !== "object") return;
+function refuseRetiredCheckoutPrice(json: string, catalog: BillFnCatalog) {
+  let body: unknown;
+  try {
+    body = JSON.parse(json);
+  } catch {
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return;
   const { priceId, planKey, provider, interval } = body as Record<string, unknown>;
   if (typeof priceId !== "string") return;
   const plan = catalog.plans.find((entry) => entry.planKey === planKey);

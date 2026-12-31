@@ -65,7 +65,7 @@
       : undefined
   );
   const discountedPrice = $derived(
-    !plan.firstYearDiscount && !isPreventDiscounting && $account.plan?.discount
+    plan.firstYearAmount === undefined && !isPreventDiscounting && $account.plan?.discount
       ? resolveDiscountedPrice(actualPrice, $account.plan?.discount)
       : null
   );

@@ -74,6 +74,14 @@ describe("offered plans", () => {
     expect([sync, pro].map(resolveYearlySaving)).toEqual([29, 17]);
   });
 
+  it.each(["monthly", "yearly"] as const)("rejects invalid Pro %s prices", async (cycle) => {
+    const { resolveOfferedPlans, SUBSCRIPTION_PLANS } = await loadOffer(NEW_PRO_OFFER);
+    for (const amount of [NaN, Infinity, 0, -1]) {
+      expect(resolveOfferedPlans(trialWith(35), false, { ...proPrices, [cycle]: amount }))
+        .toBe(SUBSCRIPTION_PLANS);
+    }
+  });
+
   it.each([
     { name: "a running customer", plan: paidPlan(PlanType.NUCLEUS) },
     {
@@ -158,6 +166,26 @@ describe("yearly terms", () => {
     expect(resolveDiscountLabel(trialWith(50))).toBe(
       "As a early adopter, you get 50% off for annual/lifetime plans on your first purchase"
     );
+  });
+
+  it.each([199.95, 299.99])("shows the exact introductory charge of $%s", async (firstYear) => {
+    const { resolveOfferedPlans, resolveYearlyTerms } = await loadOffer(NEW_PRO_OFFER);
+    const plan = trialWith(50);
+    const [, pro] = resolveOfferedPlans(plan, false, { ...proPrices, firstYear });
+    expect(resolveYearlyTerms(pro, plan, TODAY)?.firstYear).toBe(firstYear);
+  });
+
+  it("uses the monthly Pro provider date for a 31-day billing period", async () => {
+    const { resolveNextRenewalDate } = await loadOffer(TODAY_OFFER);
+    const monthly = paidPlan(PlanType.NUCLEUS, {
+      paymentDate: new Date("2026-12-20T12:00:00"),
+      renewalDate: new Date("2027-01-20T12:00:00")
+    });
+    const pro = { ...monthly, proPriceId: "nucleus_pro_monthly" as const };
+    const fallbackDate = new Date("2027-01-19T12:00:00");
+    expect(resolveNextRenewalDate(pro)).toEqual(monthly.renewalDate);
+    expect(resolveNextRenewalDate({ ...pro, renewalDate: new Date(NaN) })).toEqual(fallbackDate);
+    expect(resolveNextRenewalDate(monthly)).toEqual(fallbackDate);
   });
 
   it("uses the provider's yearly date for Pro and keeps the legacy calculation for Apple", async () => {
