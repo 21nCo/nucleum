@@ -139,7 +139,7 @@ describe("mapEntitlementsToUserPlan", () => {
   it.each([
     { priceId: "nucleus_pro_monthly", periodEnd: "2027-01-05T00:00:00.000Z" },
     { priceId: "nucleus_pro_yearly", periodEnd: "2028-01-05T00:00:00.000Z" },
-    { priceId: "nucleus_pro_yearly", periodEnd: null },
+    { priceId: "nucleus_pro_yearly", periodEnd: undefined },
     { priceId: "nucleus_monthly", periodEnd: "2027-01-05T00:00:00.000Z" }
   ])("maps the billing date and expiration for $priceId with period end $periodEnd", ({ priceId, periodEnd }) => {
     const proCatalog = createBillingCatalog("test_mode", {
