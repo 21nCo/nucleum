@@ -431,6 +431,23 @@ async function resolveMissingAuthSession(
   };
 }
 
+/** The account that was stored when a check asked the server: empty once an older check cleared it. */
+type RunningSessionCheck = { account: string | undefined };
+
+/** The checks that are waiting for an answer, in the order in which they asked. */
+const runningChecks = new Set<RunningSessionCheck>();
+
+/**
+ * Lets the checks that asked after `check` still store their own answer once
+ * `check` clears `account`. Those that asked before it end with the account.
+ */
+function keepLaterChecks(check: RunningSessionCheck, account: string | undefined) {
+  const checks = [...runningChecks];
+  for (const later of checks.slice(checks.indexOf(check) + 1)) {
+    if (account && later.account === account) later.account = "";
+  }
+}
+
 /** Names the account and region stored for all tabs, to tell whether they have changed. */
 async function describeStoredAccount(region: string) {
   const stored = resolveStoredUserInformation(await clientStorage.get(ClientStorageKey.USER_INFO));
@@ -440,11 +457,9 @@ async function describeStoredAccount(region: string) {
 /**
  * Asks for the session of a path change, and for up to 60 seconds gives the same
  * answer while the stored account and its region stay the same. Returns nothing
- * when they changed or the answer was dropped while the service was asked, and
- * for bearer sessions: the caller then asks on its own.
+ * when they changed or the answer was dropped while the service was asked.
  */
 async function getKeptSession(signal?: AbortSignal) {
-  if (shouldUseAuthFnBearerSession()) return undefined;
   const region = await resolveAccountRegion();
   const accountAsked = await describeStoredAccount(region);
   if (keptSession?.account !== accountAsked) {
@@ -468,7 +483,8 @@ function invalidateOnVisibility(): void {
 }
 
 /**
- * Resolves the stored session, from the kept answer unless `fresh` is set. Once `signal` aborts (a sign-out or a newer
+ * Resolves the stored session, from the kept answer unless `fresh` is set or the
+ * session is a bearer session. Once `signal` aborts (a sign-out or a newer
  * resolution), what AuthFn returns later, including a region it resolves, is
  * neither stored nor cleared, and every result returned after the abort is
  * signed out, including a stored-session (cached-cloud or offline-only)
@@ -494,16 +510,16 @@ async function readStoredIdentity(): Promise<string | undefined> {
 
 /**
  * Checks once from the stored state. A check whose stored account has ended or
- * changed by the time its session would be stored starts over (`isRestarted`),
- * and is signed out when nothing is stored any more.
+ * changed by the time its session would be stored starts over, and so does one
+ * whose kept answer was dropped meanwhile. One that had an account
+ * (`hadAccount`) is then signed out when nothing is stored any more.
  */
 async function resolveUnfencedAuthSession(
   options?: { signal?: AbortSignal; fresh?: boolean },
-  isRestarted = false
+  hadAccount = false
 ): Promise<AuthSessionResolution> {
-  const identity = await readStoredIdentity();
   const storedState = await resolveStoredAuthSessionState();
-  if (typeof window === "undefined" || (isRestarted && !storedState.hasStoredCloudIdentity)) {
+  if (typeof window === "undefined" || (hadAccount && !storedState.hasStoredCloudIdentity)) {
     return {
       status: "signed-out",
       storedState
@@ -522,8 +538,14 @@ async function resolveUnfencedAuthSession(
     };
   }
 
+  const check: RunningSessionCheck = { account: await readStoredIdentity() };
+  runningChecks.add(check);
   try {
-    const keptAnswer = options?.fresh ? undefined : await getKeptSession(options?.signal);
+    const isKept = !options?.fresh && !storedState.shouldUseBearerSession;
+    const keptAnswer = isKept ? await getKeptSession(options?.signal) : undefined;
+    if (isKept && !keptAnswer) {
+      return resolveUnfencedAuthSession({ ...options, fresh: true }, Boolean(check.account));
+    }
     const client = await authClient({
       isPreventCachedInstance: true,
       signal: options?.signal
@@ -536,6 +558,11 @@ async function resolveUnfencedAuthSession(
       return resolveFailedAuthSession(storedState, session.error);
     }
     if (!session.data.session) {
+      const endedAccount = await readStoredIdentity();
+      if (options?.signal?.aborted) {
+        return { status: "signed-out", storedState };
+      }
+      if (storedState.hasStoredCloudIdentity) keepLaterChecks(check, endedAccount);
       return resolveMissingAuthSession(storedState);
     }
     let activeSession = session.data.session;
@@ -546,12 +573,13 @@ async function resolveUnfencedAuthSession(
         home = await client.resolveRegion({ identifier, forceRefresh: true });
       }
       if (home) activeSession = { ...activeSession, regionId: home.regionId };
-      if (options?.signal?.aborted) {
-        return { status: "signed-out", storedState };
-      }
     }
-    if (identity && (await readStoredIdentity()) !== identity) {
-      return resolveUnfencedAuthSession(options, true);
+    const storedAccount = (await readStoredIdentity()) ?? "";
+    if (options?.signal?.aborted) {
+      return { status: "signed-out", storedState };
+    }
+    if (check.account !== undefined && check.account !== storedAccount) {
+      return resolveUnfencedAuthSession(options, Boolean(check.account));
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
     logger.info({
@@ -595,6 +623,8 @@ async function resolveUnfencedAuthSession(
       storedState,
       error
     };
+  } finally {
+    runningChecks.delete(check);
   }
 }
 
