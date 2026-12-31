@@ -116,6 +116,27 @@ describe("client/application/network account URL resolution", () => {
     expect(resolveAccountBaseUrl("insouth")).toBe("https://account-insouth-dev.nucleum.app");
   });
 
+  it.each(["00000000000000000001", "00000000000000000002"])(
+    "uses the account proxy route belonging to worktree %s",
+    (instance) => {
+      const domain = `nucleum-o-${instance}.localhost`;
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          location: {
+            protocol: "http:",
+            hostname: `local.${domain}`,
+            port: "18080"
+          }
+        },
+        configurable: true
+      });
+      expect(resolveAccountBaseUrl("insouth")).toBe(
+        `http://account-insouth-local.${domain}:18080`
+      );
+      expect(resolveAccountCookiePrefix()).toBe("nucleus_local");
+    }
+  );
+
   function setWindowHost(hostname: string, port = "") {
     Object.defineProperty(globalThis, "window", {
       value: {

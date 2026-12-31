@@ -94,5 +94,6 @@ local-context.md
 .cursor/hooks.json
 .iterbar/
 .devfn/
+.local-postgres/
 
 .depot/agent-check.command

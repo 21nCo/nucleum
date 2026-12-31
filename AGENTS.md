@@ -72,16 +72,10 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
 
 ### Local Debugging & Observability
 
-- Use local HTTPS product hosts through DevFn's shared Caddy (`devfn.config.json`, `@devfn/cli >=0.2.0`) — or the legacy repository `Caddyfile` until cut-over — rather than raw localhost, unless the task explicitly targets localhost behavior:
-  - Nucleum: `https://local.nucleum.app` -> leased port (preferred `127.0.0.1:5050`).
-  - Pointron: `https://local.pointron.app` -> leased port (preferred `127.0.0.1:5001`).
-  - Memotron: `https://local.memotron.app` -> leased port (preferred `127.0.0.1:5002`).
-  - On macOS without `devfn forward-443` installed, DevFn's loopback-only Caddy serves on `:8443` (`DEVFN_PROXY_HTTPS_PORT=8443`); once `devfn forward-443` is installed after cut-over, the same hosts answer on port 443 without a port suffix. All 15 local names resolve to `127.0.0.1` and `::1` via public DNS (never edit `/etc/hosts`). Trust DevFn's shared Caddy internal CA once for browser and Chrome-extension QA; DevFn never stops or adopts a Caddy it did not start.
-- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through the local HTTPS proxy. Start the stack with DevFn (`npx @devfn/cli up --profile local-node`) or run the account service directly:
-  ```bash
-  npm --workspace @21n/account-service run dev:local
-  ```
-- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS before `devfn forward-443` is installed):
+- Use the legacy repository `Caddyfile` for the existing HTTPS product hosts until cut-over (`local.nucleum.app`, `local.pointron.app`, and `local.memotron.app`). Do not edit `/etc/hosts`.
+- Use Devroll (`devroll.config.json`) for isolated HTTP worktrees. From an installed checkout run `npx devroll doctor --trust --profile worktree-local-node` and `POSTGRES_PASSWORD=test-password npm run dev:worktree`. Use the printed worktree URLs, and use separate state and ports alongside an existing proxy as described in the [README](README.md).
+- Before diagnosing a local app screen as a frontend bug, verify the account backend through the active proxy. For the legacy Caddyfile workflow start the local account service with `npm --workspace @21n/account-service run dev:local`.
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS when the existing local HTTPS proxy listens on that port):
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \
@@ -207,7 +201,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Widened the rule on adding tests: any task, not only new-feature work, may add new test cases to existing test files without master permission (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception, changing or removing an existing assertion, fixture, expectation or check still needs it. No user-facing behavior authorization rules changed.
 
 - Version change: 1.13.1 to 1.13.2.
-- Clarified the Local Debugging & Observability guidance to document DevFn 0.2.0 shared local HTTPS Caddy routing (`devfn.config.json`), `:8443` macOS fallback URLs prior to `devfn forward-443`, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
+- Clarified the Local Debugging & Observability guidance to document shared local HTTPS Caddy routing, macOS fallback URLs on `:8443` before the port 443 forward, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
 
 - Version change: 1.13.0 to 1.13.1.
 - Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.

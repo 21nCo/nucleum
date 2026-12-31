@@ -1,0 +1,10 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: nucleum_auth
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ./.local-postgres:/var/lib/postgresql/data
+      - ./services/account/scripts/devroll-init.sql:/docker-entrypoint-initdb.d/10-data.sql:ro

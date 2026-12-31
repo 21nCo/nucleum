@@ -5,7 +5,7 @@
 # It listens on 127.0.0.1 only, where the step maps its hosts: some GitHub runners have their own proxy on 127.0.0.2:443,
 # which blocks a listener on all addresses (https://github.com/actions/runner-images/issues/15496).
 # The Caddyfile must not have a global options block of its own.
-# It lists listeners with ss, not scanListenerState of @devfn/ports 0.2.4: that runs lsof without +c, which cuts process names to 9 characters, and lists nothing where lsof is missing.
+# Use ss to identify the listener in CI, including on runners without lsof.
 # Using it would need an lsof install and a second lookup of each name by pid, on a path where the start has already failed.
 # Replace ss once DEV-182 closes that gap in the package.
 

@@ -39,6 +39,12 @@ export function resolveAccountBaseUrl(region: string) {
   }
 
   const host = resolveHost().toLowerCase();
+  const worktreeDomain = /^local\.((?:nucleum|memotron|pointron)-o-[0-9a-f]{20}\.localhost)$/.exec(host)?.[1];
+  if (worktreeDomain && typeof window !== "undefined" && window.location.protocol === "http:") {
+    const port = window.location.port;
+    return `http://account-${normalizeAccountRegion(region)}-local.${worktreeDomain}${port ? `:${port}` : ""}`;
+  }
+
   if (isLoopbackHost(host)) {
     return "http://localhost:3000";
   }
@@ -281,7 +287,7 @@ function isLoopbackHost(host: string): boolean {
 
 /**
  * Preserves a non-default HTTPS page port (for example `:8443` on macOS before
- * `devfn forward-443` is installed) when deriving local account URLs.
+ * the local port 443 forward is installed) when deriving local account URLs.
  */
 function resolveLocalHttpsPortSuffix(): string {
   if (
