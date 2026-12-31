@@ -1,8 +1,9 @@
 /**
  * Files no app dev server may serve: Vite's default `server.fs.deny` entries,
  * the package-manager credential and private-key files newer Vite versions
- * also deny, and the Iterbar store, whose feedback and daemon token live in `.iterbar/`
- * at the repository root while any app's dev server can read the workspace.
+ * also deny, the Iterbar store, whose feedback and daemon token live in `.iterbar/`,
+ * and the local Postgres data in `.local-postgres/`. Both folders are at the
+ * repository root, where any app's dev server can read the workspace.
  */
 export const devServerFsDeny = [
   ".env",
@@ -12,7 +13,8 @@ export const devServerFsDeny = [
   ".npmrc",
   ".yarnrc.yml",
   "**/.git/**",
-  "**/.iterbar/**"
+  "**/.iterbar/**",
+  "**/.local-postgres/**"
 ];
 
 /**

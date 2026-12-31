@@ -177,3 +177,25 @@ test("the Compose file starts Postgres through the folder check and keeps the da
   assert.match(compose, /\.\/\.local-postgres:\/var\/lib\/postgresql\/data$/m);
   assert.match(compose, /PGDATA: \/var\/lib\/postgresql\/data\/pgdata$/m);
 });
+
+test("a dev server does not serve the files of the local Postgres folder", async (t) => {
+  const folder = fs.realpathSync(temporaryFolder(t));
+  fs.mkdirSync(path.join(folder, ".local-postgres/pgdata"), { recursive: true });
+  fs.writeFileSync(path.join(folder, ".local-postgres/pgdata/16384"), "local data");
+  fs.writeFileSync(path.join(folder, "page.txt"), "page");
+  const { createServer } = await import("vite");
+  const { devServerFsDeny } = await import("../dev-server-fs.mjs");
+  const server = await createServer({
+    root: folder,
+    configFile: false,
+    logLevel: "silent",
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: "127.0.0.1", port: 0, ws: false, watch: null, fs: { allow: [folder], deny: devServerFsDeny } }
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const { port } = server.httpServer.address();
+  const status = async (file) => (await fetch(`http://127.0.0.1:${port}/@fs${folder}/${file}`)).status;
+  assert.equal(await status("page.txt"), 200);
+  assert.equal(await status(".local-postgres/pgdata/16384"), 403);
+});
