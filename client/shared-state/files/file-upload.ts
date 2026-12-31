@@ -436,7 +436,13 @@ async function stageOnDevice(
  * owner's client, or the delete is recorded for the owner's next client.
  */
 async function uploadThroughFileFn(owner: UploadOwner, input: FileUploadInput) {
+  const assertCaptureScope = captureDeviceScope(owner);
   const owned = await getOwnedFileFnClient(owner);
+  if (isAppOffline()) {
+    assertCaptureScope();
+    assertDatafnOwner(owner, owned);
+    return saveOnDevice(input, owner);
+  }
   const mode = resolveFileProcessingMode();
   const file =
     input.blob.type === input.contentType

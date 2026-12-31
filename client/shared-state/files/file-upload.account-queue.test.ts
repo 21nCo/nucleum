@@ -775,14 +775,55 @@ describe("files a signed-in cloud account captures offline", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "keeps an upload in its original scope when connectivity drops during client binding (DataFn moved: %s)",
+    async (movesData) => {
+      await openData("user-a");
+      const region = deferred<"useast">();
+      const getStorage = clientStorage.get.bind(clientStorage);
+      vi.spyOn(clientStorage, "get").mockImplementation((key) =>
+        key === ClientStorageKey.REGION ? region.promise : getStorage(key)
+      );
+      const user = cloudAccount("user-a");
+      account.set({ ...user, userInfo: { ...user.userInfo!, region: undefined } });
+      const pending = capturePhoto();
+      const rejection = movesData
+        ? expect(pending).rejects.toMatchObject({ name: "AbortError" })
+        : undefined;
+
+      isOnline = false;
+      if (movesData) await openData("user-b");
+      region.resolve("useast");
+
+      if (movesData) {
+        await rejection;
+        expect((await datafn.file.query({})).data).toEqual([]);
+        expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]);
+        return;
+      }
+      const record = await pending;
+      expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
+      expect(opfs.list(ACCOUNT_QUEUE)).toEqual([`queued_${record.fileId}`]);
+      expect(await resolveFileUrl(record.fileId, "full")).toBe("blob:queued");
+      expect(sdk.started).toEqual([]);
+
+      await openData("user-a");
+      goOnline();
+      await vi.waitFor(() => expect(opfs.list(ACCOUNT_QUEUE)).toEqual([]));
+      expect(sdk.uploads).toEqual([
+        expect.objectContaining({ fileId: record.fileId })
+      ]);
+    }
+  );
+
   it("leaves at the old authority a capture whose torn-down real FileFn client sent its upload request", async () => {
     const passes = trackReplayPasses();
     const atA = resolveFileFnBaseUrl("useast");
     const inits: { url: string; key: unknown }[] = [];
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
       if (!url.endsWith("/upload/init")) return new Response("{}");
-      const { idempotencyKey } = JSON.parse(String(init?.body));
-      inits.push({ url, key: idempotencyKey });
+      const key = new Headers(init?.headers).get("x-idempotency-key");
+      inits.push({ url, key });
       return new Promise((_, reject) => {
         const { signal } = init!;
         signal!.addEventListener("abort", () => reject(signal!.reason));

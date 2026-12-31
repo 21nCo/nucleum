@@ -1,6 +1,7 @@
 import {
   FileFnHttpError,
   OPFSStore,
+  UPLOAD_SESSION_ENDED_ERROR,
   type FileFnClient,
   type PendingUpload,
   type UploadResult
@@ -3974,7 +3975,16 @@ async function uploadQueuedFile(
   } catch (error) {
     const isUnsent = !isSending || (sent && countSent() === sentBefore);
     if (attempt && isUnsent) await mark?.undo(attempt);
-    if (!(error instanceof FileFnHttpError)) throw error;
+    if (!(error instanceof FileFnHttpError)) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === UPLOAD_SESSION_ENDED_ERROR
+      ) {
+        await store.incrementRetryCount(pending.uploadSessionId);
+      }
+      throw error;
+    }
     if (error.code === "FILEFN_UPLOAD_ALREADY_COMPLETED") {
       const file = await client.getFile(pending.fileId);
       const versionId = file.currentVersionId;

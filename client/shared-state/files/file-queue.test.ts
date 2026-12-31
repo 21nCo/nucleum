@@ -368,6 +368,47 @@ describe("FileFn OPFS queue", () => {
     expect(opfs.list(QUEUE)).toEqual([]);
   });
 
+  it.each([
+    {
+      kind: "the client confirms a session ended",
+      error: Object.assign(new Error("The upload session expired"), {
+        code: "FILEFN_UPLOAD_SESSION_ENDED",
+        details: { status: "expired", uploadSessionId: "test-session" }
+      }),
+      nextAttempt: 1
+    },
+    {
+      kind: "the transport cannot confirm completion",
+      error: new TypeError("Failed to fetch"),
+      nextAttempt: 0
+    },
+    {
+      kind: "an HTTP refusal only names an ended session",
+      error: fileFnError("FILEFN_UPLOAD_SESSION_ENDED", 409),
+      nextAttempt: 0
+    }
+  ])("keeps the file and chooses the next key when $kind", async ({
+    error,
+    nextAttempt
+  }) => {
+    installDevice();
+    const tab = await openTab();
+    await enqueuePhoto(tab);
+    const first = createClient({ uploadError: error });
+    const next = createClient({ isImmediate: true });
+    const signal = new AbortController().signal;
+    await tab.replayFileQueue(QUEUE, first.client, signal);
+    expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
+    await tab.replayFileQueue(QUEUE, next.client, signal);
+
+    expect(first.uploads[0].idempotencyKey).toBe(`queued_${FILE_ID}:0`);
+    expect(next.uploads[0]).toMatchObject({
+      fileId: FILE_ID,
+      idempotencyKey: `queued_${FILE_ID}:${nextAttempt}`
+    });
+    expect(opfs.list(QUEUE)).toEqual([]);
+  });
+
   it("keeps the file queued while the device is offline", async () => {
     installDevice();
     const tab = await openTab();
