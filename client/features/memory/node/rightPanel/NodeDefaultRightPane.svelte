@@ -9,6 +9,8 @@
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
 
   import { type IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+  import { ignoreReportedSaveError } from "@nucleum/features/records/reported-save-error";
+  import { flushHeldSaves, isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
   import {
     canHaveTraces,
     socialPostNodeTypeList
@@ -89,14 +91,20 @@
     if (isNotesReadOnly) return;
     _notes = e.detail ?? "";
     pendingNotes = _notes;
-    notesDraft.schedule(pendingNotes);
+    if (isHoldingSaves()) {
+      const notes = pendingNotes;
+      void node.modify({ notes }, { isDebounced: true }).then(() => {
+        if (pendingNotes === notes) pendingNotes = undefined;
+      }, ignoreReportedSaveError);
+    } else notesDraft.schedule(pendingNotes);
   }
 
   /** Opens the full Side note panel with the text typed so far. */
   async function expandSideNote() {
     const originalNode = node;
     try {
-      await notesDraft.retry();
+      if (isHoldingSaves() && pendingNotes !== undefined) await node.modifyChecked({ notes: pendingNotes });
+      else await notesDraft.retry();
     } catch {
       return;
     }
@@ -106,6 +114,7 @@
   onDestroy(() => {
     isClosed = true;
     notesDraft.dispose();
+    if (isHoldingSaves()) flushHeldSaves();
   });
 
   /** Background level the panel's cards sit on. */
@@ -240,6 +249,7 @@
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
+          onLabelInput={node.holdLabel}
           isCopyDraftEnabled={$node.contentType === NodeType.NODULAR_MARKDOWN}
           onLabelChange={(label) => $node.contentType === NodeType.NODULAR_MARKDOWN
             ? node.modifyChecked({ label })

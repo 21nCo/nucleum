@@ -69,7 +69,12 @@ function initToastStore() {
       clearTimeout(timers.get(dropped.id)?.handle);
       timers.delete(dropped.id);
     }
-    if (isAlreadyPresent || event.type === AlertType.PROGRESS) return;
+    if (
+      isAlreadyPresent ||
+      event.isPersistent ||
+      event.type === AlertType.PROGRESS
+    )
+      return;
     schedule(event.id, toastDefaultDuration);
   };
 

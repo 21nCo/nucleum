@@ -49,12 +49,18 @@ import {
   startTitleRename
 } from "@nucleum/features/records/title-rename";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { settleWithin } from "@nucleum/datafn/runtime-lifecycle";
 import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { debouncer } from "@21n/shared-utils/debounce";
 import { get } from "svelte/store";
+import {
+  flushHeldSaves,
+  verifyHeldSaveAccount
+} from "@nucleum/features/memory/node/held-note-saves";
+import { ChangedElsewhereError, RefusedSaveError } from "./reported-save-error";
 
 type IActionableResource = IResource &
   Partial<
@@ -74,6 +80,8 @@ type ResourceLifecycleHooks = {
 
 /** Tracks the pending archive date across menus for the same record. */
 const pendingArchiveDates = new Map<string, Date>();
+const COPY_SAVE_LIMIT_MS = 10_000;
+const COPY_SAVE_TIMEOUT_MESSAGE = "Duplicate timed out. Changes are still saving.";
 
 /** Bulk selection context of a resource shown at an access point. */
 export function resolveResourceSelectionContext(
@@ -910,8 +918,30 @@ export class ResourceActions<T extends IActionableResource> {
         callback: async () => {
           try {
             const registry = resolveCopyEdits();
-            const edits = registry.get(this.resource.id.toString()) ?? [];
-            await Promise.all([...edits].map((flush) => flush()));
+            const edits = [...(registry.get(this.resource.id.toString()) ?? [])];
+            const isDirectNote = determineResourceType(this.resource.id) === Resource.node &&
+              get(datafnRuntime)?.mode === "sync-direct";
+            const deadline = Date.now() + COPY_SAVE_LIMIT_MS;
+            if (isDirectNote && edits.length) {
+              const verified = await settleWithin(verifyHeldSaveAccount(editNamespace), COPY_SAVE_LIMIT_MS);
+              if (verified === undefined) return void toasts.error("Couldn't check the account for this item. Try again.");
+              if (!verified) throw new Error("The account for the open drafts could not be confirmed");
+            }
+            if (resolveCopyEdits() !== registry) throw new Error("The active account changed");
+            const saves = edits.map((flush) => flush());
+            if (isDirectNote && edits.length) flushHeldSaves();
+            const saved = Promise.all(saves.map(async (save) => {
+              try {
+                await save;
+              } catch (error) {
+                if (!isDirectNote ||
+                  !(error instanceof RefusedSaveError || error instanceof ChangedElsewhereError)) throw error;
+              }
+            }));
+            if (isDirectNote) {
+              if (!(await settleWithin(saved, Math.max(0, deadline - Date.now()))))
+                return void toasts.error(COPY_SAVE_TIMEOUT_MESSAGE);
+            } else await saved;
             if (resolveCopyEdits() !== registry) {
               throw new Error("The active account changed");
             }

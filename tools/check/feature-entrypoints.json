@@ -116,6 +116,7 @@
   "client/features/memory/node/content/web/WebClipPreview.svelte",
   "client/features/memory/node/content/web/YoutubeVideoPreview.svelte",
   "client/features/memory/node/content/ImagePreview.svelte",
+  "client/features/memory/node/held-note-saves.ts",
   "client/features/memory/node/markdown-block-parents.ts",
   "client/features/memory/node/node.store.ts",
   "client/features/memory/node/node.type.ts",
