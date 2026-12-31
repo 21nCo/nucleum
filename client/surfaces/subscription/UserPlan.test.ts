@@ -6,6 +6,8 @@ import {
   PlanType,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
+import { createBillingCatalog } from "../../../services/account/src/billing/catalog/catalog";
+import * as planOffer from "./userPlan.utils";
 
 const mocks = vi.hoisted(() => {
   vi.stubEnv("VITE_PLANS", "7,60,200,15,144,450,30,300");
@@ -58,8 +60,20 @@ vi.mock(
 import UserPlan from "./UserPlan.svelte";
 
 const NEW_PRO_TERMS = /\$195 today, then \$300 every year from .*2027/;
+const proCatalog = createBillingCatalog("test_mode", {
+  monthly: "fake-pro-monthly",
+  yearly: "fake-pro-yearly",
+  firstYearCode: "FAKE-FIRST-YEAR"
+});
 
-function openPlans(plan: IUserPlan) {
+/** Supplies the offer BillFn checkout will unlock to exercise the prepared screen. */
+function openPlans(plan: IUserPlan, withBillFnOffer = false) {
+  if (withBillFnOffer) {
+    const resolveOfferedPlans = planOffer.resolveOfferedPlans;
+    vi.spyOn(planOffer, "resolveOfferedPlans").mockImplementation((plan, isApple) =>
+      resolveOfferedPlans(plan, isApple, proCatalog)
+    );
+  }
   mocks.account.plan = plan;
   return render(UserPlan).container;
 }
@@ -78,7 +92,10 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00"), toFake: ["Date"] });
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("plan screen with new Pro", () => {
   it.each([
@@ -89,7 +106,7 @@ describe("plan screen with new Pro", () => {
     },
     { name: "an early account that has paid before", plan: syncCustomer }
   ])("shows $name both amounts and the renewal date", ({ plan }) => {
-    const container = openPlans(plan);
+    const container = openPlans(plan, true);
     expect(container).toHaveTextContent("$25.00 per month billed yearly");
     expect(container).toHaveTextContent(NEW_PRO_TERMS);
     expect(container).toHaveTextContent("-17%");
@@ -98,7 +115,7 @@ describe("plan screen with new Pro", () => {
   });
 
   it("sells Pro monthly for $30, and leaves it out of the lifetime choice", async () => {
-    const container = openPlans(newAccount);
+    const container = openPlans(newAccount, true);
     await fireEvent.click(screen.getByRole("button", { name: /Billed monthly/ }));
     expect(container).toHaveTextContent("$30");
     expect(screen.getAllByRole("button", { name: /Choose Plan/ })).toHaveLength(2);
@@ -114,7 +131,7 @@ describe("plan screen with new Pro", () => {
   ])(
     "repeats the terms before $name and never sends it to the old payment routes",
     async ({ plan, action, index }) => {
-      const container = openPlans(plan);
+      const container = openPlans(plan, true);
       await fireEvent.click(
         screen.getAllByRole("button", { name: action })[index]
       );
@@ -145,12 +162,20 @@ describe("plan screen with new Pro", () => {
     );
   });
 
+  it("keeps today's prices and lifetime choice when the web purchase uses the old routes", async () => {
+    const container = openPlans(newAccount);
+    expect(container).toHaveTextContent("-20%");
+    expect(container).not.toHaveTextContent(/\$25\.00|-17%|every year from/);
+    await fireEvent.click(screen.getByRole("button", { name: /Lifetime/ }));
+    expect(screen.getAllByRole("button", { name: /Choose Plan/ })).toHaveLength(2);
+  });
+
   it("shows a present Nucleus customer today's offer", () => {
     const container = openPlans({
       ...syncCustomer,
       plan: PlanType.NUCLEUS,
       discount: undefined
-    });
+    }, true);
     expect(container).toHaveTextContent("$144");
     expect(container).toHaveTextContent("-20%");
     expect(container).not.toHaveTextContent(/\$300|-17%|every year from/);

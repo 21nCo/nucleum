@@ -3,6 +3,11 @@ import {
   determineIfSubscriptionExpired
 } from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
+import {
+  PRO_PRICE_IDS,
+  type BillFnCatalog,
+  type EntitledUserPlan
+} from "@nucleum/client/runtime/account/billfn-plan";
 import { PlanStatus, type IUserPlan } from "@nucleum/schema/account/subscription";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
 import { enumToString } from "@21n/shared-utils/text.utils";
@@ -95,43 +100,52 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
   }
 ];
 
-const [newProMonthly, newProYearly] = rates.slice(6);
+type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId">;
 
 /**
- * The new Pro offer: monthly or yearly, renewing, never for a lifetime. It exists
- * only when `VITE_PLANS` names its two prices after the six of today's offer. Add
- * them once Dodo has the prices and the purchase goes through BillFn, because the
- * old payment routes would sell the old product.
- */
-const NEW_PRO_PLAN: IPlan | undefined =
-  newProMonthly && newProYearly
-    ? {
-        ...SUBSCRIPTION_PLANS[1],
-        price: {
-          [BillingCycle.MONTHLY]: newProMonthly,
-          [BillingCycle.YEARLY]: newProYearly
-        },
-        firstYearDiscount: 35
-      }
-    : undefined;
-
-/**
- * The plans to offer. Customers of the plan called Nucleus keep today's offer with
- * their prices, and so do Apple purchases, whose prices the App Store sets.
+ * Uses the regional catalog only when the web purchase goes through BillFn.
+ * Legacy Nucleus customers and Apple purchases keep their existing offer.
  */
 export function resolveOfferedPlans(
-  currentPlan: IUserPlan | undefined,
-  isAppleContext: boolean
+  currentPlan: PlanWithProPrice | undefined,
+  isAppleContext: boolean,
+  billFnCheckoutCatalog?: BillFnCatalog
 ): IPlan[] {
-  if (!NEW_PRO_PLAN || isAppleContext || isNucleusCustomer(currentPlan)) {
+  if (!billFnCheckoutCatalog || isAppleContext || isNucleusCustomer(currentPlan)) {
     return SUBSCRIPTION_PLANS;
   }
-  return [SUBSCRIPTION_PLANS[0], NEW_PRO_PLAN];
+  const prices = billFnCheckoutCatalog.plans.find(
+    ({ metadata }) => metadata?.planType === PlanType.NUCLEUS
+  )?.prices;
+  const [monthlyId, yearlyId] = PRO_PRICE_IDS;
+  const monthly = prices?.find(({ priceId }) => priceId === monthlyId);
+  const yearly = prices?.find(({ priceId }) => priceId === yearlyId);
+  const firstYear = yearly?.metadata?.firstYearAmount;
+  if (
+    !monthly || !yearly || typeof firstYear !== "number" ||
+    !Number.isFinite(firstYear) || firstYear <= 0 || firstYear >= yearly.amount
+  ) {
+    return SUBSCRIPTION_PLANS;
+  }
+  return [
+    SUBSCRIPTION_PLANS[0],
+    {
+      ...SUBSCRIPTION_PLANS[1],
+      price: {
+        [BillingCycle.MONTHLY]: monthly.amount,
+        [BillingCycle.YEARLY]: yearly.amount
+      },
+      firstYearDiscount: Math.round(100 * (1 - firstYear / yearly.amount))
+    }
+  ];
 }
 
-function isNucleusCustomer(plan: IUserPlan | undefined) {
-  if (plan?.plan !== PlanType.NUCLEUS || plan.status === PlanStatus.REFUNDED)
+/** An active renewal can outlive a stale date kept by the legacy payment route. */
+function isNucleusCustomer(plan: PlanWithProPrice | undefined) {
+  if (plan?.plan !== PlanType.NUCLEUS || plan.proPriceId || plan.status === PlanStatus.REFUNDED) {
     return false;
+  }
+  if (plan.status === PlanStatus.ACTIVE && plan.isAutoRenew) return true;
   const { isExpired, isWithinBuffer } = determineIfSubscriptionExpired(plan);
   return !isExpired || !!isWithinBuffer;
 }
@@ -234,12 +248,6 @@ export function resolveDiscountLabel(plan: IUserPlan) {
   if (!plan?.discount) return null;
   if (plan.discount.first) {
     const discount = plan.discount.first;
-    const newPro = resolveOfferedPlans(plan, false).find(
-      ({ firstYearDiscount }) => firstYearDiscount
-    );
-    if (newPro) {
-      return `You get ${discount}% off annual/lifetime Sync plans, and ${newPro.firstYearDiscount}% off your first year of ${newPro.name}`;
-    }
     if (discount === 50) {
       return "As a early adopter, you get 50% off for annual/lifetime plans on your first purchase";
     } else if (discount === 35) {
@@ -251,17 +259,14 @@ export function resolveDiscountLabel(plan: IUserPlan) {
   return null;
 }
 
-export function resolveNextRenewalDate(plan: IUserPlan) {
-  if (
-    !plan?.paymentDate ||
-    plan.plan === PlanType.TRIAL ||
-    plan.cycle === BillingCycle.LIFETIME
-  )
+export function resolveNextRenewalDate(plan: PlanWithProPrice) {
+  if (!plan || plan.plan === PlanType.TRIAL || plan.cycle === BillingCycle.LIFETIME)
     return null;
-  if (plan.cycle === BillingCycle.YEARLY && plan.renewalDate) {
+  if (plan.proPriceId && plan.cycle === BillingCycle.YEARLY && plan.renewalDate) {
     const renewalDate = new Date(plan.renewalDate);
     if (!Number.isNaN(renewalDate.getTime())) return renewalDate;
   }
+  if (!plan.paymentDate) return null;
   const paymentDate = new Date(plan.paymentDate);
   let multiplier = 1;
   if (plan.cycle === BillingCycle.MONTHLY) {

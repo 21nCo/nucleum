@@ -5,11 +5,19 @@ import {
   PlanType,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
+import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
+import { createBillingCatalog } from "../../../services/account/src/billing/catalog/catalog";
 import frontendConfig from "../../../services/frontend/config/environments.json";
 
 const TODAY_OFFER = "7,60,200,15,144,450";
 const NEW_PRO_OFFER = `${TODAY_OFFER},30,300`;
 const TODAY = new Date("2026-12-30T12:00:00");
+const proProducts = {
+  monthly: "fake-pro-monthly",
+  yearly: "fake-pro-yearly",
+  firstYearCode: "FAKE-FIRST-YEAR"
+};
+const proCatalog = createBillingCatalog("test_mode", proProducts);
 
 async function loadOffer(rates: string) {
   vi.stubEnv("VITE_PLANS", rates);
@@ -45,17 +53,27 @@ afterEach(() => {
 });
 
 describe("offered plans", () => {
-  it("keeps today's offer until the new Pro prices are configured", async () => {
+  it("keeps today's offer with legacy checkout, even when VITE_PLANS adds new rates", async () => {
     const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
-      await loadOffer(TODAY_OFFER);
+      await loadOffer(NEW_PRO_OFFER);
     expect(resolveOfferedPlans(trialWith(35), false)).toBe(SUBSCRIPTION_PLANS);
     expect(frontendConfig.defaultBuildEnv.VITE_PLANS).toBe(TODAY_OFFER);
   });
 
+  it.each(["monthly", "yearly"] as const)(
+    "keeps today's offer when the BillFn catalog lacks the %s price",
+    async (missing) => {
+      const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
+        await loadOffer(NEW_PRO_OFFER);
+      const catalog = createBillingCatalog("test_mode", { ...proProducts, [missing]: null });
+      expect(resolveOfferedPlans(trialWith(35), false, catalog)).toBe(SUBSCRIPTION_PLANS);
+    }
+  );
+
   it("offers Pro for $30 a month or $300 a year, and leaves Sync alone", async () => {
     const { resolveOfferedPlans, resolveYearlySaving, SUBSCRIPTION_PLANS } =
-      await loadOffer(NEW_PRO_OFFER);
-    const [sync, pro] = resolveOfferedPlans(trialWith(35), false);
+      await loadOffer(TODAY_OFFER);
+    const [sync, pro] = resolveOfferedPlans(trialWith(35), false, proCatalog);
     expect(sync).toBe(SUBSCRIPTION_PLANS[0]);
     expect(sync.price).toEqual({ monthly: 7, yearly: 60, lifetime: 200 });
     expect(pro.price).toEqual({ monthly: 30, yearly: 300 });
@@ -64,6 +82,13 @@ describe("offered plans", () => {
 
   it.each([
     { name: "a running customer", plan: paidPlan(PlanType.NUCLEUS) },
+    {
+      name: "an active renewing customer whose stored date is stale",
+      plan: paidPlan(PlanType.NUCLEUS, {
+        isAutoRenew: true,
+        renewalDate: new Date("2026-02-01T12:00:00")
+      })
+    },
     {
       name: "a lifetime customer",
       plan: paidPlan(PlanType.NUCLEUS, { cycle: BillingCycle.LIFETIME })
@@ -75,11 +100,18 @@ describe("offered plans", () => {
   ])("keeps the old Nucleus prices for $name", async ({ plan }) => {
     const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
       await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(plan, false)).toBe(SUBSCRIPTION_PLANS);
+    expect(resolveOfferedPlans(plan, false, proCatalog)).toBe(SUBSCRIPTION_PLANS);
   });
 
   it.each([
     { name: "a Sync customer", plan: paidPlan(PlanType.CLOUD_SYNC) },
+    {
+      name: "an active Pro customer",
+      plan: {
+        ...paidPlan(PlanType.NUCLEUS, { isAutoRenew: true }),
+        proPriceId: "nucleus_pro_monthly" as const
+      }
+    },
     {
       name: "a refunded Nucleus customer",
       plan: paidPlan(PlanType.NUCLEUS, { status: PlanStatus.REFUNDED })
@@ -92,7 +124,7 @@ describe("offered plans", () => {
     }
   ])("offers new Pro to $name", async ({ plan }) => {
     const { resolveOfferedPlans } = await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(plan, false)[1].price).toEqual({
+    expect(resolveOfferedPlans(plan, false, proCatalog)[1].price).toEqual({
       monthly: 30,
       yearly: 300
     });
@@ -101,7 +133,7 @@ describe("offered plans", () => {
   it("keeps today's offer for Apple purchases", async () => {
     const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
       await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(trialWith(35), true)).toBe(SUBSCRIPTION_PLANS);
+    expect(resolveOfferedPlans(trialWith(35), true, proCatalog)).toBe(SUBSCRIPTION_PLANS);
   });
 });
 
@@ -118,7 +150,7 @@ describe("yearly terms", () => {
   ])("charges $name $firstYear dollars now, then 300 a year", async ({ plan, firstYear }) => {
     const { resolveOfferedPlans, resolveYearlyTerms } =
       await loadOffer(NEW_PRO_OFFER);
-    const [sync, pro] = resolveOfferedPlans(plan, false);
+    const [sync, pro] = resolveOfferedPlans(plan, false, proCatalog);
     expect(resolveYearlyTerms(pro, plan, TODAY)).toEqual({
       firstYear,
       yearly: 300,
@@ -127,25 +159,31 @@ describe("yearly terms", () => {
     expect(resolveYearlyTerms(sync, plan, TODAY)).toBeUndefined();
   });
 
-  it("promises an early account 50% on Sync only", async () => {
+  it("keeps the existing first-purchase discount banner with legacy checkout", async () => {
     const { resolveDiscountLabel } = await loadOffer(NEW_PRO_OFFER);
-    expect(resolveDiscountLabel(trialWith(50))).toMatch(
-      /^You get 50% off annual\/lifetime Sync plans, and 35% off your first year/
+    expect(resolveDiscountLabel(trialWith(50))).toBe(
+      "As a early adopter, you get 50% off for annual/lifetime plans on your first purchase"
     );
   });
 
-  it("names the renewal date the server gives for a yearly plan", async () => {
+  it("uses the provider's yearly date for Pro and keeps the legacy calculation for Apple", async () => {
     const { resolveNextRenewalDate } = await loadOffer(TODAY_OFFER);
     const yearly = {
       cycle: BillingCycle.YEARLY,
       paymentDate: new Date("2027-12-30T12:00:00")
     };
     const renewalDate = new Date("2028-12-30T12:00:00");
+    const yearlyPro = {
+      ...paidPlan(PlanType.NUCLEUS, yearly),
+      proPriceId: "nucleus_pro_yearly" as const
+    };
     expect(
-      resolveNextRenewalDate(paidPlan(PlanType.NUCLEUS, { ...yearly, renewalDate }))
+      resolveNextRenewalDate({ ...yearlyPro, renewalDate })
     ).toEqual(renewalDate);
-    expect(
-      resolveNextRenewalDate(paidPlan(PlanType.NUCLEUS, yearly))
-    ).toEqual(new Date(yearly.paymentDate.getTime() + 365 * 86_400_000));
+    const legacyRenewal = new Date(yearly.paymentDate.getTime() + 365 * 86_400_000);
+    expect(resolveNextRenewalDate(yearlyPro)).toEqual(legacyRenewal);
+    expect(resolveNextRenewalDate(paidPlan(PlanType.NUCLEUS, {
+      ...yearly, renewalDate, provider: PaymentProvider.APPLE
+    }))).toEqual(legacyRenewal);
   });
 });

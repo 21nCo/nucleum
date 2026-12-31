@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { subscription } from "@nucleum/surfaces/subscription/subscription";
 
@@ -11,6 +12,7 @@
   import FullScreenCloseButton from "@nucleum/shell/navigation/components/FullScreenCloseButton.svelte";
   import { Action } from "@nucleum/client/config/action.enum";
   import account from "@nucleum/client/runtime/account/account.store";
+  import type { BillFnCatalog } from "@nucleum/client/runtime/account/billfn-plan";
   import {
     resolveOfferedPlans,
     resolveYearlyTerms,
@@ -43,23 +45,45 @@
   };
   let isRedirecting = false;
   let isSwitching = false;
-  $: offeredPlans = resolveOfferedPlans($account.plan, resolveIsAppleContext());
+  /** TIDY-566 enables this alongside the BillFn web purchase handlers. */
+  const isBillFnWebPurchaseEnabled = false;
+  let billFnCheckoutCatalog: BillFnCatalog | undefined;
+  $: isAppleContext =
+    $context.isEmbed &&
+    ($context.os === OperatingSystem.IOS || $context.os === OperatingSystem.MACOS);
+  $: offeredPlans = resolveOfferedPlans(
+    $account.plan,
+    isAppleContext,
+    billFnCheckoutCatalog
+  );
   $: isNewProOffered = offeredPlans.some((plan) => plan.firstYearDiscount);
   $: selectedTerms =
     selectedPlan && selectedCycle === BillingCycle.YEARLY
       ? resolveYearlyTerms(selectedPlan, $account.plan)
       : undefined;
 
-  function resolveIsAppleContext() {
-    return (
-      $context.isEmbed &&
-      ($context.os === OperatingSystem.IOS ||
-        $context.os === OperatingSystem.MACOS)
-    );
+  onMount(() => {
+    if (isBillFnWebPurchaseEnabled && !isAppleContext) void loadCheckoutCatalog();
+  });
+
+  /** Keep the existing offer when the account's regional catalog is unavailable. */
+  async function loadCheckoutCatalog() {
+    try {
+      const [{ resolveAccountRegion }, { createNucleumBillFnClient }] =
+        await Promise.all([
+          import("@nucleum/client/runtime/account/account-storage"),
+          import("@nucleum/client/runtime/account/billfn-client")
+        ]);
+      const client = await createNucleumBillFnClient(await resolveAccountRegion());
+      const result = await client.getCatalog();
+      if (result.ok) billFnCheckoutCatalog = result.data;
+    } catch {
+      billFnCheckoutCatalog = undefined;
+    }
   }
 
   /** The yearly badge holds for both plans of today's offer; with new Pro each card shows its own saving. */
-  function resolveBillingPeriods(isSavingOnCards: boolean) {
+  function resolveBillingPeriods(isSavingOnCards: boolean, isAppleContext: boolean) {
     const periods = [
       { value: BillingCycle.MONTHLY, label: "Billed monthly" },
       {
@@ -68,7 +92,7 @@
         badge: isSavingOnCards ? undefined : "-20%"
       }
     ];
-    if (!resolveIsAppleContext()) {
+    if (!isAppleContext) {
       periods.push({ value: BillingCycle.LIFETIME, label: "Lifetime" });
     }
     return periods;
@@ -76,7 +100,7 @@
 
   async function onSwitch(plan?: IPlan) {
     selectedPlan = plan || null;
-    if (resolveIsAppleContext()) {
+    if (isAppleContext) {
       await completePurchaseOnIOS();
       return;
     }
@@ -107,7 +131,7 @@
 
   async function onChoose(plan: IPlan) {
     selectedPlan = plan;
-    if (resolveIsAppleContext()) {
+    if (isAppleContext) {
       await completePurchaseOnIOS();
       return;
     }
@@ -119,7 +143,6 @@
     const response = await subscription.initiateSubscription({
       plan: selectedPlan?.type,
       cycle: selectedCycle,
-      billing: billingAddress,
       product: $appStore.product,
       provider: PaymentProvider.APPLE
     });
@@ -200,7 +223,7 @@
     >
       <div class="flex items-center flex-wrap gap-2">
         <div class="cw:text-h3 text-h1 text-fgs2">Choose your plan</div>
-        {#if $account.plan?.discount && !resolveIsAppleContext() && selectedCycle !== BillingCycle.MONTHLY}
+        {#if $account.plan?.discount && !isAppleContext && selectedCycle !== BillingCycle.MONTHLY}
           <div
             class="cw:text-b3 text-b2 px-2 py-1 rounded-md bg-bgs2 text-ags1 font-medium border border-brs3"
           >
@@ -212,7 +235,7 @@
       </div>
       <div>
         <DropDown
-          items={resolveBillingPeriods(isNewProOffered)}
+          items={resolveBillingPeriods(isNewProOffered, isAppleContext)}
           isDisableSearch={true}
           bind:value={selectedCycle}
           size={Size.sm}
@@ -229,7 +252,7 @@
             {plan}
             currentPlan={$account.plan}
             period={selectedCycle}
-            isPreventDiscounting={resolveIsAppleContext()}
+            isPreventDiscounting={isAppleContext}
             isShowYearlySaving={isNewProOffered}
             onSwitch={() => onSwitch(plan)}
             onChoose={() => onChoose(plan)}

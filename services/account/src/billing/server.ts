@@ -4,6 +4,7 @@ import {
   createBillFnError,
   getSchema,
   type BillableSubject,
+  type BillFnCatalog,
   type BillFnInstance,
   type BillFnProviderAdapter
 } from "@billfn/core";
@@ -17,7 +18,7 @@ import {
   resolveAccountFullAccessActor,
   type AccountFullAccessAuth
 } from "../auth/full-access-session.js";
-import { createBillingCatalog } from "./catalog/catalog.js";
+import { createBillingCatalog, isSoldToNewCustomers } from "./catalog/catalog.js";
 
 /** HTTP mount point for the regional BillFn instance. */
 export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
@@ -67,9 +68,10 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     ? createStaticAdminKeyAuthorizer({ token: operationsToken })
     : undefined;
   const dodoEnvironment = env.BILLFN_DODO_ENVIRONMENT === "live_mode" ? "live_mode" : "test_mode";
+  const catalog = createBillingCatalog(dodoEnvironment);
   const billing = createBillFn({
     db: wrapWithSchema(database, getSchema({ namespace: BILLING_NAMESPACE })),
-    catalog: createBillingCatalog(dodoEnvironment),
+    catalog,
     namespace: BILLING_NAMESPACE,
     basePath: ACCOUNT_BILLING_BASE_PATH,
     region: {
@@ -126,16 +128,36 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
         message: "Plan changes are not available to customers"
       });
     }
+    if (routePath === CHECKOUT_ROUTE_PATH) await refuseRetiredCheckoutPrice(request, catalog);
     const response = await next();
     if (routePath === CHECKOUT_ROUTE_PATH && response.status === PROVIDER_UNSUPPORTED_STATUS) {
-      throw createBillFnError({
-        code: "BILLFN_UNAUTHORIZED",
-        message: "Checkout is not open to customers"
-      });
+      throw checkoutUnavailable();
     }
     return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefusedCapabilities(response) : response;
   });
   return billing;
+}
+
+/** Rejects new purchases of retired prices before BillFn creates a checkout. */
+async function refuseRetiredCheckoutPrice(request: Request, catalog: BillFnCatalog) {
+  const body = await request.clone().json().catch(() => undefined);
+  if (typeof body?.priceId !== "string") return;
+  const plan = catalog.plans.find(({ planKey }) => planKey === body.planKey);
+  const price = plan?.prices.find(({ priceId, provider, interval }) =>
+    priceId === body.priceId && provider === body.provider &&
+    (body.interval === undefined || interval === body.interval)
+  );
+  if (price && !isSoldToNewCustomers(catalog, price.priceId)) {
+    throw checkoutUnavailable({ priceId: price.priceId, reason: "retired-price" });
+  }
+}
+
+function checkoutUnavailable(details?: { priceId: string; reason: "retired-price" }) {
+  return createBillFnError({
+    code: "BILLFN_UNAUTHORIZED",
+    message: "Checkout is not open to customers",
+    details
+  });
 }
 
 /**

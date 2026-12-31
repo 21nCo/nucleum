@@ -27,6 +27,9 @@ type EntitlementSnapshot = NonNullable<BillFnEntitlements["entitlements"]>;
 type Subscription = NonNullable<BillFnEntitlements["subscription"]>;
 type CatalogPlan = BillFnCatalog["plans"][number];
 
+/** The catalog price IDs that distinguish paid Pro from legacy Nucleus. */
+export const PRO_PRICE_IDS = ["nucleus_pro_monthly", "nucleus_pro_yearly"] as const;
+
 /** The server's verdict on an account's entitlements. */
 export type EntitlementStatus = EntitlementSnapshot["status"];
 
@@ -35,6 +38,8 @@ export interface EntitledUserPlan extends IUserPlan {
   entitlementStatus: EntitlementStatus;
   /** Absent when the entitlement does not end, such as a lifetime plan. */
   entitlementExpiresAt?: Date;
+  /** Only subscriptions on a new Pro price carry this marker. */
+  proPriceId?: (typeof PRO_PRICE_IDS)[number];
 }
 
 const BILLING_CYCLES = {
@@ -134,18 +139,20 @@ function isTrialEntitlement(
 function mapSubscription(
   subscription: Subscription,
   catalogPlan: CatalogPlan
-): Partial<IUserPlan> {
+): Partial<EntitledUserPlan> {
   const price = catalogPlan.prices.find(
     ({ priceId }) => priceId === subscription.priceId
   );
   const isCancelled =
     price?.kind === "subscription" && !subscription.autoRenew;
+  const proPriceId = PRO_PRICE_IDS.find((id) => id === subscription.priceId);
   return {
     cycle: price && BILLING_CYCLES[price.interval],
     paymentDate: toDateValue(subscription.currentPeriodStart),
     provider: PAYMENT_PROVIDERS[subscription.provider],
     isAutoRenew: subscription.autoRenew,
     isCancelled,
+    ...(proPriceId && { proPriceId }),
     ...(isCancelled && { status: PlanStatus.CANCELLED })
   };
 }
