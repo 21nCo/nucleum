@@ -24,7 +24,8 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { generateMarkdownText } from "@nucleum/features/memory/node/node.utils";
   import type { IAudioBody, IAudioMetadata } from "@nucleum/features/memory/node/node.type";
-  import { datafn } from "@nucleum/datafn/datafn.store";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     body,
@@ -108,7 +109,7 @@
 
   async function onMarkdownChange(event: any) {
     if (!event?.detail?.md?.blocks) return;
-    await datafn.node.mutate({
+    await saveNoteMutation(Resource.node, {
       operation: "merge",
       id: nodeId,
       record: {

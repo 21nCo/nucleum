@@ -132,7 +132,7 @@ function createCollectionTitleDraft(
 }
 
 const drafts = new Map<
-  string,
+  TitleSaveQueue,
   { draft: CollectionTitleDraft; host: CollectionTitleDraftHost }
 >();
 
@@ -145,7 +145,8 @@ export function resolveCollectionTitleDraft(
   collectionId: string,
   host: CollectionTitleDraftHost
 ) {
-  const existing = drafts.get(collectionId);
+  const queue = resolveTitleSaveQueue(collectionId);
+  const existing = drafts.get(queue);
   if (existing) {
     existing.host = host;
     return existing.draft;
@@ -154,11 +155,8 @@ export function resolveCollectionTitleDraft(
     host,
     draft: undefined as unknown as CollectionTitleDraft
   };
-  entry.draft = createCollectionTitleDraft(
-    resolveTitleSaveQueue(collectionId),
-    () => entry.host
-  );
-  drafts.set(collectionId, entry);
+  entry.draft = createCollectionTitleDraft(queue, () => entry.host);
+  drafts.set(queue, entry);
   return entry.draft;
 }
 

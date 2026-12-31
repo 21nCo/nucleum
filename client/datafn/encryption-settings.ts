@@ -14,7 +14,9 @@ import {
   unlockDatafnE2eeSettings
 } from "@nucleum/datafn/datafnE2ee.store";
 
+import { authClient } from "@nucleum/client/runtime/account/auth";
 import { generateDatafnId } from "./record-id";
+import { isRateLimitError, resolveRetryDelay } from "./rate-limit";
 import { compareObjects } from "@21n/shared-utils/obj.utils";
 
 type RemoteE2eeMetadataContext = {
@@ -63,22 +65,91 @@ function requestDatafnE2eePassword(message: string) {
   return password;
 }
 
-/** Reads encryption metadata through a temporary metadata client and always disposes it. */
+/** The most tries of one start: the five waits add up to just over the one-minute rate window when the server names no time. */
+const MAX_SETTINGS_TRIES = 6;
+
+/** Resolves with `work`, or with nothing once `signal` says that nobody needs it any more. */
+function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal) {
+  return new Promise<T | undefined>((resolve, reject) => {
+    const stop = () => resolve(undefined);
+    if (signal?.aborted) stop();
+    signal?.addEventListener("abort", stop);
+    void work.then(resolve, reject).finally(() => signal?.removeEventListener("abort", stop));
+  });
+}
+
+/**
+ * Throws unless the browser is signed in to the account of `namespace`, also
+ * when the server refuses to say over its rate limit. A question that fails
+ * otherwise stops only a start that has waited, the one `refusal` is from.
+ */
+async function assertSignedInTo(namespace: string, refusal: unknown, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const question = authClient().then((client) => client.getSession()).catch(() => undefined);
+  const session = await unlessAborted(question, signal);
+  signal?.throwIfAborted();
+  if (session?.ok) {
+    const userId = session.data.session?.actorId;
+    if (userId && `user:${String(userId).replace(/^user:/, "")}` === namespace) return;
+    throw refusal ?? new Error("The account is not signed in");
+  }
+  const details = session?.error.details;
+  if (session?.error.code === "AUTHFN_RATE_LIMITED" || details?.status === 429)
+    throw Object.assign(new Error("Too many requests"), { code: "RATE_LIMITED", details });
+  if (refusal) throw refusal;
+}
+
+/**
+ * Retries only rate refusals until TIDY-1200 and TIDY-1046 adopt DataFn's retry.
+ * Each try asks who is signed in before and after it reads, so no wait stands
+ * between the setting and its two checks.
+ */
+async function readSettingsPastRateLimit(
+  metadataClient: ReturnType<typeof createRemoteE2eeMetadataClient>,
+  namespace: string,
+  signal?: AbortSignal
+) {
+  let refusal: unknown;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await assertSignedInTo(namespace, refusal, signal);
+      const settings = await metadataClient.kv.get<NucleumDatafnE2eeSettings>(
+        DATAFN_E2EE_KV_KEY
+      );
+      await assertSignedInTo(namespace, refusal, signal);
+      return settings;
+    } catch (error) {
+      if (error === refusal || !isRateLimitError(error) || attempt === MAX_SETTINGS_TRIES) throw error;
+      refusal ??= error;
+      const delay = resolveRetryDelay(error, attempt);
+      await unlessAborted(new Promise((resolve) => setTimeout(resolve, delay)), signal);
+      signal?.throwIfAborted();
+    }
+  }
+}
+
+/**
+ * Reads encryption metadata through a temporary metadata client and always
+ * disposes it. A read refused over the rate limit is tried again a few times,
+ * until `signal` says that nobody needs the answer any more.
+ */
 export async function readRemoteDatafnE2eeSettings(input: {
   dapId: string;
   namespace: string;
   remoteUrl: string;
   http: DatafnHttpTransportOptions;
+  signal?: AbortSignal;
 }) {
   const metadataClient = createRemoteE2eeMetadataClient({
     ...input,
     clientId: input.dapId
   });
   try {
-    const settings =
-      await metadataClient.kv.get<NucleumDatafnE2eeSettings>(
-        DATAFN_E2EE_KV_KEY
-      );
+    const settings = await readSettingsPastRateLimit(
+      metadataClient,
+      input.namespace,
+      input.signal
+    );
     return isDatafnE2eeSettings(settings) ? settings : null;
   } finally {
     await metadataClient.destroy();
@@ -90,6 +161,7 @@ export async function writeRemoteDatafnE2eeSettings(
   input: RemoteE2eeMetadataContext & {
     settings: NucleumDatafnE2eeSettings;
     expectedSettings?: NucleumDatafnE2eeSettings | null;
+    signal?: AbortSignal;
   }
 ) {
   const metadataClient = createRemoteE2eeMetadataClient(input);
@@ -99,6 +171,7 @@ export async function writeRemoteDatafnE2eeSettings(
         await metadataClient.kv.get<NucleumDatafnE2eeSettings>(
           DATAFN_E2EE_KV_KEY
         );
+      input.signal?.throwIfAborted();
       if (!compareObjects(currentSettings, input.expectedSettings)) {
         throw new Error("Remote DataFn E2EE settings changed during recovery");
       }

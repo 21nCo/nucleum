@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { toExternalHttpUrl } from "@21n/shared-utils/url.utils";
   import DatePicker from "@21n/ui/elements/datetime/DatePicker.svelte";
@@ -32,6 +31,17 @@
   } from "@nucleum/features/collections/properties/property.utils";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
+  import { isExtensionEnvironment } from "@21n/shared-utils/browser-environment";
+  import {
+    findHeldPropertyValue,
+    flushHeldSaves,
+    heldSavesState,
+    isHoldingSaves,
+    rememberStored
+  } from "@nucleum/features/memory/node/held-note-saves";
+  import { onDestroy, untrack } from "svelte";
+  import { get } from "svelte/store";
+  import { ignoreReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
   import type { InputLabel } from "@21n/ui/elements/input/input.type";
   import type { ICollectionItem } from "@nucleum/features/collections/collection.type";
@@ -118,8 +128,39 @@
     return value;
   }
 
+  let container = $state<HTMLElement | undefined>();
+  let typedKey: string | undefined;
+
+  const fieldKey = $derived(`${item?.id ?? ""}|${property.id}`);
+
+  /**
+   * Whether text typed here must stay: until the server has confirmed it and
+   * the field is left, the stored value may still be an older one.
+   */
+  function isKeepingTyped(key: string) {
+    if (typedKey !== key) return false;
+    return (
+      get(heldSavesState) !== "saved" ||
+      Boolean(container?.contains(document.activeElement))
+    );
+  }
+
   $effect(() => {
-    _value = assignDefaultValue(value);
+    const held = item && findHeldPropertyValue(`${item.id}`, property.id);
+    const stored = assignDefaultValue(
+      held ? (held.value as IPropertyValue | null) : value
+    );
+    if (item && value !== null) rememberStored({ id: item.id, [property.id]: value });
+    const key = fieldKey;
+    untrack(() => {
+      if (isKeepingTyped(key)) return;
+      typedKey = undefined;
+      _value = stored;
+    });
+  });
+
+  onDestroy(() => {
+    if (typedKey) flushHeldSaves();
   });
 
   function formatValue(value: any) {
@@ -201,6 +242,15 @@
   }
 
   const propertyDraft = createCopyEditDraft(() => item?.id, propagateChange, 1500);
+  function onTextChange() {
+    if (!isHoldingSaves() || isExtensionEnvironment()) {
+      propertyDraft.schedule(_value);
+      return;
+    }
+    typedKey = fieldKey;
+    void propagateChange(_value).catch(ignoreReportedSaveError);
+  }
+
   const ratingDraft = createCopyEditDraft(() => item?.id, propagateChange);
   onDestroy(propertyDraft.dispose);
   onDestroy(ratingDraft.dispose);
@@ -214,6 +264,7 @@
 </script>
 
 <div
+  bind:this={container}
   class={cn(
     "flex",
     context !== "collectionView" && {
@@ -275,7 +326,7 @@
       bind:value={_value}
       {label}
       placeholder="Enter text"
-      onChange={() => propertyDraft.schedule(_value)}
+      onChange={onTextChange}
     />
   {:else if property.type === PropertyType.NUMBER || property.type === PropertyType.EMAIL || property.type === PropertyType.URL}
     <TextInput
@@ -284,7 +335,7 @@
       bind:value={_value}
       {label}
       placeholder={`Enter ${property.type}`}
-      onChange={() => propertyDraft.schedule(_value)}
+      onChange={onTextChange}
       type={property.type}
     />
   {:else if property.type === PropertyType.CHECKBOX && typeof _value === "boolean"}

@@ -90,6 +90,29 @@ describe("collection body title in edit mode", () => {
     });
   }
 
+  it("keeps the newer top-bar title when a body draft is still open", async () => {
+    const { default: ContextZoneEditableTitle } = await import(
+      "@nucleum/features/records/ContextZoneEditableTitle.svelte"
+    );
+    const { id, state, saves, store } = fakeCollection("Original");
+    renderTitleBar(store);
+    await waitFor(() => expect(titleInput()).toBeTruthy());
+    await type("Older body draft");
+    const { getByTestId } = render(ContextZoneEditableTitle, {
+      props: { store, label: "Original", placeholder: "Title", inputLabel: "Title",
+        renameLabel: "Rename", testId: "collection-test-title" }
+    });
+    const topBar = getByTestId("collection-test-title-input");
+    await fireEvent.input(topBar, { target: { value: "New top-bar title" } });
+    await fireEvent.keyDown(topBar, { key: "Enter" });
+    await waitFor(() => expect(saves.map(({ label }) => label)).toEqual(["New top-bar title"]));
+    saves[0].settle(true);
+    await waitFor(() => expect(get(state).isInEditMode).toBe(false));
+    await waitFor(() => expect(saves.map(({ label }) => label)).toEqual(["New top-bar title"]));
+    expect(get(state).label).toBe("New top-bar title");
+    await finishEditMode(id, () => store.toggleEditMode(false));
+  });
+
   it("keeps text typed during a failed exit save and stays in edit mode", async () => {
     const { id, state, saves, store } = fakeCollection("Old title");
     renderTitleBar(store);

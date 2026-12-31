@@ -4,7 +4,10 @@
     ICollectionItemPropertyValue,
     ICollectionView
   } from "@nucleum/features/collections/collection.type";
-  import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import {
+    compareObjects,
+    isValidArrayWithData
+  } from "@21n/shared-utils/obj.utils";
   import BoardPane from "@nucleum/features/collections/boardView/BoardPane.svelte";
   import CollectionItems from "@nucleum/features/collections/CollectionItems.svelte";
   import {
@@ -27,7 +30,15 @@
     type IPropertyValue,
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
-  import { datafn } from "@nucleum/datafn/datafn.store";
+  import {
+    forgetRefusedEdits,
+    isHoldingSaves,
+    READ_WAIT_LIMIT_MS,
+    readWithHeldChanges,
+    saveNoteMutation
+  } from "@nucleum/features/memory/node/held-note-saves";
+
+  import { ChangedElsewhereError } from "@nucleum/features/records/reported-save-error";
 
   let {
     collection,
@@ -51,12 +62,32 @@
     )
   );
 
+  /** The latest move of each card; an older one that is refused leaves the card where it is. */
+  const latestMoves = new Map<string, object>();
+
   async function handleDropItem(e: any) {
     const itemParam = e.detail.item;
     if (!itemParam) return;
     const itemId = extractResourceIdFromElementId(itemParam);
     if (!itemId) return;
-    const item = await collection.selectItem(itemId);
+    const matchesItem = (node: ICollectionItem) => isSameResource(node.id, itemId);
+    const previousItem = data.find(matchesItem);
+    /** Updates the shown properties without changing the other cards. */
+    function showPropertyValues(propertyValues: ICollectionItem["propertyValues"]) {
+      data = data.map((node) => matchesItem(node) ? { ...node, propertyValues } : node);
+    }
+    let storedValues: ICollectionItemPropertyValue[] = [];
+    const item = await readWithHeldChanges(async (held) => {
+      const stored = await collection.selectItem(itemId);
+      storedValues = [stored?.propertyValues ?? []].flat();
+      return stored && held.apply(stored);
+    }, READ_WAIT_LIMIT_MS, {
+      protectUnverifiedRecords: true,
+      onUnverifiedAccount: () => {
+        if (data.find(matchesItem) === previousItem) showPropertyValues(storedValues);
+        return undefined;
+      }
+    });
     if (!item) return;
     let itemPropertyValues: ICollectionItemPropertyValue[] = Array.isArray(
       item.propertyValues
@@ -97,11 +128,20 @@
     if (!isChangesPresent) return;
     const resourceType = determineResourceType(itemId);
     if (resourceType === Resource.unknown) return;
-    await datafn.table(resourceType).mutate({
+    const earlierValues: unknown[] = [item.propertyValues ?? []].flat();
+    const moved = itemPropertyValues.filter(
+      (value) => !earlierValues.includes(value)
+    );
+    const move = {};
+    latestMoves.set(itemId, move);
+    showPropertyValues(itemPropertyValues);
+    /** Held saves are combined by property; DataFn's own delay keeps only the last change. */
+    const saved = isHoldingSaves() ? moved : itemPropertyValues;
+    const save = saveNoteMutation(resourceType, {
       operation: "relate",
       id: itemId,
       relations: {
-        propertyValues: itemPropertyValues.map((propertyValue) => ({
+        propertyValues: saved.map((propertyValue) => ({
           $ref: propertyValue.id.toString(),
           fromResource: resourceType.toString(),
           collectionId: propertyValue.collectionId ?? collection.id,
@@ -111,15 +151,28 @@
       debounceKey: "propertyValues-" + itemId,
       debounceMs: 1500
     });
-    data = data.map((node: ICollectionItem) => {
-      if (isSameResource(node.id.toString(), itemId)) {
-        return {
-          ...node,
-          propertyValues: itemPropertyValues
-        };
+    try {
+      await save;
+    } catch (error) {
+      if (error instanceof ChangedElsewhereError) throw error;
+      const shown = data.find((node) => isSameResource(node.id, itemId));
+      if (
+        latestMoves.get(itemId) === move &&
+        compareObjects(shown?.propertyValues, itemPropertyValues)
+      ) {
+        const isMoved = ({ id }: { id: IRecordId }) =>
+          moved.some((value) => isSameResource(value.id, id));
+        showPropertyValues([
+          ...itemPropertyValues.filter((value) => !isMoved(value)),
+          ...storedValues.filter(isMoved)
+        ]);
+        forgetRefusedEdits(
+          itemId,
+          moved.map(({ id }) => id.toString())
+        );
       }
-      return node;
-    });
+      throw error;
+    }
 
     function assignValueIfApplicable(
       currentValue: IPropertyValue | null | undefined,

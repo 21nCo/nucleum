@@ -5,6 +5,7 @@ import {
 import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
+import { fetchThroughPageClose } from "./page-close-fetch";
 
 const datafnWritePath = /\/datafn\/(mutation|transact|seed|push|reconcile)$/;
 
@@ -20,10 +21,10 @@ function createAccountFetch(account: string): typeof fetch {
   return (input, init) => {
     const request = input instanceof Request ? input : undefined;
     const pathname = new URL(request?.url ?? String(input)).pathname;
-    if (!datafnWritePath.test(pathname)) return fetch(input, init);
+    if (!datafnWritePath.test(pathname)) return fetchThroughPageClose(input, init);
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set("x-nucleum-account", account);
-    return fetch(input, { ...init, headers });
+    return fetchThroughPageClose(input, { ...init, headers });
   };
 }
 
@@ -39,12 +40,14 @@ export async function createNucleumDatafnHttpOptions(
   } = {}
 ): Promise<DatafnHttpTransportOptions> {
   return {
+    fetch: input.account
+      ? createAccountFetch(input.account)
+      : fetchThroughPageClose,
     auth: await createNucleumAuthFnTransportAuth({
       plugins: input.publicLinkToken
         ? [createDatafnPublicLinkAuthPlugin(input.publicLinkToken)]
         : []
     }),
-    ...(input.account && { fetch: createAccountFetch(input.account) }),
     onError: ({ endpoint, status, result }) => {
       const error = (result as { error?: unknown } | null)?.error;
       if (isAccountMismatch(error)) {

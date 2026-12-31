@@ -12,13 +12,14 @@
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
+    holdLabel?(label: string | undefined): void;
     modifyChecked?(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
   };
 </script>
 
 <script lang="ts">
-  import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
+  import { RefusedSaveError, ReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
@@ -33,6 +34,13 @@
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import { captureCopyEditOwner, registerCopyEdit, trackCopyEdit } from "@nucleum/features/records/resource.actions";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
+  import { datafnRuntime } from "@nucleum/datafn/runtime-lifecycle";
+  import {
+    forgetRefusedEdits,
+    HELD_SAVE_DELAY_MS,
+    isHoldingSaves,
+    verifyHeldSaveAccount
+  } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     store,
@@ -78,22 +86,57 @@
   let isDirty = false;
   let assertDraftOwner = captureCopyEditOwner(() => store.id);
   let pendingSave: Promise<unknown> | undefined;
+  let typingTimer: ReturnType<typeof setTimeout> | undefined;
+  let initialLabel = "";
+  let hasAutoSaved = false;
+  let draftRevision: number | undefined;
+  let isPageVisible = $state(true);
+  /** A refused title the draft holds again: it counts as not yet sent, also when the title shown is the same. */
+  let returnedTitle: string | undefined;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
   const density = getTitleDensity();
-  const queue = resolveTitleSaveQueue(untrack(() => store.id.toString()));
+  const queue = untrack(() => resolveTitleSaveQueue(String(store.id)));
+  const { refusedTitle } = queue;
   const isEditing = $derived($store.isInEditMode);
 
   $effect(() => {
     queue.endSession();
-    if (!isEditing) return;
+    if (!isEditing) return void (returnedTitle = undefined);
     untrack(() => {
-      draft = $store.label ?? "";
+      draft = initialLabel = $store.label ?? "";
       isCancelled = false;
       isDirty = false;
-      void tick().then(() => inputRef?.select());
+      hasAutoSaved = false;
+      draftRevision = undefined;
+      if (returnedTitle === undefined) void tick().then(() => inputRef?.select());
+      else holdReturnedTitle(returnedTitle);
     });
   });
+
+  /** Gives a title that was turned down for good back to its account, without taking the focus. */
+  $effect(() => {
+    const title = $refusedTitle;
+    if (title === undefined || isReadOnly || !isPageVisible ||
+      $datafnRuntime?.namespace !== queue.owner) return;
+    let isOutdated = false;
+    void verifyHeldSaveAccount(queue.owner).then((canShow) => {
+      if (isOutdated || !canShow) return;
+      refusedTitle.set(undefined);
+      if ($store.isInEditMode && isDirty && draft.trim() !== title) return;
+      returnedTitle = title;
+      if ($store.isInEditMode) holdReturnedTitle(title);
+      else store.toggleEditMode(true);
+    });
+    return () => (isOutdated = true);
+  });
+
+  function holdReturnedTitle(title: string) {
+    assertDraftOwner = captureCopyEditOwner(() => store.id);
+    draft = title;
+    isDirty = true;
+    draftRevision = queue.heldEditRevision;
+  }
 
   const noSave: Promise<unknown> = Promise.resolve();
   let pendingLabel: string | undefined;
@@ -103,9 +146,10 @@
    * different from the latest submitted or stored title.
    */
   function submitDraft() {
-    if (isCancelled || !isDirty || !$store.isInEditMode) return;
+    clearTimeout(typingTimer);
+    if (!$store.isInEditMode || !hasUnsubmittedDraft()) return;
     const next = draft.trim();
-    if (next === resolveLatestLabel()) return;
+    if (isHoldingSaves()) hasAutoSaved = true;
     const { save, sequence } = submitLabel(next);
     pendingSave = save;
     pendingLabel = next;
@@ -163,14 +207,27 @@
   }
 
   function submitLabel(next: string) {
+    returnedTitle = undefined;
+    const revision = draftRevision;
     const original = store;
     const assertOwner = assertDraftOwner;
     const result = queue.submit(next, (label) => {
+      if (revision !== undefined && revision !== queue.heldEditRevision)
+        return noSave;
       assertOwner();
       return original.modifyChecked?.({ label }) ?? original.modify({ label });
     });
-    trackCopyEdit(store.id, result.save);
+    trackCopyEdit(original.id, result.save);
     return result;
+  }
+
+  function hasUnsubmittedDraft() {
+    return !isCancelled && isDirty && isDraftCurrent() &&
+      (draft.trim() === returnedTitle || draft.trim() !== resolveLatestLabel());
+  }
+
+  function isDraftCurrent() {
+    return draftRevision === undefined || draftRevision === queue.heldEditRevision;
   }
 
   function resolveLatestLabel() {
@@ -194,8 +251,8 @@
       const { save, label } = resolveExitSave();
       try {
         await save;
-      } catch {
-        if (session === queue.session) keepFailedTitle(label);
+      } catch (error) {
+        if (session === queue.session) keepFailedTitle(label, !(error instanceof RefusedSaveError));
         return false;
       }
       if (session !== queue.session) return false;
@@ -206,10 +263,10 @@
     return true;
   }
 
-  function keepFailedTitle(label: string | undefined) {
+  function keepFailedTitle(label: string | undefined, isFocused: boolean) {
     if (!isDirty && label !== undefined) draft = label;
     isDirty = true;
-    inputRef?.focus();
+    if (isFocused) inputRef?.focus();
   }
 
   onMount(() => {
@@ -242,16 +299,44 @@
   function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
-        if (isCancelled || !isDirty) return;
-        const next = draft.trim();
-        if (next === resolveLatestLabel()) return;
-        submitLabel(next).save.catch(reportSaveFailure);
+        clearTimeout(typingTimer);
+        if (hasUnsubmittedDraft()) submitLabel(draft.trim()).save.catch(reportSaveFailure);
       }
     };
   }
 
+  /** Without offline storage, sends or asks about a draft that never lost focus. */
+  function onPageLeave(event: Event) {
+    if (event.type === "visibilitychange") isPageVisible = !document.hidden;
+    if (isCancelled || !isEditing || !isHoldingSaves()) return;
+    if (event.type === "beforeunload") {
+      if (pendingSave || hasUnsubmittedDraft()) event.preventDefault();
+    } else if (document.hidden) saveLabel().catch(() => undefined);
+  }
+
+  /** Starts a trailing save while typing without offline storage. */
+  function onInput() {
+    assertDraftOwner = captureCopyEditOwner(() => store.id);
+    isDirty = true;
+    if (!store.holdLabel || !isHoldingSaves()) return;
+    draftRevision = queue.heldEditRevision;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(submitDraft, HELD_SAVE_DELAY_MS);
+  }
+
   function cancel() {
+    clearTimeout(typingTimer);
     isCancelled = true;
+    if (draftRevision !== undefined && isDraftCurrent() && queue.owner !== undefined) {
+      try {
+        assertDraftOwner();
+        forgetRefusedEdits(String(store.id), ["label"]);
+      } catch (error) {
+        logger.error({ at: "ContextZoneEditableTitle.cancel", error });
+      }
+    }
+    if (hasAutoSaved && isDraftCurrent() && initialLabel !== resolveLatestLabel())
+      submitLabel(initialLabel).save.catch(reportSaveFailure);
     queue.endSession();
     store.toggleEditMode(false);
   }
@@ -270,6 +355,9 @@
     }
   }
 </script>
+
+<svelte:window onbeforeunload={onPageLeave} />
+<svelte:document onvisibilitychange={onPageLeave} />
 
 {@render leading?.()}
 {#if isReadOnly}
@@ -297,10 +385,7 @@
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}
-      onInput={() => {
-        assertDraftOwner = captureCopyEditOwner(() => store.id);
-        isDirty = true;
-      }}
+      {onInput}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
       onBlur={onInputBlur}
       onSave={() => void finish()}
