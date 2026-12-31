@@ -22,6 +22,7 @@ import {
   authClient,
   bootstrapNucleusAccount,
   clearStoredCloudAuthState,
+  createNucleumAuthFnTransportAuth,
   performSessionCheck,
   resolveAuthSession
 } from "./auth";
@@ -65,8 +66,9 @@ function waitForResponse() {
   return { pending, respond };
 }
 
-const serveSession = vi.fn<() => Response | Promise<Response>>();
+const serveSession = vi.fn<(host: string) => Response | Promise<Response>>();
 const serveRegion = vi.fn<() => Response | Promise<Response>>();
+const serveSignOut = vi.fn<() => Response | Promise<Response>>();
 
 beforeEach(async () => {
   vi.mocked(startAccountUploadReplay).mockClear();
@@ -81,18 +83,19 @@ beforeEach(async () => {
   serveRegion.mockReset().mockImplementation(() =>
     authResponse({ regionId: "useast", authority: "https://account-useast.example.test" })
   );
+  serveSignOut.mockReset().mockImplementation(() => authResponse({ signedOut: true }));
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
-    const path = new URL(String(input)).pathname;
+    const { hostname, pathname: path } = new URL(String(input));
     switch (path) {
       case "/auth/session":
-        return serveSession();
+        return serveSession(hostname);
       case "/auth/regions/lookup":
         return serveRegion();
       case "/auth/social/handoff/exchange":
         return authResponse({ session: secondAccount });
       case "/auth/sign-out":
         serveSession.mockImplementation(() => sessionResponse(null));
-        return authResponse({ signedOut: true });
+        return serveSignOut();
       case "/auth/account":
         return Response.json(
           { ok: false, error: { code: "TEST_REFUSED", message: "Refused" }, requestId: "test-request" },
@@ -178,6 +181,18 @@ async function changeDuringLookup(
   await change();
   gate.respond(authResponse({ regionId, authority: `https://account-${regionId}.example.test` }));
   return checked;
+}
+
+/** Keeps an answer for the first account whose region the next check has to look up. */
+async function keepAnswer() {
+  serveRegion.mockReturnValueOnce(
+    authResponse({ regionId: "insouth", authority: "https://account-insouth.example.test" })
+  );
+  await resolveAuthSession();
+  expect(serveSession).toHaveBeenCalledTimes(1);
+  await clientStorage.remove(ClientStorageKey.USER_REGION_MAP);
+  await clientStorage.remove(ClientStorageKey.REGION);
+  serveRegion.mockClear();
 }
 
 afterEach(() => account.set(originalAccount));
@@ -349,14 +364,11 @@ describe("a check whose stored account ends during its region lookup", () => {
     },
     { name: "another tab signs out", end: async () => window.localStorage.clear() },
     { name: "this tab signs out", end: () => accountSession.signOut({ isPreventRedirect: true }) }
-  ].flatMap((row) => [false, true].map((fresh) => ({ ...row, fresh }))))(
-    "stores no session and is signed out when $name (fresh: $fresh)",
-    async ({ end, fresh }) => {
-      await expect(changeDuringLookup(end, { fresh })).resolves.toMatchObject({ status: "signed-out" });
-      expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-      expect(await storedAccount()).toBeNull();
-    }
-  );
+  ])("stores no session and is signed out when $name", async ({ end }) => {
+    await expect(changeDuringLookup(end)).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(await storedAccount()).toBeNull();
+  });
 
   it("finds the account that has signed in since", async () => {
     await expect(changeDuringLookup(switchInOtherTab)).resolves.toMatchObject({
@@ -366,70 +378,146 @@ describe("a check whose stored account ends during its region lookup", () => {
     expect(await clientStorage.get(ClientStorageKey.USER)).toContain(secondAccount.actorId);
   });
 
-  it.each([
-    {
-      name: "another tab moves the account to a new region",
-      change: () => clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: "useast" })
-    },
-    { name: "another tab signs out", change: async () => window.localStorage.clear() },
-    { name: "another tab switches", change: () => switchInOtherTab() }
-  ])("stores with a reused answer what a new check stores when $name", async ({ change }) => {
-    const run = async (isReused: boolean) => {
-      window.localStorage.clear();
-      await clearStoredCloudAuthState();
-      await loadFirstAccount();
-      serveSession.mockClear().mockImplementation(() =>
-        sessionResponse({ ...firstAccount, primaryEmail: email })
+  it("asks in the region of an account that another tab stored without one", async () => {
+    serveRegion.mockImplementation(() =>
+      authResponse({ regionId: "euwest", authority: "https://account-euwest.example.test" })
+    );
+    const switchWithoutRegion = async () => {
+      serveSession.mockImplementation((host) =>
+        sessionResponse(host.startsWith("account-useast.") ? secondAccount : null)
       );
-      if (isReused) {
-        serveRegion.mockReturnValueOnce(
-          authResponse({ regionId: "insouth", authority: "https://account-insouth.example.test" })
-        );
-        await resolveAuthSession();
-        await clientStorage.remove(ClientStorageKey.USER_REGION_MAP);
-        await clientStorage.remove(ClientStorageKey.REGION);
-      }
-      serveRegion.mockClear();
-      const changeAtStart = async () => {
-        await change();
-        vi.setSystemTime(clockStart);
-      };
-      await changeDuringLookup(changeAtStart, { fresh: !isReused });
-      return { ...window.localStorage };
+      const { region: _, ...withoutRegion } = userInfo;
+      await clientStorage.set(ClientStorageKey.REGION, "useast");
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...withoutRegion,
+        id: secondAccount.actorId,
+        email: "second@example.test"
+      });
     };
-    const stored = await run(false);
-    expect(await run(true)).toEqual(stored);
+    await expect(changeDuringLookup(switchWithoutRegion, {}, "euwest")).resolves.toMatchObject({
+      status: "authenticated",
+      session: { actorId: secondAccount.actorId }
+    });
+    expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
+    expect(await clientStorage.get(ClientStorageKey.REGION)).toBe("useast");
+  });
+
+  it("opens the offline session that another tab has started", async () => {
+    const startOffline = async () => {
+      await clientStorage.remove(ClientStorageKey.USER);
+      await clientStorage.remove(ClientStorageKey.USER_INFO);
+      await clientStorage.set(ClientStorageKey.OFFLINE_SESSION_ID, "test-offline");
+    };
+    await expect(changeDuringLookup(startOffline)).resolves.toMatchObject({ status: "offline-only" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(serveSession).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("two checks of which one finds no session", () => {
-  beforeEach(loadFirstAccount);
+describe("a kept answer that waits for its region lookup", () => {
+  beforeEach(async () => {
+    await loadFirstAccount();
+    serveSession.mockImplementation(() => sessionResponse({ ...firstAccount, primaryEmail: email }));
+    await keepAnswer();
+  });
 
-  /** Starts two checks whose session requests stay open until the test answers each of them. */
-  async function startTwoChecks(older: { fresh: boolean }, newer: { fresh: boolean }) {
-    const gates = [waitForResponse(), waitForResponse()];
-    serveSession.mockReturnValueOnce(gates[0].pending).mockReturnValueOnce(gates[1].pending);
-    const olderCheck = resolveAuthSession(older);
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-    const newerCheck = resolveAuthSession(newer);
+  it("is not stored when a check that asked earlier finds no session", async () => {
+    const gate = waitForResponse();
+    serveSession.mockReturnValueOnce(gate.pending);
+    const older = performSessionCheck();
     await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
-    return {
-      olderCheck,
-      newerCheck,
-      answerOlder: (session: typeof firstAccount | null) => gates[0].respond(sessionResponse(session)),
-      answerNewer: (session: typeof firstAccount | null) => gates[1].respond(sessionResponse(session))
+    const clearAccount = async () => {
+      gate.respond(sessionResponse(null));
+      expect(await older).toBe(false);
     };
-  }
+    await expect(changeDuringLookup(clearAccount)).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
 
   it.each([
-    { name: "a path change", newer: { fresh: false } },
-    { name: "a check that always asks", newer: { fresh: true } }
-  ])("keeps the live answer of $name that asked after the one that cleared the account", async ({ newer }) => {
-    const checks = await startTwoChecks({ fresh: true }, newer);
-    checks.answerOlder(null);
-    await expect(checks.olderCheck).resolves.toMatchObject({ status: "expired" });
-    checks.answerNewer(firstAccount);
-    await expect(checks.newerCheck).resolves.toMatchObject({
+    { name: "an account request", refuse: refuseAccountRequest },
+    {
+      name: "a request of another transport",
+      refuse: async () =>
+        (await createNucleumAuthFnTransportAuth()).onUnauthorized?.({ status: 401 } as never)
+    }
+  ])("is not stored when $name is refused", async ({ refuse }) => {
+    const endSession = async () => {
+      serveSession.mockImplementation(() => sessionResponse(null));
+      await refuse();
+    };
+    await expect(changeDuringLookup(endSession)).resolves.toMatchObject({ status: "expired" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    {
+      name: "another tab moves the account to a new region",
+      change: () => clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: "useast" }),
+      expected: { status: "authenticated", actorId: firstAccount.actorId, requests: 1 }
+    },
+    {
+      name: "another tab signs out",
+      change: async () => window.localStorage.clear(),
+      expected: { status: "signed-out", actorId: undefined, requests: 1 }
+    },
+    {
+      name: "another tab switches",
+      change: () => switchInOtherTab(),
+      expected: { status: "authenticated", actorId: secondAccount.actorId, requests: 2 }
+    }
+  ])("sends $expected.requests session requests when $name", async ({ change, expected }) => {
+    const changeAfterReuse = async () => {
+      expect(serveSession).toHaveBeenCalledTimes(1);
+      await change();
+    };
+    await expect(changeDuringLookup(changeAfterReuse)).resolves.toMatchObject({
+      status: expected.status
+    });
+    const stored = JSON.parse((await clientStorage.get(ClientStorageKey.USER)) ?? "null");
+    expect(stored?.actorId).toBe(expected.actorId);
+    expect(serveSession).toHaveBeenCalledTimes(expected.requests);
+  });
+
+  it("is not used while a sign-out waits for its answer", async () => {
+    const gate = waitForResponse();
+    serveSignOut.mockReturnValueOnce(gate.pending);
+    const signingOut = (await authClient()).signOut({ allSessions: false });
+    await vi.waitFor(() => expect(serveSignOut).toHaveBeenCalledTimes(1));
+    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "expired" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    gate.respond(authResponse({ signedOut: true }));
+    await signingOut;
+  });
+});
+
+describe("checks of which one finds no session", () => {
+  beforeEach(loadFirstAccount);
+
+  /** Starts checks one after another; their session requests stay open until each is answered. */
+  async function startChecks(...options: { fresh: boolean }[]) {
+    const checks = [];
+    for (const [index, option] of options.entries()) {
+      const gate = waitForResponse();
+      serveSession.mockReturnValueOnce(gate.pending);
+      const check = resolveAuthSession(option);
+      await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(index + 1));
+      checks.push({
+        check,
+        answer: (session: typeof firstAccount | null) => gate.respond(sessionResponse(session))
+      });
+    }
+    return checks;
+  }
+
+  it("keeps the live answer of a check that always asks and asked after the one that cleared the account", async () => {
+    const [older, newer] = await startChecks({ fresh: true }, { fresh: true });
+    older.answer(null);
+    await expect(older.check).resolves.toMatchObject({ status: "expired" });
+    newer.answer(firstAccount);
+    await expect(newer.check).resolves.toMatchObject({
       status: "authenticated",
       session: firstAccount
     });
@@ -437,25 +525,30 @@ describe("two checks of which one finds no session", () => {
   });
 
   it.each([
-    { name: "a path change", older: { fresh: false } },
-    { name: "a check that always asks", older: { fresh: true } }
-  ])("signs $name out without another request when a newer check cleared the account", async ({ older }) => {
-    const checks = await startTwoChecks(older, { fresh: true });
-    checks.answerNewer(null);
-    await expect(checks.newerCheck).resolves.toMatchObject({ status: "expired" });
-    checks.answerOlder(firstAccount);
-    await expect(checks.olderCheck).resolves.toMatchObject({ status: "signed-out" });
+    { name: "a newer check", order: ["path change", "clearing"] },
+    { name: "an older check", order: ["clearing", "path change"] },
+    { name: "an older and a newer check", order: ["clearing", "path change", "clearing"] }
+  ])("signs a path change out without another request when $name cleared the account", async ({ order }) => {
+    const checks = await startChecks(...order.map((name) => ({ fresh: name === "clearing" })));
+    for (const [index, { check, answer }] of checks.entries()) {
+      if (order[index] !== "clearing") continue;
+      answer(null);
+      await check;
+    }
+    const pathChange = checks[order.indexOf("path change")];
+    pathChange.answer(firstAccount);
+    await expect(pathChange.check).resolves.toMatchObject({ status: "signed-out" });
     expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
-    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(serveSession).toHaveBeenCalledTimes(order.length);
   });
 
   it("stores no session after a sign-out in another tab that an older check then confirms", async () => {
-    const checks = await startTwoChecks({ fresh: true }, { fresh: true });
+    const [older, newer] = await startChecks({ fresh: true }, { fresh: false });
     window.localStorage.clear();
-    checks.answerOlder(null);
-    await checks.olderCheck;
-    checks.answerNewer(firstAccount);
-    await expect(checks.newerCheck).resolves.toMatchObject({ status: "signed-out" });
+    older.answer(null);
+    await older.check;
+    newer.answer(firstAccount);
+    await expect(newer.check).resolves.toMatchObject({ status: "signed-out" });
     expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
   });
 });
