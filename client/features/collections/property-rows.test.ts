@@ -69,6 +69,30 @@ const propertyValues = [
 ];
 const note = { id: "node:testnote", label: "Test note", propertyValues };
 const goal = { id: "objective:test-goal", label: "Test goal", propertyValues };
+const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
+const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
+const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
+const languages = {
+  id: "property:test-language",
+  label: "Languages",
+  type: PropertyType.UNIVERSAL,
+  config: { type: UniversalPropertyType.LANGUAGE, isMultiSelect: true }
+};
+const lockedCases = [
+  { suffix: "unchecked", property: checked, value: false, shown: "false" },
+  { suffix: "checked", property: checked, value: true, shown: "true" },
+  { suffix: "missing", property: checked, value: undefined, shown: "N/A" },
+  { suffix: "multi", property: multi, value: ["todo", "doing"], shown: "To do, Doing" },
+  { suffix: "language", property: languages, value: ["en", "fr"], shown: "English, French" }
+].map(({ suffix, property, value, shown }) => ({
+  property: { ...property, isShowOnNodePage: true },
+  shown,
+  record: {
+    id: `node:test-locked-${suffix}`,
+    label: "Locked property test",
+    propertyValues: [{ ...property, $relation_metadata: { collectionId, value } }]
+  }
+}));
 
 let server: ReturnType<typeof createDirectServer>;
 
@@ -77,7 +101,7 @@ beforeEach(async () => {
   server = createDirectServer();
   server.records.set(note.id, note);
   server.records.set(goal.id, goal);
-  for (const { record } of numberCases) server.records.set(record.id, record);
+  for (const { record } of [...numberCases, ...lockedCases]) server.records.set(record.id, record);
   await openDirectDatafn();
 });
 
@@ -118,16 +142,6 @@ it.each([false, 0, ""])("keeps explicit %j distinct from an unassigned value", (
   expect(filterNodesByPropertyValue(items, status.id, value)).toEqual([items[0]]);
   expect(filterNodesByPropertyValue(items, status.id, UNASSIGNED_VALUE)).toEqual([items[1]]);
 });
-
-const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
-const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
-const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
-const languages = {
-  id: "property:test-language",
-  label: "Languages",
-  type: PropertyType.UNIVERSAL,
-  config: { type: UniversalPropertyType.LANGUAGE, isMultiSelect: true }
-};
 
 it.each([
   { property: status, from: "todo", to: "doing", saved: "doing" },
@@ -219,26 +233,15 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
   expect(server.mutations()).toHaveLength(0);
 });
 
-it.each([
-  { property: checked, value: false, shown: "false" },
-  { property: checked, value: true, shown: "true" },
-  { property: checked, value: undefined, shown: "N/A" },
-  { property: multi, value: ["todo", "doing"], shown: "To do, Doing" },
-  { property: languages, value: ["en", "fr"], shown: "English, French" }
-])("shows $property.label as $shown in the locked pane", async ({ property, value, shown }) => {
-  const definition = { ...property, isShowOnNodePage: true };
-  server.records.set(note.id, {
-    ...note,
-    propertyValues: [{ ...definition, $relation_metadata: { collectionId, value } }]
-  });
+it.each(lockedCases)("shows $property.label as $shown in the locked pane", async ({ property, record, shown }) => {
   const state = writable({
-    ...note,
+    ...record,
     propertyValues: [],
-    types: [{ id: collectionId, properties: [definition] }],
+    types: [{ id: collectionId, properties: [property] }],
     isInReadOnlyMode: true
   });
   const pane = render(PropertiesPane, {
-    props: { item: { ...state, id: note.id }, resource: Resource.node, isVisibleProps: true } as never
+    props: { item: { ...state, id: record.id }, resource: Resource.node, isVisibleProps: true } as never
   });
 
   expect(await within(pane.container).findByRole("button", { name: shown })).toBeVisible();
