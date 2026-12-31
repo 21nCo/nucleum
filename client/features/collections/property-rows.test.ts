@@ -43,6 +43,26 @@ const remark = {
   type: PropertyType.TEXT,
   isShowOnNodePage: true
 };
+const estimate = {
+  id: "property:test-number",
+  label: "Estimate",
+  type: PropertyType.NUMBER,
+  isShowOnNodePage: true
+};
+const numberCases = [
+  { suffix: "numeric", value: 0, shown: 0 },
+  { suffix: "serialized", value: "0", shown: 0 },
+  { suffix: "missing", value: undefined, shown: null },
+  { suffix: "invalid", value: "invalid", shown: null }
+].map(({ suffix, value, shown }) => ({
+  suffix,
+  shown,
+  record: {
+    id: `node:test-number-${suffix}`,
+    label: "Test estimate",
+    propertyValues: [{ ...estimate, $relation_metadata: { collectionId, value } }]
+  }
+}));
 const propertyValues = [
   { ...status, $relation_metadata: { collectionId, value: "todo" } },
   { ...remark, $relation_metadata: { collectionId, value: "Stored remark" } }
@@ -57,6 +77,7 @@ beforeEach(async () => {
   server = createDirectServer();
   server.records.set(note.id, note);
   server.records.set(goal.id, goal);
+  for (const { record } of numberCases) server.records.set(record.id, record);
   await openDirectDatafn();
 });
 
@@ -149,29 +170,16 @@ it("shows the stored property in the pane and sends no save when left untouched"
   expect(server.mutations()).toHaveLength(0);
 });
 
-it.each([
-  { value: 0, shown: 0 },
-  { value: "0", shown: 0 },
-  { value: undefined, shown: null },
-  { value: "invalid", shown: null }
-])("shows Number property $value as $shown in the pane and thumbnail", async ({ value, shown }) => {
-  const number = {
-    id: "property:test-number",
-    label: "Estimate",
-    type: PropertyType.NUMBER,
-    isShowOnNodePage: true
-  };
-  const rows = [{ ...number, $relation_metadata: { collectionId, value } }];
-  server.records.set(note.id, { ...note, propertyValues: rows });
-  const state = { ...note, propertyValues: [], types: [{ id: collectionId, properties: [number] }] };
+it.each(numberCases)("shows a $suffix Number property as $shown in the pane and thumbnail", async ({ record, shown }) => {
+  const state = { ...record, propertyValues: [], types: [{ id: collectionId, properties: [estimate] }] };
   const pane = render(PropertiesPane, {
-    props: { item: { ...writable(state), id: note.id }, resource: Resource.node, isVisibleProps: true } as never
+    props: { item: { ...writable(state), id: record.id }, resource: Resource.node, isVisibleProps: true } as never
   });
   const thumbnail = render(GoalThumbnail, {
     props: {
-      item: { ...goal, propertyValues: normalizePropertyRows(rows) },
+      item: { ...goal, propertyValues: normalizePropertyRows(record.propertyValues) },
       accessPointId: collectionId,
-      visibleProps: [number]
+      visibleProps: [estimate]
     } as never
   });
 
