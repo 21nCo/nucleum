@@ -194,6 +194,9 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 
 ### Sync Impact Report
 
+- Version change: 1.14.1 to 1.14.2.
+- Replaced the DevFn steps in the Local Debugging & Observability guidance with Devroll HTTP worktrees (`devroll.config.json`), and named the legacy `Caddyfile` as the route for the existing HTTPS product hosts until cut-over (TIDY-874). No principle, test, or user-facing behavior authorization rules changed.
+
 - Version change: 1.14.0 to 1.14.1.
 - Defined which tests count as existing under the test-change rule (master decision 2026-12-24, Orca item 1533).
 
@@ -201,7 +204,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Widened the rule on adding tests: any task, not only new-feature work, may add new test cases to existing test files without master permission (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception, changing or removing an existing assertion, fixture, expectation or check still needs it. No user-facing behavior authorization rules changed.
 
 - Version change: 1.13.1 to 1.13.2.
-- Clarified the Local Debugging & Observability guidance to document shared local HTTPS Caddy routing, macOS fallback URLs on `:8443` before the port 443 forward, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
+- Clarified the Local Debugging & Observability guidance to document DevFn 0.2.0 shared local HTTPS Caddy routing (`devfn.config.json`), `:8443` macOS fallback URLs prior to `devfn forward-443`, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
 
 - Version change: 1.13.0 to 1.13.1.
 - Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.
@@ -261,7 +264,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.14.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-24
+**Version**: 1.14.2 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-31
 
 ## Agent hooks (Entire)
 
