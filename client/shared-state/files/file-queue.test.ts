@@ -369,25 +369,84 @@ describe("FileFn OPFS queue", () => {
     });
   });
 
-  it("counts a session another replay completed as uploaded once FileFn has the file", async () => {
+  it("keeps the queue entry and key without a failed upload after a completed-session refusal, then attaches one thumbnail to the recorded version without resending bytes", async () => {
     installDevice();
     const tab = await openTab();
     await enqueuePhoto(tab);
-    const fileFn = createClient({
-      uploadError: fileFnError("FILEFN_UPLOAD_ALREADY_COMPLETED", 409),
-      currentVersionId: "ver_done"
+    const entry = `queued_${FILE_ID}`;
+    const key = `${entry}:0`;
+    const filePath = `/files/${FILE_ID}`;
+    const versionId = "version-recorded";
+    const artifactPath = `${filePath}/versions/${versionId}/artifacts/thumbnail-medium`;
+    const keys: (string | null)[] = [];
+    const artifacts: string[] = [];
+    const requests: string[] = [];
+    const client = createFileFnClient({
+      baseUrl: AUTHORITY_A.baseUrl,
+      fetch: async (input, request) => {
+        const path = new URL(String(input)).pathname;
+        requests.push(`${request?.method} ${path}`);
+        if (path === "/files/upload/init") {
+          keys.push(new Headers(request?.headers).get("x-idempotency-key"));
+          return Response.json({
+            uploadSessionId: "session-first",
+            ...(keys.length === 1
+              ? { status: "in_progress", completionStarted: true }
+              : {
+                  status: "completed",
+                  fileId: FILE_ID,
+                  versionId,
+                  versionConfirmed: true
+                })
+          });
+        }
+        if (path === "/files/upload/session-first/complete") {
+          return Response.json(
+            {
+              error: {
+                code: "FILEFN_UPLOAD_ALREADY_COMPLETED",
+                message: "Upload session already completed"
+              }
+            },
+            { status: 409 }
+          );
+        }
+        if (path === filePath && request?.method === "GET") {
+          return Response.json({
+            fileId: FILE_ID,
+            currentVersionId: "version-newer"
+          });
+        }
+        if (path.includes("/artifacts/") && request?.method === "PUT") {
+          artifacts.push(path);
+          return Response.json({ artifact: { artifactId: "artifact-thumb" } });
+        }
+        throw new Error(`Unexpected FileFn request: ${path}`);
+      }
     });
+    const signal = new AbortController().signal;
 
-    await tab.replayFileQueue(
-      QUEUE,
-      fileFn.client,
-      new AbortController().signal
-    );
-
-    expect(opfs.list(QUEUE)).toEqual([]);
-    expect(fileFn.artifacts).toEqual([
-      expect.objectContaining({ fileId: FILE_ID, versionId: "ver_done" })
+    await tab.replayFileQueue(QUEUE, client, signal);
+    expect(artifacts).toEqual([]);
+    expect(keys).toEqual([key]);
+    expect(opfs.list(QUEUE)).toEqual([entry]);
+    const { files } = await tab.exportQueuedFiles(QUEUE, async () => null, true);
+    expect(files).toEqual([
+      expect.objectContaining({ fileId: FILE_ID, retryCount: 0 })
     ]);
+    expect(await tab.isQueuedFileFailed([QUEUE], FILE_ID, AUTHORITY_A)).toBe(
+      false
+    );
+    expect(requests.splice(0)).toEqual([
+      "POST /files/upload/init",
+      "POST /files/upload/session-first/complete"
+    ]);
+
+    await tab.replayFileQueue(QUEUE, client, signal);
+    expect(keys).toEqual([key, key]);
+    expect(requests).toEqual(["POST /files/upload/init", `PUT ${artifactPath}`]);
+    expect(opfs.list(QUEUE)).toEqual([]);
+    expect(artifacts).toEqual([artifactPath]);
   });
 
   it("keeps the file and its key when FileFn refuses an upload as expired", async () => {

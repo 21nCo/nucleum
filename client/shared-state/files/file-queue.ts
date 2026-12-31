@@ -2711,10 +2711,10 @@ type ReplayPass = {
  * upload sends a fixed `fileId` and an idempotency key, so a replay that a
  * reload or a closed tab interrupted, or that ran in two tabs without Web
  * Locks, continues the same upload session instead of making another file
- * version; a session another replay already completed counts as uploaded
- * once FileFn has the file. A file stays queued while its upload fails, for
- * the next replay (reconnect or next client), and a pass stops when its
- * client's signal aborts. A pass that fails still runs the one requested
+ * version; a keyed init can recover the recorded version of a session
+ * another replay already completed. A failed upload stays queued for the
+ * next replay (reconnect or next client), and a pass stops when its client's
+ * signal aborts. A pass that fails still runs the one requested
  * meanwhile, and one that left files to upload while online is retried a
  * few times at growing delays. An upload starts only while the device is
  * online, checked in the same step, so a client never stages it offline.
@@ -4035,13 +4035,6 @@ async function uploadQueuedFile(
         await advanceKey();
       }
       throw error;
-    }
-    if (error.code === "FILEFN_UPLOAD_ALREADY_COMPLETED") {
-      const file = await client.getFile(pending.fileId);
-      const versionId = file.currentVersionId;
-      if (typeof versionId === "string") {
-        return { fileId: pending.fileId, versionId };
-      }
     }
     if (error.code && ENDED_SESSION_CODES.has(error.code)) {
       await advanceKey();
