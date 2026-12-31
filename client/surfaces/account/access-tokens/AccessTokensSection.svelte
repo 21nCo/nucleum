@@ -278,7 +278,7 @@
 >
   <div class="flex items-center justify-between gap-4 w-full">
     <div class="flex flex-col gap-1">
-      <div id="access-tokens-heading" tabindex="-1" class="outline-none">
+      <div id="access-tokens-heading" tabindex="-1" class="outline-hidden">
         <Text content="Access tokens" style={TextStyle.PANEL_HEADING} />
       </div>
       <div class="text-b3 text-fgs3">
@@ -309,7 +309,7 @@
       </div>
       <div class="flex items-center gap-2 w-full">
         <code
-          class="flex-grow min-w-0 break-all rounded bg-bgs3 px-2 py-1 text-b3 select-all"
+          class="flex-grow min-w-0 break-all rounded-sm bg-bgs3 px-2 py-1 text-b3 select-all"
           data-testid="access-token-secret">{created.secret}</code
         >
         <Button

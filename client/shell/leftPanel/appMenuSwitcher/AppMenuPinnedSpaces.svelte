@@ -125,7 +125,7 @@
                 isActive && !isShowLabel,
               "border-y border-transparent hover:bg-bgs3-striped hover:border-brs3":
                 !isActive && !isShowLabel,
-              "group/appmenu app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:justify-center": true
+              "group/appmenu app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:justify-center": true
             },
             layoutContext !== LayoutContext.DEFAULT &&
               layoutContext !== LayoutContext.THIN_WITH_LABEL && {
@@ -165,14 +165,14 @@
                 layoutContext === LayoutContext.THIN_WITH_LABEL &&
                 isActive &&
                 isShowLabel,
-              "app-framed:!bg-transparent app-framed:!bg-none app-framed:!border-transparent app-framed:py-1":
+              "app-framed:bg-transparent! app-framed:bg-none! app-framed:border-transparent! app-framed:py-1":
                 layoutContext === LayoutContext.THIN_WITH_LABEL,
               "items-center": layoutContext === LayoutContext.DEFAULT
             })}
           >
             <span
               class={cn("flex w-6 h-6 shrink-0 items-center justify-center", {
-                "app-framed:w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:transition-colors":
+                "app-framed:w-10 app-framed:h-10 app-framed:rounded-(--app-control-radius) app-framed:transition-colors":
                   layoutContext === LayoutContext.THIN_WITH_LABEL,
                 "app-framed:bg-aps3":
                   layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,
@@ -182,7 +182,7 @@
                   layoutContext === LayoutContext.THIN_WITH_LABEL &&
                   isActive &&
                   !isShowLabel,
-                "app-framed:group-hover/appmenu:bg-bgs3":
+                "group-hover/appmenu:app-framed:bg-bgs3":
                   layoutContext === LayoutContext.THIN_WITH_LABEL && !isActive
               })}
             >
@@ -198,7 +198,7 @@
                   class={cn({
                     "fill-aps1 stroke-aps1 app-framed:fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] app-framed:stroke-[rgb(var(--colors-onaps3,var(--colors-aps1)))] app-framed:text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]":
                       isActive,
-                    "!fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))] !stroke-[rgb(var(--colors-onaps3,var(--colors-aps1)))] !text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]":
+                    "fill-[rgb(var(--colors-onaps3,var(--colors-aps1)))]! stroke-[rgb(var(--colors-onaps3,var(--colors-aps1)))]! text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]!":
                       isActive && !isShowLabel,
                     "stroke-fgs2": !isActive
                   })}
@@ -208,7 +208,7 @@
             {#if isShowLabel}
               <span
                 class={cn("truncate", {
-                  "block max-w-[10rem] text-b2":
+                  "block max-w-40 text-b2":
                     layoutContext === LayoutContext.DEFAULT,
                   "block w-[4.5rem] text-b4 text-center":
                     layoutContext === LayoutContext.THIN_WITH_LABEL,

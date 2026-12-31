@@ -274,7 +274,7 @@
 "
   />
   <div
-    class="fixed rounded-sm"
+    class="fixed rounded-xs"
     style="
     top: {topValue}px;
     left: {leftValue}px;

@@ -14,7 +14,8 @@ const contentTypes = { css: "text/css", html: "text/html", js: "text/javascript"
 export async function buildBrowserFixture(name, files, configure) {
   const root = await mkdtemp(join(await realpath(tmpdir()), `nucleum-${name}-`));
   try {
-    await symlink(nodeModules, join(root, "node_modules"), "dir");
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    await symlink(nodeModules, join(root, "node_modules"), linkType);
     for (const [file, source] of Object.entries(files))
       await writeFile(join(root, file), source);
     const config = configure(root);

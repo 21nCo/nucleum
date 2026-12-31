@@ -94,10 +94,10 @@
 <SheetSurface
   {isSheet}
   class={isSheet
-    ? "flex flex-col w-full h-full bg-bgs2 outline-none"
+    ? "flex flex-col w-full h-full bg-bgs2 outline-hidden"
     : cn(
         "flex justify-center items-center h-full bg-bgs2 transition-all duration-300 motion-reduce:transition-none border-l border-brs3",
-        "app-framed:border-l-0 app-framed:bg-bgs1 app-framed:overflow-hidden app-framed:mr-[var(--app-shell-gap)] app-framed:mb-[var(--app-shell-gap)] app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:rounded-b-[var(--app-panel-radius)]",
+        "app-framed:border-l-0 app-framed:bg-bgs1 app-framed:overflow-hidden app-framed:mr-(--app-shell-gap) app-framed:mb-(--app-shell-gap) app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:rounded-b-(--app-panel-radius)",
         resolveRightPanelWidthClass(action.liveActionParams?.size)
       )}
   {...sheetAttributes}

@@ -68,7 +68,7 @@
 </script>
 
 <div
-  class="flex flex-col gap-8 bg--bgs2 bg-opacity-50 border border-dashed border-fgs4 rounded-md px-4 py-6 text-left"
+  class="flex flex-col gap-8 bg--bgs2 border border-dashed border-fgs4 rounded-md px-4 py-6 text-left"
 >
   <div class="flex flex-wrap gap-6 w-full">
     <!-- <DropDown

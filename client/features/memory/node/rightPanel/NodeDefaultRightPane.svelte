@@ -24,6 +24,7 @@
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import WebNodeUrlSegment from "../content/web/WebNodeUrlSegment.svelte";
   import SocialPostActions from "../content/web/SocialPostActions.svelte";
   import ParentRow from "./ParentRow.svelte";
@@ -36,6 +37,8 @@
     type DetailItem
   } from "@nucleum/features/records/overview/DetailList.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   let {
     node,
     accessMode = undefined,
@@ -51,13 +54,15 @@
     accessMode?: AccessMode;
   } = $props();
   let _notes = $state($node.notes ?? "");
+  let pendingNotes: string | undefined;
+  let isClosed = false;
   const notesInputId = generateSimpleRandomId();
 
   /** Keeps the preview in step with edits made in the full Side note panel. */
   const savedNotes = $derived($node.notes ?? "");
   $effect(() => {
     const nextNotes = savedNotes;
-    if (nextNotes !== untrack(() => _notes)) _notes = nextNotes;
+    if (pendingNotes === undefined && nextNotes !== untrack(() => _notes)) _notes = nextNotes;
   });
 
   /** A locked, archived or trashed note's side note can be read, not edited. */
@@ -69,30 +74,38 @@
       $node.trashedAt != null
     )
   );
-  /** Set once the panel closes, so its editor's delayed save is dropped. */
-  let isClosed = false;
+  const notesDraft = createCopyEditDraft(() => node.id, async (notes: string) => {
+    try {
+      if (isNotesReadOnly) throw new Error("The side note is read-only");
+      await node.modifyChecked({ notes });
+      if (pendingNotes === notes) pendingNotes = undefined;
+    } catch (error) {
+      toasts.error("Couldn't save side note");
+      throw error;
+    }
+  }, 1000);
 
   function onNotesChange(e: CustomEvent<string | undefined>) {
-    if (isClosed || isNotesReadOnly) return;
+    if (isNotesReadOnly) return;
     _notes = e.detail ?? "";
-    node.modify({ notes: _notes });
-  }
-
-  /** Saves a side note typed here that its delayed save has not sent yet. */
-  function flushNotes() {
-    if (isClosed || isNotesReadOnly) return;
-    if (_notes !== ($node.notes ?? "")) node.modify({ notes: _notes });
+    pendingNotes = _notes;
+    notesDraft.schedule(pendingNotes);
   }
 
   /** Opens the full Side note panel with the text typed so far. */
-  function expandSideNote() {
-    flushNotes();
-    node.switchPanel(ResourcePanelType.SIDENOTES);
+  async function expandSideNote() {
+    const originalNode = node;
+    try {
+      await notesDraft.retry();
+    } catch {
+      return;
+    }
+    if (!isClosed && originalNode === node) node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
   onDestroy(() => {
-    flushNotes();
     isClosed = true;
+    notesDraft.dispose();
   });
 
   /** Background level the panel's cards sit on. */
@@ -186,7 +199,7 @@
     {placeholder}
     bind:content={_notes}
     isReadOnly={isNotesReadOnly}
-    onDebouncedChange={onNotesChange}
+    onChange={onNotesChange}
   />
 {/snippet}
 
@@ -227,9 +240,10 @@
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
-          onLabelChange={() => {
-            if ($node.label !== undefined) node.modify({ label: $node.label });
-          }}
+          isCopyDraftEnabled={$node.contentType === NodeType.NODULAR_MARKDOWN}
+          onLabelChange={(label) => $node.contentType === NodeType.NODULAR_MARKDOWN
+            ? node.modifyChecked({ label })
+            : node.modify({ label })}
           onEditModeChange={(value) => {
             node.toggleEditMode(value);
           }}

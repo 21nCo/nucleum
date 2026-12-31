@@ -63,9 +63,9 @@
     class={cn(
       "relative rounded-full flex items-center justify-center",
       {
-        "dp:w-20 dp:h-20 w-16 h-16 hover:bg-opacity-80":
+        "dp:w-20 dp:h-20 w-16 h-16":
           context === SessionUIContext.DEFAULT,
-        "w-12 h-12 hover:bg-opacity-80": context === SessionUIContext.PIP
+        "w-12 h-12": context === SessionUIContext.PIP
       },
       context === SessionUIContext.FOCUS_PLAYER && {
         "w-10 h-10 dp:w-12 dp:h-12 border hover:border-2": true,
@@ -80,6 +80,14 @@
         "bg-ass1": control === Control.BREAK || control === Control.ABANDON,
         "bg-ags1": control === Control.RESUME,
         "bg-aps1":
+          control === Control.START ||
+          control === Control.SKIPBREAK ||
+          control === Control.FINISH
+      },
+      (context === SessionUIContext.DEFAULT || context === SessionUIContext.PIP) && {
+        "hover:bg-ass1/80": control === Control.BREAK || control === Control.ABANDON,
+        "hover:bg-ags1/80": control === Control.RESUME,
+        "hover:bg-aps1/80":
           control === Control.START ||
           control === Control.SKIPBREAK ||
           control === Control.FINISH

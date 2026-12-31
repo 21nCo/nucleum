@@ -38,14 +38,14 @@
 
 {#snippet hostMark()}
   {#if favicon}
-    <ImagePreview src={favicon} class="w-4 h-4 rounded-sm shrink-0" />
+    <ImagePreview src={favicon} class="w-4 h-4 rounded-xs shrink-0" />
   {/if}
 {/snippet}
 
 <div class={cn("flex flex-col w-full h-full", { "p-6": $shape.isFramed })}>
   <div
     class={cn("flex flex-col flex-1 min-h-0 overflow-hidden border-brs2 bg-bgs1", {
-      "border shadow-sm": $shape.isFramed,
+      "border shadow-xs": $shape.isFramed,
       "border-b": !$shape.isFramed,
       [cardRadiusClass($shape)]: $shape.isFramed
     })}

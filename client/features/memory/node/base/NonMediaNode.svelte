@@ -25,7 +25,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
-  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { createCopyEditInput, ResourceActions } from "@nucleum/features/records/resource.actions";
   import {
     bodyTitleKey,
     observeBodyTitle
@@ -147,10 +147,10 @@
       .callback?.();
   }
 
-  /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
-  async function onLabelChange(e: any) {
-    await node.modify({ label: ($node.label ?? "").trim() });
-  }
+  const titleInput = createCopyEditInput(
+    () => node.id,
+    () => node.modifyChecked({ label: ($node.label ?? "").trim() })
+  );
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
     selectedView = e.detail;
@@ -236,17 +236,17 @@
               class={cn("flex flex-col justify-center items-center h-full", {
                 "flex-grow": isWidened,
                 "flex-grow overflow-auto": !isWidened,
-                "max-w-[40rem]": readingWidth === ReadingWidth.Narrow,
-                "max-w-[50rem]": readingWidth === ReadingWidth.Wide,
-                "dp:min-w-[40rem]":
+                "max-w-160": readingWidth === ReadingWidth.Narrow,
+                "max-w-200": readingWidth === ReadingWidth.Wide,
+                "dp:min-w-160":
                   readingWidth === ReadingWidth.Narrow &&
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
-                "dp:min-w-[50rem]":
+                "dp:min-w-200":
                   readingWidth === ReadingWidth.Wide &&
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
-                "min-w-[36rem] w-full justify-self-center":
+                "min-w-xl w-full justify-self-center":
                   isOverviewPanelShown && !isWidened
               })}
             >
@@ -262,7 +262,7 @@
                   <CoverRenderer {cover} class="w-full h-full object-cover" />
                   {#if isCoverPickerHovered && !isReadOnlyMode}
                     <div
-                      class="absolute top-0 left-0 w-full h-full flex gap-4 items-center justify-center bg-bgs2 bg-opacity-70"
+                      class="absolute top-0 left-0 w-full h-full flex gap-4 items-center justify-center bg-bgs2/70"
                     >
                       <Button
                         label="Replace"
@@ -336,6 +336,7 @@
                       </span>
                       <span
                         class="node-title flex gap-3 font-medium text-start mo:ml-0 cw:ml-0 ml-12 py-3 userdata text-h2"
+                        {@attach isReadOnlyMode ? undefined : () => titleInput.clear}
                       >
                         {#if !isReadOnlyMode}
                           {#key titleRevision}
@@ -347,7 +348,8 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onDebouncedChange={onLabelChange}
+                              onChange={titleInput.capture}
+                              onDebouncedChange={titleInput.save}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {
@@ -405,11 +407,11 @@
               testId="node-right-panel"
               header={panelHeader}
             >
-              <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
+              <div class="flex flex-1 min-h-0 *:border-l-0">
                 {#if isRightPanelView($node.panel)}
                   <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />
                 {:else}
-                  <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">
+                  <aside class="flex shrink-0 w-md h-full overflow-y-auto">
                     <NodeDefaultRightPane {node} isBesideContent={true} />
                   </aside>
                 {/if}

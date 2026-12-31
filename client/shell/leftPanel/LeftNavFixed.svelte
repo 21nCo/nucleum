@@ -91,8 +91,8 @@
       class={cn(
         "app-chrome relative flex flex-col items-center justify-between overflow-auto bg-bgs2",
         {
-          "w-[5.5rem] min-w-[5.5rem] !cursor-w-resize": !isHideMenuLabels,
-          "w-[3.5rem] min-w-[3.5rem] !cursor-e-resize": isHideMenuLabels
+          "w-22 min-w-22 cursor-w-resize!": !isHideMenuLabels,
+          "w-14 min-w-14 cursor-e-resize!": isHideMenuLabels
         },
         (!dev_mixedPanel || !$appStore.currentComponent?.panel) && {
           "rounded-lg border-none": isRounded,

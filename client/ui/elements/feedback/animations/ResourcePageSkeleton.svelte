@@ -48,7 +48,7 @@
   aria-label="Loading"
 >
   {#if shape === "document"}
-    <div class="flex flex-col gap-8 w-full max-w-[50rem] mx-auto px-6 pt-12">
+    <div class="flex flex-col gap-8 w-full max-w-200 mx-auto px-6 pt-12">
       <div class="flex items-center gap-3">
         {@render bar("h-8 w-8")}
         {@render bar("h-4 w-60")}

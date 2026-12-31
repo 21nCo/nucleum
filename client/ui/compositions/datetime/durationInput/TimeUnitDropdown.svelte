@@ -93,7 +93,7 @@
   <div class="current-unit flex items-center gap-1">
     <span class="flex justify-center items-center h-6">{currentTimeUnit}</span>
     <div
-      class={`drop-down-indicator transition-all duration-300 ease-out w-[0.5rem] h-[0.375rem] bg-fgs2 ${
+      class={`drop-down-indicator transition-all duration-300 ease-out w-2 h-1.5 bg-fgs2 ${
         isUnitDropdownOpen ? `rotate-180` : `rotate-0`
       }`}
     />

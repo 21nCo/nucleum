@@ -29,6 +29,37 @@ const R2_ENV = {
   FILEFN_R2_BUCKET: "nucleus-files-dev-{region}"
 };
 
+const REGIONS = ["insouth", "useast", "euwest"];
+const ENVIRONMENTS = ["local", "dev", "pre", "live"];
+const DEV_R2_ACCOUNT_NAME = "NUCLEUS_ACCOUNT_DEV_FILEFN_R2_ACCOUNT_ID";
+
+/** Reads the binding and name pairs emitted in a regional Worker's Secrets Store tables. */
+function workerSecretNames(rendered: string, wranglerEnv: string) {
+  return rendered.split(`[[env.${wranglerEnv}.secrets_store_secrets]]\n`).slice(1).map((table) => {
+    const [, binding, secretName] = /^binding = "([^"]+)"\nstore_id = "[^"]+"\nsecret_name = "([^"]+)"$/m.exec(table)!;
+    return { binding, secretName };
+  });
+}
+
+/** Binding names used before FileFn R2 storage was enabled on dev. */
+function sharedSecretNames(environment: string) {
+  const bindings = [
+    "RESEND_API_KEY",
+    "GOOGLE_OAUTH_CLIENT_ID",
+    "GOOGLE_OAUTH_CLIENT_SECRET",
+    "APPLE_OAUTH_CLIENT_ID",
+    "APPLE_JWT",
+    "APPLE_OAUTH_CLIENT_SECRET",
+    "APPLE_TEAM_ID",
+    "APPLE_KEY_ID"
+  ];
+  if (environment === "dev") bindings.push("AUTHFN_TOTP_ENCRYPTION_KEY");
+  if (environment === "pre" || environment === "live") {
+    bindings.push("DATAFN_OPENSEARCH_URL", "DATAFN_OPENSEARCH_API_KEY");
+  }
+  return bindings.map((binding) => ({ binding, secretName: `NUCLEUS_ACCOUNT_${environment.toUpperCase()}_${binding}` }));
+}
+
 describe("FileFn R2 storage config", () => {
   it("resolves the bucket for the service's region", () => {
     expect(readAccountFileStorageConfig(R2_ENV, "useast")).toEqual({
@@ -83,19 +114,60 @@ describe("account Worker config for FileFn", () => {
     }
   });
 
-  it("registers the R2 secrets for sync but binds none until they are provisioned", () => {
-    for (const secret of R2_SECRET_KEYS) {
-      expect(environmentsConfig.secretsStore.names[secret]).toBe(`NUCLEUS_ACCOUNT_{ENV}_${secret}`);
+  it("binds the shared R2 account and each region's own keys only on dev", () => {
+    const [accountId, ...regionalKeys] = R2_SECRET_KEYS;
+    expect(environmentsConfig.secretsStore.names[accountId]).toBe("NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCOUNT_ID");
+    for (const key of regionalKeys) {
+      expect(environmentsConfig.secretsStore.names[key]).toBe(`NUCLEUS_ACCOUNT_{ENV}_{REGION}_${key}`);
     }
-    for (const environment of ["local", "dev", "pre", "live"]) {
-      const bindings = secretStoreBindingsForEnvironment(environmentsConfig, environment).map(
-        (binding: { binding: string }) => binding.binding
-      );
-      for (const secret of R2_SECRET_KEYS) {
-        expect(bindings, `${environment}/${secret}`).not.toContain(secret);
+    for (const environment of ENVIRONMENTS) {
+      const rendered = renderConfig(environmentsConfig, environment);
+      for (const region of REGIONS) {
+        const { wranglerEnv } = environmentsConfig.environments[environment].regions[region];
+        const bindings = workerSecretNames(rendered, wranglerEnv);
+        const r2Bindings = bindings.filter(({ binding }) => R2_SECRET_KEYS.includes(binding));
+        expect(bindings.map(({ binding }) => binding), wranglerEnv).toContain("RESEND_API_KEY");
+        expect(r2Bindings, wranglerEnv).toEqual(environment === "dev" ? [
+          { binding: accountId, secretName: DEV_R2_ACCOUNT_NAME },
+          ...regionalKeys.map((binding) => ({
+            binding,
+            secretName: `NUCLEUS_ACCOUNT_DEV_${region.toUpperCase()}_${binding}`
+          }))
+        ] : []);
       }
-      expect(bindings, environment).toContain("RESEND_API_KEY");
     }
+  });
+
+  it("names the missing setting when rendering a regional Worker without a region", () => {
+    const config = structuredClone(environmentsConfig);
+    config.regions[""] = config.regions.insouth;
+    config.environments.dev.regions[""] = config.environments.dev.regions.insouth;
+    expect(() => renderConfig(config, "dev")).toThrow("dev: FILEFN_R2_ACCESS_KEY_ID requires a region");
+  });
+
+  it.each(ENVIRONMENTS)("keeps the other Worker secret names on %s", (environment) => {
+    const rendered = renderConfig(environmentsConfig, environment);
+    for (const region of REGIONS) {
+      const { wranglerEnv } = environmentsConfig.environments[environment].regions[region];
+      const bindings = workerSecretNames(rendered, wranglerEnv)
+        .filter(({ binding }) => !R2_SECRET_KEYS.includes(binding));
+      expect(bindings, wranglerEnv).toEqual([
+        ...sharedSecretNames(environment),
+        {
+          binding: "FILEFN_PROCESSING_DATABASE_URL",
+          secretName: `NUCLEUS_ACCOUNT_${environment.toUpperCase()}_${region.toUpperCase()}_FILEFN_PROCESSING_DATABASE_URL`
+        }
+      ]);
+    }
+  });
+
+  it.each(ENVIRONMENTS)("returns only shared secret names for sync on %s", (environment) => {
+    const expected = sharedSecretNames(environment);
+    if (environment === "dev") {
+      expected.push({ binding: "FILEFN_R2_ACCOUNT_ID", secretName: DEV_R2_ACCOUNT_NAME });
+    }
+    const bindings = secretStoreBindingsForEnvironment(environmentsConfig, environment);
+    expect(bindings.map(({ binding, secretName }) => ({ binding, secretName }))).toEqual(expected);
   });
 });
 

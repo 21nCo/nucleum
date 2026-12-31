@@ -1,0 +1,37 @@
+@custom-variant hover (&:hover);
+
+@theme {
+  --color-gray-200: #e5e7eb;
+  --color-gray-400: #9ca3af;
+  --default-ring-width: 3px;
+  --default-ring-color: rgb(59 130 246 / 0.5);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  dialog {
+    margin: auto;
+  }
+
+  td,
+  th {
+    padding: 1px;
+  }
+}

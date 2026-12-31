@@ -86,6 +86,7 @@
     "lint": "npm run check:static && npm run check:apps",
     "check:static": "npm run check:architecture && npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits && npm run check:no-new-inline-comments && npm run check:ui-kit-components && npm run check:text-button-bundle",
     "check:text-button-bundle": "node --test --test-timeout=45000 client/ui/elements/button/text-button-bundle.test.mjs",
+    "check:text-button-browser": "node --test --test-timeout=45000 client/ui/elements/button/text-button-browser.test.mjs",
     "test": "turbo run test --filter=@nucleum/tests",
     "build:packages": "turbo run build --filter='./client/*' --filter='./shared/*' --filter='./schema'",
     "build:products": "turbo run build --filter='./apps/*'",
@@ -126,7 +127,7 @@
       "@datafn/core": "0.3.0"
     },
     "@datafn/cli": {
-      "@datafn/client": "0.2.1",
+      "@datafn/client": "0.2.3",
       "@datafn/core": "0.3.0"
     },
     "@datafn/svelte": {

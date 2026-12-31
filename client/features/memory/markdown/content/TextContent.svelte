@@ -240,7 +240,7 @@
    *
    * Alternatives to this approach:
    * 1. Add height, width to the {@link Popover} - options like below:
-   * <Popover bind:this={popoverRef}  options={{ ... class: cn("h-48", { "w-72": blockSearchQuery, "w-[30rem]": !blockSearchQuery }) }}
+   * <Popover bind:this={popoverRef}  options={{ ... class: cn("h-48", { "w-72": blockSearchQuery, "w-120": !blockSearchQuery }) }}
    * With this approach, it is required that both mention search and block browser should have same height and width and also the height, width is not handled at the respective components which is not a good approach.
    *
    * 2. Create multiple instances of Popover for blockBrowser and mentionSearch and show/hide them based on the popover to be shown. This approach might not be ideal as this increased boilerplace code.
@@ -342,6 +342,7 @@
     } else if (
       type === "keyup" &&
       !isRenderMentionSearch &&
+      ($view.isConstrainedWidth || event.key !== "Enter") &&
       mentionTriggerFromText
     ) {
       mentionTriggerKey = mentionTriggerFromText;
@@ -863,11 +864,23 @@
     }
     hidePopover();
   }
-  async function onMentionSearch(searchQuery: string) {
+  async function onMentionSearch(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
+  ) {
     mentionSearchQuery = searchQuery;
-    const results = await queryLinkingSearchResults(searchQuery, {
-      exclude: [nodeContext?.id]
-    });
+    const results = await queryLinkingSearchResults(
+      searchQuery,
+      { exclude: [nodeContext?.id] },
+      onLateResults && ((lateResults) => onLateResults(withoutOwnBlocks(lateResults))),
+      signal
+    );
+    return withoutOwnBlocks(results);
+  }
+
+  /** Leaves out the blocks of the note that this text belongs to. */
+  function withoutOwnBlocks(results: any[]) {
     return results.filter((item: any) => {
       if (!nodeContext?.id) return true;
       const mdParent = item?.mdParent;
@@ -923,6 +936,9 @@
 
 <Popover
   bind:this={popoverRef}
+  onHide={() => {
+    isRenderMentionSearch = false;
+  }}
   options={{
     isPlaceAtCaret: $view.isConstrainedWidth ? false : true,
     offsetInPx: 10,
@@ -933,7 +949,7 @@
         : "blockBrowserPopover",
     class: cn({
       "w-72": blockSearchQuery,
-      "w-[30rem]": !blockSearchQuery
+      "w-120": !blockSearchQuery
     })
   }}
   triggerClass="w-full cursor-text"
@@ -984,6 +1000,7 @@
           id={mentionSearchPopoverId}
           isAlwaysShowSearchFeedback={true}
           searchCallback={onMentionSearch}
+          hasLateResults={true}
           shortcutTriggers={["@", "["]}
           onSelect={onMentionSelect}
           onReset={() => {
@@ -1015,6 +1032,7 @@
         isAlwaysShowSearchFeedback: true,
         id: mentionSearchPopoverId,
         searchCallback: onMentionSearch,
+        hasLateResults: true,
         shortcutTriggers: ["@", "["],
         onSelect: onMentionSelect,
         isApplyPopoverStyling: true,

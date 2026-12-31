@@ -362,7 +362,7 @@
     >
       {#if host}
         {#key $hostEntry?.key}
-          <span class="flex items-center min-w-0 shrink-[2]" in:contextSwap
+          <span class="flex items-center min-w-0 shrink-2" in:contextSwap
             >{@render host()}</span
           >
         {/key}
@@ -407,7 +407,7 @@
   <NavigatorPill {state} />
 {/snippet}
 
-<div class="app-chrome hidden otopl:!block w-full min-h-6 h-6 bg-bgs2"></div>
+<div class="app-chrome hidden otopl:block! w-full min-h-6 h-6 bg-bgs2"></div>
 <div
   class={cn(
     "app-chrome flex shrink-0 items-center w-full h-12 min-h-12 max-h-12 bg-bgs2 userdata border-b border-chrome-line",
@@ -452,7 +452,7 @@
         class={cn(
           "app-content context-tab relative z-10 flex min-w-0 shrink h-[calc(100%+1px)] -mb-px border-r border-b border-brs3",
           "has-[[data-cell-end]:focus-within]:border-r-aps1",
-          "app-framed:self-end app-framed:h-[calc(100%-var(--app-shell-gap)+1px)] app-framed:-mb-px app-framed:border-0 app-framed:rounded-t-[var(--app-tab-radius)]",
+          "app-framed:self-end app-framed:h-[calc(100%-var(--app-shell-gap)+1px)] app-framed:-mb-px app-framed:border-0 app-framed:rounded-t-(--app-tab-radius)",
           tabSurface
         )}
         data-testid="top-bar-context-tab"
@@ -540,7 +540,7 @@
     {/each}
     {#if isToastInZone}
       <div
-        class="flex items-center justify-end min-w-0 max-w-[32rem] ml-auto"
+        class="flex items-center justify-end min-w-0 max-w-lg ml-auto"
         data-toast-slot="true"
       >
         <TopNavToasts />
@@ -560,7 +560,7 @@
   </div>
   {#if !isPageFullScreen}
     <div
-      class="flex items-center h-full shrink-0 [&>*]:mx-1"
+      class="flex items-center h-full shrink-0 *:mx-1"
       data-testid="top-bar-indicators"
     >
       <TrailLeftIndicator />

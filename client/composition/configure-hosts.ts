@@ -96,7 +96,8 @@ export function installApplicationHosts() {
     configureRecordRenderer(Records);
 
     configureRecentsHost({
-      resources: () => resolveProductResources(get(appStore).product)
+      resources: () =>
+        resolveProductResources(get(appStore).product, "search")
     });
 
     configureResourcePanelHost({
@@ -123,6 +124,10 @@ export function installApplicationHosts() {
       requestLink: (options) =>
         requireCommandHost().runAction(Action.BULK_LINK, {
           componentParams: options
+        }),
+      requestMove: (request) =>
+        requireCommandHost().runAction(Action.MOVE_ITEM, {
+          componentParams: request
         }),
       afterNodeMutation: async (action, ids) => {
         const lifecycle =

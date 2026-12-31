@@ -17,7 +17,7 @@
 <div
   class={cn("flex flex-col grow items-start border border-brs3 rounded-md", {
     "w-24 sm:w-32 md:w-40 p-2 h-16": $view.isPortrait,
-    "w-40 xl:w-[11rem] p-4 h-20": !$view.isPortrait
+    "w-40 xl:w-44 p-4 h-20": !$view.isPortrait
   })}
 >
   <div class="text-b3">

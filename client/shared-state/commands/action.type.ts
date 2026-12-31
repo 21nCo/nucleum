@@ -109,12 +109,19 @@ export type IAction = {
    * Search action params to be used when the action type is {@link ActionType.SEARCH_CMD}
    */
   searchActionParams?: {
-    searchCallback?: (search: string, componentParams?: any) => Promise<any>;
+    /** `onLateResults` replaces the results while this search is still shown. */
+    searchCallback?: (
+      search: string,
+      componentParams?: any,
+      onLateResults?: (results: any[]) => void,
+      signal?: AbortSignal
+    ) => Promise<any>;
     /**
      * @deprecated - use placeholder instead
      */
     itemLabel?: string;
     placeholder?: string | ((params?: any) => string);
+    emptyMessage?: string;
     searchResultComponent?: any;
     callback: (item: any, componentParams?: any) => void;
     /**

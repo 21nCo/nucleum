@@ -24,8 +24,18 @@ const preferencesSignal = datafn.kv.signal<IPreferencesStore>(
 );
 const preferencesLocal = writable<IPreferencesStore>({});
 const pendingPreferenceValues: OptimisticKvEntries = new Map();
+let pendingPreferenceNamespace = datafn.currentNamespace();
+
+/** Discards optimistic values that belong to the previous account. */
+function scopePendingPreferenceValues() {
+  const namespace = datafn.currentNamespace();
+  if (namespace === pendingPreferenceNamespace) return;
+  pendingPreferenceValues.clear();
+  pendingPreferenceNamespace = namespace;
+}
 
 preferencesSignal.subscribe((value) => {
+  scopePendingPreferenceValues();
   const migrated = migrateLegacyNucleusProductKeys(value ?? {});
   acknowledgeOptimisticKvEntries(pendingPreferenceValues, migrated);
   preferencesLocal.set(
@@ -65,10 +75,13 @@ export const preferences = {
     return this.get()[key];
   },
   modify(n: Partial<IPreferencesStore>) {
+    scopePendingPreferenceValues();
+    const namespace = pendingPreferenceNamespace;
     const mutationTokens = addOptimisticKvEntries(pendingPreferenceValues, n);
     preferencesLocal.update((current) => ({ ...current, ...n }));
     const mutation = datafn.kv.merge(Resource.preferences, n);
     const rollbackPendingValues = () => {
+      if (namespace !== datafn.currentNamespace()) return;
       removeOptimisticKvEntries(pendingPreferenceValues, mutationTokens);
       const current = migrateLegacyNucleusProductKeys(
         preferencesSignal.get() ?? {}

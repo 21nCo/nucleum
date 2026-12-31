@@ -4,7 +4,7 @@
     createLibraryQuery,
     resolveLibraryReadResources
   } from "./library-query";
-  import { readable, writable } from "svelte/store";
+  import { derived, readable, toStore, writable } from "svelte/store";
   import {
     LIBRARY_DEFAULT_SUBTYPE,
     resolveLibrarySubTypeOptions
@@ -31,6 +31,7 @@
   } from "@nucleum/datafn/resource.type";
   import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
   import { BulkEditor } from "@nucleum/features/records/bulk-editor";
+  import { subscribeToDirectCopyCommits } from "@nucleum/features/records/resource.actions";
   import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
 
   import LibrarySearchBox from "@nucleum/surfaces/library/LibrarySearchBox.svelte";
@@ -81,7 +82,7 @@
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import { dragSelection } from "@21n/ui/actions/dragSelection.action";
-  import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+  import { datafn, datafnRuntime, type NucleumDatafnRuntime } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
   import {
@@ -117,7 +118,6 @@
 
   const isVisible = resolveHostVisibility();
   const isCatchingUp = writable(false);
-  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -144,6 +144,7 @@
   let isLoadMoreVisible = $state(false);
   let isSearchOutdated = false;
   let isSearchPageDue = false;
+  let directCopy = $state.raw<{ resource: Resource; runtime: NucleumDatafnRuntime; id: IRecordId }>();
 
   const {
     queryLibraryRecords,
@@ -198,6 +199,12 @@
       subType: resolveSelectedSubType()
     })
   );
+  /** Starts fresh signals after a direct transaction, which emits no DataFn mutation event. */
+  const lastCopyId = $derived(
+    directCopy?.runtime === $datafnRuntime && directCopy?.resource === listQuery.resource
+      ? directCopy?.id
+      : undefined
+  );
   const listRequest = $derived.by(() => ({
     select: resolveExpandedSelect(listQuery.resource),
     filters: listQuery.filters,
@@ -211,11 +218,13 @@
   const recordStore = $derived.by(() => {
     const { resource } = listQuery;
     const request = listRequest;
+    const libraryCopyId = lastCopyId;
     return toSvelteStore(
       signalWhileVisible(
         () =>
           datafn.table(resource).signal({
             ...request,
+            metadata: { ...request.metadata, libraryCopyId },
             limit: PAGED_LIST_PAGE_SIZE
           }),
         {
@@ -227,6 +236,11 @@
       { initialData: [] as any[] }
     );
   });
+  const canReadPages = derived(
+    [canReadLaterPages(isVisible, isCatchingUp), toStore(() => !lastCopyId ||
+      (!$recordStore.loading && !$recordStore.error))],
+    ([canRead, isFirstPageReady]) => canRead && isFirstPageReady
+  );
   /** Later pages of the current list query; a new query starts a fresh pager. */
   const recordPager = $derived.by(() => {
     const table = datafn.table(listQuery.resource);
@@ -249,6 +263,7 @@
    */
   $effect(() => {
     if (isCustom || $isCatchingUp) return;
+    if (lastCopyId && ($recordStore.loading || $recordStore.error)) return;
     recordPager.setFirstPage($recordStore.data ?? []);
   });
   const pagedRecords = $derived(
@@ -274,7 +289,7 @@
       $recordPager.isLoading ||
       !$recordPager.hasMore ||
       displayedData.length === 0 ||
-      displayedData.length >= displayedTotalCount
+      (listCount !== undefined && displayedData.length >= listCount)
     ) {
       return;
     }
@@ -317,6 +332,7 @@
   const countStore = $derived.by(() => {
     const { resource } = countQuery;
     const query = resolveCountQuery(countQuery.filters);
+    const libraryCopyId = lastCopyId;
     return toSvelteStore(
       signalWhileVisible(
         () =>
@@ -324,7 +340,10 @@
             {
               resources: [resource],
               queriesByResource: {
-                [resource]: query
+                [resource]: {
+                  ...query,
+                  metadata: { ...query.metadata, libraryCopyId }
+                }
               }
             },
             datafnHeavyComputedSignalOptions
@@ -333,6 +352,16 @@
       ),
       { initialData: {} as Record<string, number> }
     );
+  });
+  const countNamespace = $derived($datafnRuntime?.namespace ?? datafn.currentNamespace());
+  let lastCount = $state.raw<{ query: typeof countQuery; namespace: string | undefined; total: number }>();
+  const listCount = $derived(
+    $countStore.loading || $countStore.error ? undefined : $countStore.data?.[countQuery.resource]
+  );
+  $effect(() => {
+    if (listCount !== undefined) {
+      lastCount = { query: countQuery, namespace: countNamespace, total: listCount };
+    }
   });
   const displayedData = $derived(
     isSearchActive
@@ -353,12 +382,16 @@
       ? isSearchResultPending
         ? 0
         : totalCountAfterFilter
-      : ($countStore.data?.[countQuery.resource] ?? 0)
+      : listCount ?? (
+        lastCount?.query === countQuery && lastCount.namespace === countNamespace
+          ? Math.max(lastCount.total, displayedData.length)
+          : undefined
+      )
   );
   const displayedIsInitialLoading = $derived(
     isSearchActive
       ? isRefreshing || isSearchResultPending
-      : $recordStore.loading && ($recordStore.data ?? []).length === 0
+      : $recordStore.loading && pagedRecords.length === 0
   );
   const displayedIsRefreshingTotalCount = $derived(
     isSearchActive
@@ -721,6 +754,18 @@
 
   const debouncedSearch = debouncer(refresh, 500);
 
+  $effect(() => {
+    if (isCustom) return;
+    return subscribeToDirectCopyCommits((copy) => {
+      if (copy.runtime !== $datafnRuntime || copy.resource !== listQuery.resource) return;
+      directCopy = copy;
+      if (isSearchActive) {
+        debouncedSearch.cancel();
+        void refresh(false, true);
+      }
+    });
+  });
+
   /** Several changes in a row share one search. */
   $effect(() => {
     if (isCustom) return;
@@ -935,8 +980,7 @@
           accessPoint === ResourceAccessPoint.BROWSER
             ? Size.sm
             : Size.md}
-          isShowLoadingPulseAtTheEnd={displayedData.length <
-            displayedTotalCount &&
+          isShowLoadingPulseAtTheEnd={(listCount === undefined || displayedData.length < listCount) &&
             $recordPager.hasMore &&
             !searchQuery}
           arrangement={resolvedArrangement}
@@ -952,7 +996,7 @@
             if (
               isSearchActive &&
               displayedData.length > 0 &&
-              displayedData.length < displayedTotalCount
+              displayedData.length < totalCountAfterFilter
             ) {
               refresh(true);
             }

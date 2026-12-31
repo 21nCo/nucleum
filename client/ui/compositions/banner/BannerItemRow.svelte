@@ -36,7 +36,7 @@
 <Button
   style={ButtonStyle.GHOST}
   isExpandToFullWidth={true}
-  class="!h-auto !justify-start py-3 text-left"
+  class="h-auto! justify-start! py-3 text-left"
   {onclick}
 >
   {#if isAccented}

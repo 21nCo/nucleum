@@ -100,7 +100,7 @@
         <Button
           {size}
           style={ButtonStyle.GHOST}
-          class="justify-between"
+          justifyContent="between"
           isExpandToFullWidth
           isLoading={pending}
           ariaLabel={selected ? `${font}, selected` : pending ? font : undefined}

@@ -134,8 +134,8 @@ async function ensureOfflineSessionId(page: Page) {
   });
 }
 
-export async function ensureInAppOnHome(page: Page) {
-  const authMode = getE2EAuthMode();
+/** Opens the app home using the configured authentication mode unless a test explicitly picks one. */
+export async function ensureInAppOnHome(page: Page, authMode = getE2EAuthMode()) {
   await installAuthModeInit(page, authMode);
   const safeGoto = async (url: string) => {
     await expect(async () => {

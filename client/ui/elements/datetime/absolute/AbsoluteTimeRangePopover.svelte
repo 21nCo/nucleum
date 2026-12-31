@@ -348,7 +348,7 @@
         <div class="flex justify-between">
           <div
             class={cn(
-              "focus:outline-none rounded-md px-2 py-1 text-center",
+              "focus:outline-hidden rounded-md px-2 py-1 text-center",
               bg(parentBgIndex)
             )}
           >
@@ -379,7 +379,7 @@
         <div class="grow flex items-center justify-around">
           <div
             parentBgIndex={parentBgIndex + 1}
-            classList="focus:outline-none rounded-md px-2 py-1 text-center"
+            classList="focus:outline-hidden rounded-md px-2 py-1 text-center"
             >{ucFirst(
               dayjs(mapYear + "-" + mapMonth).format("YYYY")
             )}</div
@@ -391,7 +391,7 @@
                 handlePoolChangeForYears(index);
               }}
               class={cn(
-                "focus:outline-none px-2 py-1 rounded-md text-center",
+                "focus:outline-hidden px-2 py-1 rounded-md text-center",
                 abg(mapYear == yearPool[index]),
                 {
                   "font-medium": mapYear == yearPool[index],
@@ -424,7 +424,7 @@
                 handlePoolChange(index);
               }}
               class={cn(
-                "focus:outline-none px-1.5 py-1 rounded-md  text-center",
+                "focus:outline-hidden px-1.5 py-1 rounded-md  text-center",
                 abg(mapMonth == monthPool[index]),
                 {
                   "font-medium": mapMonth == monthPool[index],
@@ -495,7 +495,7 @@
                           </button>
                         {:else}
                           <button
-                            class="rounded w-full h-full focus:ring-1 focus:opacity-80 hover:bg-bgs2 flex items-center justify-center"
+                            class="rounded-sm w-full h-full focus:ring-1 focus:opacity-80 hover:bg-bgs2 flex items-center justify-center"
                             onclick={() => {
                               selectDate(mapYear, mapMonth, i);
                             }}
@@ -527,7 +527,7 @@
                       {#if i > 0}
                         {#if (i === startMonth && mapYear === startYear && startSelected) || (i === endMonth && mapYear === endYear && endSelected)}
                           <button
-                            class="rounded w-full h-full focus:ring-1focus:opacity-80 hover:opacity-80 text-b2 flex items-center justify-center text-bgs1 bg-aps1"
+                            class="rounded-sm w-full h-full focus:ring-1focus:opacity-80 hover:opacity-80 text-b2 flex items-center justify-center text-bgs1 bg-aps1"
                             onclick={() => {
                               selectDate(mapYear, i, 1);
                             }}>{dayjs(mapYear + "-" + i).format("MMM")}</button
@@ -552,7 +552,7 @@
                           </button>
                         {:else}
                           <button
-                            class="rounded w-full h-full focus:ring-1 focus:opacity-80 hover:bg-aps1 hover:text-bgs1 text-b2 flex items-center justify-center"
+                            class="rounded-sm w-full h-full focus:ring-1 focus:opacity-80 hover:bg-aps1 hover:text-bgs1 text-b2 flex items-center justify-center"
                             onclick={() => {
                               selectDate(mapYear, i, 1);
                             }}
@@ -582,7 +582,7 @@
                       {#if i > -2}
                         {#if (i + selectedDecade === startYear && startSelected) || (selectedDecade + i == endYear && endSelected)}
                           <button
-                            class="rounded w-full h-full focus:ring-1 focus:opacity-80 hover:opacity-80 text-b2 flex items-center justify-center text-bgs1 bg-aps1"
+                            class="rounded-sm w-full h-full focus:ring-1 focus:opacity-80 hover:opacity-80 text-b2 flex items-center justify-center text-bgs1 bg-aps1"
                             onclick={() => {
                               selectDate(selectedDecade + i, 1, 1);
                             }}
@@ -591,7 +591,7 @@
                           </button>
                         {:else if startYear && laterDate(1, 1, startYear, 1, 1, selectedDecade + i) && endYear && laterDate(1, 1, selectedDecade + i, 1, 1, endYear) && endSelected == true}
                           <button
-                            class="rounded w-full h-full focus:ring-1 focus:bg-aps1 text-bgs1 bg-aps2 text-b2 flex items-center justify-center hover:text-bgs1 hover:bg-aps1"
+                            class="rounded-sm w-full h-full focus:ring-1 focus:bg-aps1 text-bgs1 bg-aps2 text-b2 flex items-center justify-center hover:text-bgs1 hover:bg-aps1"
                             onclick={() => {
                               selectDate(selectedDecade + i, 1, 1);
                             }}
@@ -609,7 +609,7 @@
                           </button>
                         {:else}
                           <button
-                            class="rounded w-full h-full focus:ring-1 focus:bg-aps1 focus:text-bgs1 text-b2 flex items-center justify-center hover:text-bgs1 hover:bg-aps1"
+                            class="rounded-sm w-full h-full focus:ring-1 focus:bg-aps1 focus:text-bgs1 text-b2 flex items-center justify-center hover:text-bgs1 hover:bg-aps1"
                             onclick={() => {
                               selectDate(selectedDecade + i, 1, 1);
                             }}
@@ -634,7 +634,7 @@
           <div class="text-b2">Start</div>
           <div
             class={cn(
-              "text-b2 text-fgs3 p-1 rounded-sm",
+              "text-b2 text-fgs3 p-1 rounded-xs",
               bg(parentBgIndex + 1)
             )}
           >
@@ -657,7 +657,7 @@
           <div class="text-b2">End</div>
           <div
             class={cn(
-              "text-b2 text-fgs3 p-1 rounded-sm",
+              "text-b2 text-fgs3 p-1 rounded-xs",
               bg(parentBgIndex + 1)
             )}
           >

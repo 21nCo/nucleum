@@ -97,7 +97,7 @@ const QUOTE_MARKER = "\uFFF2";
 const RESERVED_MARKERS = /[\uFFF0-\uFFF2]/g;
 const TOKEN_PATTERN = /\uFFF0(\d+)\uFFF1/g;
 const BLOCK_START_LINE =
-  /^(?:#{1,4} |\uFFF2 |\s*[-*] |---\s*$|===\s*$|\s*$)/;
+  /^(?:#{1,4} |[>\uFFF2] |\s*[-*] |---\s*$|===\s*$|\s*$)/;
 
 /**
  * Positions of the newlines that end a block: the following whole source line
@@ -152,8 +152,10 @@ type InlineLayout = {
   completeStarts: number[];
 };
 
-function buildInlineLayout(text: string): InlineLayout {
+function buildInlineLayout(text: string, ignoreLiteralClosers: boolean): InlineLayout {
   const boundaries = findBlockBoundaries(text);
+  const { matches: brackets, ignored: ignoredOpens, ignoredClosers } =
+    matchLabelBrackets(text, boundaries, ignoreLiteralClosers);
   const parens: number[] = [];
   for (let index = text.indexOf(")"); index >= 0; index = text.indexOf(")", index + 1)) {
     parens.push(index);
@@ -161,6 +163,7 @@ function buildInlineLayout(text: string): InlineLayout {
   const validClosers: number[] = [];
   const targetEnds = new Map<number, number>();
   for (let close = text.indexOf("]("); close >= 0; close = text.indexOf("](", close + 1)) {
+    if (ignoredClosers.has(close)) continue;
     const rest = text.slice(close + 2, close + 2 + 9);
     const prefix = rest.startsWith("resource=")
       ? "resource="
@@ -174,7 +177,6 @@ function buildInlineLayout(text: string): InlineLayout {
     validClosers.push(close);
     targetEnds.set(close, targetEnd);
   }
-  const { matches: brackets, ignored: ignoredOpens } = matchLabelBrackets(text, boundaries);
   const runEnds = new Map<number, number>();
   for (let index = text.length - 1, runEnd = -1; index >= 0; index -= 1) {
     if (text[index] === "]") {
@@ -214,18 +216,13 @@ function balancedCloseAt(
   return targetEnds.has(close) ? close : -1;
 }
 
-/**
- * Renders mentions (`[label](resource=id)`) and links (`[label](https://...)`)
- * into placeholder tokens in one left-to-right pass, before any other HTML is
- * generated, so each link keeps its exact destination, no later pattern can
- * match across generated markup, and a link never spans a block boundary.
- */
-function extractInlineLinks(text: string, tokens: string[]) {
-  const [mentionPattern, linkPattern] = [
-    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.MENTION)!,
-    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.LINK)!
-  ];
-  const layout = buildInlineLayout(text);
+/** Replaces parsed inline links and mentions in source order. */
+function replaceInlineLinks(
+  text: string,
+  replace: (open: number, close: number, targetEnd: number, isBalancedClose: boolean) => string,
+  ignoreLiteralClosers = false
+) {
+  const layout = buildInlineLayout(text, ignoreLiteralClosers);
   let result = "";
   let index = 0;
   while (index < text.length) {
@@ -237,9 +234,39 @@ function extractInlineLinks(text: string, tokens: string[]) {
       index = open + 1;
       continue;
     }
+    const targetEnd = layout.targetEnds.get(close)!;
+    const pair = layout.brackets.get(open);
+    const isBalancedClose = pair !== undefined && layout.runEnds.get(pair) === close;
+    result += text.slice(index, open) + replace(open, close, targetEnd, isBalancedClose);
+    index = targetEnd + 1;
+  }
+  return result + text.slice(index);
+}
+
+/** Removes resource mention targets, keeping ambiguous label brackets and other Markdown. */
+export function stripResourceMentions(text: string | undefined) {
+  if (!text?.includes("](resource=")) return text;
+  return replaceInlineLinks(
+    text,
+    (open, close, targetEnd, isBalancedClose) => text.startsWith("resource=", close + 2)
+      ? (isBalancedClose ? text.slice(open + 1, close) : text.slice(open, close + 1))
+      : text.slice(open, targetEnd + 1),
+    true
+  );
+}
+
+/**
+ * Renders mentions and links into placeholder tokens before any other HTML is
+ * generated, so later patterns cannot match across generated markup.
+ */
+function extractInlineLinks(text: string, tokens: string[]) {
+  const [mentionPattern, linkPattern] = [
+    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.MENTION)!,
+    inlineLinkPatterns.find((pattern) => pattern.type === InlineType.LINK)!
+  ];
+  return replaceInlineLinks(text, (open, close, targetEnd) => {
     const isMention = text.startsWith("resource=", close + 2);
     const targetStart = close + 2 + (isMention ? 9 : 0);
-    const targetEnd = layout.targetEnds.get(close)!;
     const styledLabel = replaceInlineStylePatterns(
       replaceSymbolPatterns(text.slice(open + 1, close))
     ).replace(/\r?\n/g, "<br>");
@@ -252,10 +279,8 @@ function extractInlineLinks(text: string, tokens: string[]) {
         group === "1" ? styledLabel : target
       )
     );
-    result += `${text.slice(index, open)}${TOKEN_START}${tokens.length - 1}${TOKEN_END}`;
-    index = targetEnd + 1;
-  }
-  return result + text.slice(index);
+    return `${TOKEN_START}${tokens.length - 1}${TOKEN_END}`;
+  });
 }
 
 /** Backtick runs indexed by start and by length, for constant-time code span lookups. */
@@ -290,10 +315,11 @@ function indexBacktickRuns(text: string) {
  * opens there.
  * Unclosed brackets at a block boundary are dropped.
  */
-function matchLabelBrackets(text: string, boundaries: number[]) {
+function matchLabelBrackets(text: string, boundaries: number[], ignoreLiteralClosers: boolean) {
   const backtickRuns = indexBacktickRuns(text);
   const matches = new Map<number, number>();
   const ignored = new Set<number>();
+  const ignoredClosers = new Set<number>();
   const stack: number[] = [];
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
@@ -305,6 +331,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       if (closer >= 0 && staysInBlock(boundaries, index, closer)) {
         for (let inner = runEnd + 1; inner < closer; inner += 1) {
           if (text[inner] === "[") ignored.add(inner);
+          if (ignoreLiteralClosers && text[inner] === "]") ignoredClosers.add(inner);
         }
         index = closer + (runEnd - index);
       } else {
@@ -314,6 +341,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       index += 1;
     } else if (char === "\\" && (text[index + 1] === "[" || text[index + 1] === "]")) {
       if (text[index + 1] === "[") ignored.add(index + 1);
+      if (ignoreLiteralClosers && text[index + 1] === "]") ignoredClosers.add(index + 1);
       index += 1;
     } else if (char === "[") stack.push(index);
     else if (char === "]") {
@@ -321,7 +349,7 @@ function matchLabelBrackets(text: string, boundaries: number[]) {
       if (open !== undefined) matches.set(open, index);
     }
   }
-  return { matches, ignored };
+  return { matches, ignored, ignoredClosers };
 }
 
 /** The first valid `](` at or after `from` that stays in the block of `open`. */
@@ -344,7 +372,11 @@ function hasCompleteStartBetween(layout: InlineLayout, from: number, to: number)
  * unpaired `[`, only on the same line; for a pair not followed by `(`, only
  * when no complete link or mention starts in between.
  */
-function findLabelClose(text: string, open: number, layout: InlineLayout) {
+function findLabelClose(
+  text: string,
+  open: number,
+  layout: InlineLayout
+) {
   const { brackets, boundaries, targetEnds, runEnds } = layout;
   if (layout.ignoredOpens.has(open)) return -1;
   const balanced = balancedCloseAt(open, brackets, runEnds, boundaries, targetEnds);
@@ -352,7 +384,8 @@ function findLabelClose(text: string, open: number, layout: InlineLayout) {
   const pair = brackets.get(open);
   if (pair === undefined) {
     const fallback = nextValidCloser(layout, open, open + 1);
-    const nextNewline = layout.newlines[firstAtOrAfter(layout.newlines, open)];
+    const newlineIndex = firstAtOrAfter(layout.newlines, open);
+    const nextNewline = layout.newlines[newlineIndex];
     return fallback >= 0 && (nextNewline === undefined || nextNewline > fallback) ? fallback : -1;
   }
   if (!staysInBlock(boundaries, open, pair)) return -1;

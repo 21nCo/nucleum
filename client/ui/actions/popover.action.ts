@@ -582,7 +582,7 @@ export function popover(node: HTMLElement, params: PopoverParams) {
     const { documentWidth, documentHeight } = documentDimensions();
     if (isRenderAsModalForCW && window.innerWidth < 800) {
       cwModalOverlay = document.createElement("div");
-      cwModalOverlay.className = "fixed inset-0 bg-black bg-opacity-60";
+      cwModalOverlay.className = "fixed inset-0 bg-black/60";
       cwModalOverlay.style.zIndex = "60";
       cwModalOverlay.style.opacity = "0";
       cwModalOverlay.style.transition =

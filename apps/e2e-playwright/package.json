@@ -8,7 +8,7 @@
     "test:ci": "playwright test --reporter=line",
     "test:static:nucleum": "node ../../tools/ci/run-playwright-static-product.mjs --product=nucleum --environment=dev --suite=all",
     "test:static:nucleum:smoke": "node ../../tools/ci/run-playwright-static-product.mjs --product=nucleum --environment=dev --suite=smoke --reporter=line",
-    "test:static:nucleum:app-smoke": "node ../../tools/ci/run-playwright-static-product.mjs --product=nucleum --environment=dev --suite=app-smoke --reporter=line",
+    "test:static:nucleum:app-smoke": "npm --prefix ../.. run check:text-button-browser && node ../../tools/ci/run-playwright-static-product.mjs --product=nucleum --environment=dev --suite=app-smoke --reporter=line",
     "e2e:save-auth": "npx tsx scripts/save-google-auth-state.ts",
     "e2e:save-auth:nucleum": "PRODUCT=nucleum APP_BASE_URL=https://local.nucleum.app npx tsx scripts/save-google-auth-state.ts",
     "e2e:save-auth:memotron": "PRODUCT=memotron APP_BASE_URL=https://local.memotron.app npx tsx scripts/save-google-auth-state.ts",

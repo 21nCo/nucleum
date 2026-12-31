@@ -1,3 +1,4 @@
+import { escapeMarkdownText } from "@21n/ui/elements/markdown/markdown.utils";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction, IActionFnParams } from "@nucleum/shared-state/commands/action.type";
@@ -18,6 +19,11 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
 import LinkSearchResultItem from "@nucleum/features/memory/common/linkbox/LinkSearchResultItemDummy.svelte";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
+import {
+  moveOutOfCollection,
+  queryMoveTargets
+} from "@nucleum/features/records/resource-move";
+import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import { isValidString } from "@21n/shared-utils/text.utils";
 import ResourceBrowser from "@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte";
@@ -107,7 +113,12 @@ export const libraryCommands = {
     searchActionParams: {
       placeholder: "select an item to add to this collection",
       searchResultComponent: LinkSearchResultItem,
-      searchCallback: async (query: string, componentParams?: any) => {
+      searchCallback: async (
+        query: string,
+        componentParams?: any,
+        onLateResults?: (results: any[]) => void,
+        signal?: AbortSignal
+      ) => {
         const resource = componentParams?.resource ?? Resource.node;
         if (isValidString(query)) {
           const result = await datafn.search({
@@ -123,7 +134,12 @@ export const libraryCommands = {
             activeResourceFilter
           );
         } else {
-          return recentsStore.resolve({ type: resource });
+          const resolveItems = () => recentsStore.resolve({ type: resource });
+          await recentsStore.ensureLoaded(
+            onLateResults && (() => onLateResults(resolveItems())),
+            signal
+          );
+          return resolveItems();
         }
       },
       callback: async (item: any, componentParams?: any) => {
@@ -175,15 +191,25 @@ export const libraryCommands = {
     cmdLabel: "Link to a node or add to a collection",
     isMeta: true,
     searchActionParams: {
-      searchCallback: async (search: string, componentParams?: any) => {
+      searchCallback: async (
+        search: string,
+        componentParams?: any,
+        onLateResults?: (results: any[]) => void,
+        signal?: AbortSignal
+      ) => {
         const collectionResource = componentParams?.items?.[0]
           ? [determineResourceType(componentParams.items[0])]
           : [];
-        return await queryLinkingSearchResults(search, {
-          resource: componentParams?.resource,
-          collectionResource:
-            componentParams?.collectionResource ?? collectionResource
-        });
+        return await queryLinkingSearchResults(
+          search,
+          {
+            resource: componentParams?.resource,
+            collectionResource:
+              componentParams?.collectionResource ?? collectionResource
+          },
+          onLateResults,
+          signal
+        );
       },
       placeholder: (componentParams?: any) => {
         return componentParams?.resource === Resource.collection
@@ -255,6 +281,37 @@ export const libraryCommands = {
           toasts.error(undefined, {
             closeProgressId: "bulklink"
           });
+        }
+      }
+    }
+  },
+  move_item: {
+    action: Action.MOVE_ITEM,
+    type: ActionType.SEARCH_CMD,
+    cmdLabel: "Move item to",
+    isMeta: true,
+    searchActionParams: {
+      placeholder: "select a collection",
+      emptyMessage: "No matching collections",
+      searchResultComponent: LinkSearchResultItem,
+      searchCallback: async (search: string, request: ResourceMoveRequest) => {
+        try {
+          return await queryMoveTargets(search, request);
+        } catch (error) {
+          logger.error({ at: "moveItem.search", error });
+          toasts.error("Couldn't move the item");
+          return [];
+        }
+      },
+      callback: async (target: any, request: ResourceMoveRequest) => {
+        try {
+          await moveOutOfCollection(request, target.id);
+          toasts.success(
+            target.label ? `Moved to **${escapeMarkdownText(target.label)}**` : "Moved"
+          );
+        } catch (error) {
+          logger.error({ at: "moveItem", error });
+          toasts.error("Couldn't move the item");
         }
       }
     }

@@ -46,3 +46,29 @@ export async function connectDatafnRemote(
     await server.close();
   };
 }
+
+type Write = {
+  resource: string;
+  operation: string;
+  id: string;
+  record?: Record<string, unknown>;
+  relations?: Record<string, unknown[]>;
+};
+
+/**
+ * Records the saves an account connected with `connectDatafnRemote` receives.
+ * `onWrite` may pause one of them.
+ */
+export function recordWrites(onWrite?: (write: Write) => void | Promise<void>) {
+  const writes: Write[] = [];
+  return {
+    writes,
+    async observe(request: Request) {
+      if (!request.url.endsWith("/mutation")) return;
+      const body = await request.clone().json();
+      const batch: Write[] = Array.isArray(body) ? body : [body];
+      writes.push(...batch);
+      if (onWrite) for (const write of batch) await onWrite(write);
+    }
+  };
+}

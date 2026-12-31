@@ -99,7 +99,7 @@
         {/if}
         {#if notification.message}
           <div
-            class={cn("max-w-full break-words", {
+            class={cn("max-w-full wrap-break-word", {
               "text-b3": notification.title,
               "text-b2": !notification.title
             })}

@@ -26,7 +26,7 @@
   onclick={onclick}
   class={cn("p-2 w-full hover:bg-bgs2-striped flex items-start", {
     "bg-bgs2 font-medium": isActive,
-    "min-h-[2.5rem] h-10": !children
+    "min-h-10 h-10": !children
   })}
 >
   {#if children}

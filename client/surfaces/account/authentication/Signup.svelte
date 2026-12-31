@@ -170,7 +170,7 @@
         {/if}
       </div>
       <div
-        class="w-full grid portrait:grid-rows-[1fr,auto] grid-rows-[auto,1fr,auto] portrait:bg-bgs1 bg-bgs2 h-full"
+        class="w-full grid portrait:grid-rows-[1fr_auto] grid-rows-[auto_1fr_auto] portrait:bg-bgs1 bg-bgs2 h-full"
       >
         {#if !$view.isPortrait}
           {#if isLoginFromExtension}

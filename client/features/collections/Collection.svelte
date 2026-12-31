@@ -4,6 +4,7 @@
 
   import {
     ActiveCollectionStore,
+    collectionItemsStore,
     type IActiveCollectionStore
   } from "./collection.store";
   import Cover from "@nucleum/features/collections/Cover.svelte";
@@ -79,8 +80,6 @@
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { Product } from "@nucleum/client/config/product.type";
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
-  import { datafn } from "@nucleum/datafn/datafn.store";
-  import { toSvelteStore } from "@datafn/svelte";
 
   let {
     id = "",
@@ -159,44 +158,10 @@
   const itemRecordsStore = $derived.by(() => {
     const collectionId = id.toString();
     if (!collectionId || !itemResource) return undefined;
-    if (!itemResource || itemResource === Resource.node) {
-      return toSvelteStore(
-        datafn.node.signal({
-          filters: {
-            collections: { $any: { id: collectionId } }
-          },
-          sort: ["-updatedAt"],
-          select: ["*", "parent.*", "file.*", "propertyValues.*#"]
-        }),
-        { initialData: [] }
-      );
-    }
-    if (itemResource === Resource.objective) {
-      return toSvelteStore(
-        datafn.objective.signal({
-          filters: {
-            collections: { $any: { id: collectionId } }
-          },
-          sort: ["-updatedAt"],
-          select: [
-            "*",
-            "parent.*",
-            "children.*",
-            "tasks.*",
-            "propertyValues.*#"
-          ]
-        }),
-        { initialData: [] }
-      );
-    }
-    return undefined;
+    return collectionItemsStore(collectionId, itemResource);
   });
   const itemRecords = $derived(
-    itemRecordsStore
-      ? (
-          ($itemRecordsStore!.data ?? []) as unknown as ICollectionItem[]
-        ).filter(activeResourceFilter)
-      : []
+    $itemRecordsStore?.data.filter(activeResourceFilter) ?? []
   );
   const totalItemCount = $derived(itemRecords.length);
   const viewData = $derived(resolveViewData(itemRecords));
@@ -706,6 +671,7 @@
         onscroll={onScroll}
       >
         <div
+          data-item-navigation-sticky-title={isSingleViewMode ? "" : undefined}
           class={cn("px-4 stickyheader transition-all duration-300", {
             "sticky top-0": isSingleViewMode,
             [bg(parentBgIndex - 1)]: isSingleViewMode,
@@ -814,8 +780,9 @@
         {/if}
         {#if (activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode}
           <header
+            data-item-navigation-sticky-title
             class={cn(
-              "sticky top-0 z-10 flex flex-col gap-6 w-full transition-all duration-300",
+              "sticky top-0 z-12 flex flex-col gap-6 w-full transition-all duration-300",
               bg(parentBgIndex - 1),
               {
                 "pt-4 otop:pt-12": isStickied

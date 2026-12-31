@@ -246,7 +246,7 @@
   <div class="absolute bottom-0 inset-x-0 mx-auto w-fit z-10">
     <div
       class={cn(
-        "flex flex-col border- border-t border-x border-brs2 border-t--bgs1 shadow-sm rounded-t-md overflow-hidden app-framed:rounded-t-[var(--app-panel-radius)]"
+        "flex flex-col border- border-t border-x border-brs2 border-t--bgs1 shadow-xs rounded-t-md overflow-hidden app-framed:rounded-t-(--app-panel-radius)"
       )}
     >
       <div
@@ -327,3 +327,16 @@
     </div>
   </div>
 {/if}
+
+<style>
+  :global(#resourcePanelContextMenu > div),
+  :global(#contextMenuPopoverSecondaryScreen > div:has([data-context-menu-item-id="duplicate"])) {
+    max-height: calc(100dvh - var(--spacing) * 3);
+    overflow-y: auto;
+    overscroll-behavior-y: none;
+  }
+
+  :global(#resourcePanelContextMenu.cw-modal > div) {
+    max-height: calc(100dvh - var(--spacing) * 8);
+  }
+</style>

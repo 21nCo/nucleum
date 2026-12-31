@@ -88,7 +88,7 @@
     {#if isShowVideo}
       <aside class="cw:w-full w-1/2">
         <div
-          class="cw:w-full w-[40rem] max-w-full h-96 mx-auto rounded-lg overflow-hidden"
+          class="cw:w-full w-160 max-w-full h-96 mx-auto rounded-lg overflow-hidden"
         >
           <YoutubeVideoPreview url={onboardingVideoUrl ?? ""} />
         </div>

@@ -52,12 +52,12 @@
     }
   }}
 >
-  <div class="flex-shrink-0 mt-1">
+  <div class="shrink-0 mt-1">
     {#if getFaviconUrl(item.url)}
       <img
         src={getFaviconUrl(item.url)}
         alt="favicon"
-        class="w-4 h-4 rounded"
+        class="w-4 h-4 rounded-sm"
         onerror={handleImageError}
       />
     {:else}

@@ -254,7 +254,7 @@
     use:reorderList={{
       listId: "options",
       dragImage: "dragimage",
-      draggedOverClass: "outline outline-aps1",
+      draggedOverClass: "outline-solid outline-aps1",
       onDrop: onReorderOptions
     }}
   >

@@ -19,7 +19,13 @@ import {
   type IResourceMutationParams
 } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
-import { ResourceActions } from "@nucleum/features/records/resource.actions";
+import {
+  copyBlockText,
+  readCopyMemberships,
+  ResourceActions,
+  trackCopyEdit,
+  writeResourceCopy
+} from "@nucleum/features/records/resource.actions";
 import {
   ContextMenuType,
   type IContextMenu,
@@ -34,9 +40,12 @@ import { Embed } from "@nucleum/client/runtime/context.type";
 import view from "@21n/ui/environment/view.store";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { ICollectionExpanded } from "@nucleum/features/collections/collection.type";
-import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
+import { isTrashedResource, resolveResourceIcon } from "@nucleum/datafn/resource.utils";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+import { generateResourceId } from "@nucleum/datafn/id.utils";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 
 function pruneUndefined(input: Record<string, unknown>) {
   return Object.fromEntries(
@@ -48,6 +57,11 @@ export class ActiveObjectiveStore extends CollectibleStore<
   IObjective,
   IActiveObjective
 > {
+  private readonly modifiedFields = new Map<keyof IObjective, {
+    confirmed: unknown;
+    pending: { revision: symbol; value: unknown }[];
+  }>();
+
   constructor(objectiveId: IRecordId) {
     super(objectiveId);
   }
@@ -55,11 +69,19 @@ export class ActiveObjectiveStore extends CollectibleStore<
   async modify(val: Partial<IObjective>, params?: IResourceMutationParams) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
     const previous = shouldUpdateActive ? this.get() : undefined;
-    if (shouldUpdateActive) {
+    const fields = Object.keys(val) as (keyof IObjective)[];
+    const revision = Symbol();
+    if (previous) {
+      for (const field of fields) {
+        const changes = this.modifiedFields.get(field) ?? { confirmed: previous[field], pending: [] };
+        changes.pending.push({ revision, value: val[field] });
+        this.modifiedFields.set(field, changes);
+      }
       this.update((prev) => ({ ...prev, ...val }));
     }
+    let saved = false;
     try {
-      await datafn.objective.mutate({
+      saved = await trackCopyEdit(this.id, datafn.objective.mutate({
         operation: "merge",
         id: this.id.toString(),
         record: pruneUndefined({
@@ -70,11 +92,38 @@ export class ActiveObjectiveStore extends CollectibleStore<
         debounceKey: params?.debounceKey,
         debounceMs: params?.isDebounced ? 1500 : undefined,
         system: params?.isModifyAsSystem
-      });
-    } catch (error) {
-      if (previous) this.set(previous);
-      throw error;
+      }).then((result) => {
+        if (result) assertDatafnMutationSucceeded(result);
+        return Boolean(result);
+      }));
+    } finally {
+      if (previous) this.settleEdits(fields, revision, saved);
     }
+  }
+
+  /** A confirmed write supersedes older drafts, while a refusal only removes itself. */
+  private settleEdits(fields: (keyof IObjective)[], revision: symbol, saved: boolean) {
+    const current = this.get();
+    const rollback = new Map<keyof IObjective, unknown>();
+    for (const field of fields) {
+      const changes = this.modifiedFields.get(field);
+      if (!changes) continue;
+      const latest = changes.pending.at(-1);
+      const index = changes.pending.findIndex((edit) => edit.revision === revision);
+      if (index < 0) continue;
+      if (saved) {
+        changes.confirmed = changes.pending[index].value;
+        changes.pending.splice(0, index + 1);
+      } else {
+        changes.pending.splice(index, 1);
+        if (latest?.revision === revision && Object.is(current[field], latest.value)) {
+          const remaining = changes.pending.at(-1);
+          rollback.set(field, remaining ? remaining.value : changes.confirmed);
+        }
+      }
+      if (!changes.pending.length) this.modifiedFields.delete(field);
+    }
+    if (rollback.size) this.set({ ...current, ...Object.fromEntries(rollback) });
   }
 
   async init(
@@ -352,11 +401,63 @@ export function resolvePanelOptions(
   return items;
 }
 
+/** Gives description editors their own block IDs while preserving embedded records. */
+function copyObjectiveDescription(description: IMarkdown | undefined) {
+  if (!Array.isArray(description?.blocks)) return description;
+  const ids = new Map(description.blocks.map(({ id }) => [
+    id.toString(), generateResourceId(Resource.node)
+  ]));
+  return {
+    ...description,
+    blocks: description.blocks.map((block) => ({
+      ...copyBlockText(block),
+      id: ids.get(block.id.toString())!,
+      ...(block.childrenHierarchy && {
+        childrenHierarchy: block.childrenHierarchy.flatMap((child) =>
+          ids.get(child.toString()) ?? []
+        )
+      })
+    }))
+  };
+}
+
+/** Copies an objective's own fields and memberships, under its current parent. */
+async function duplicateObjective(sourceId: IRecordId) {
+  const runtime = get(datafnRuntime);
+  if (!runtime) throw new Error("The active account changed");
+  await datafn.flushAll();
+  const source = (await datafn.objective.select(sourceId.toString(), {
+    select: ["*"],
+    metadata: { includeArchived: true, includeAncestorInactive: true }
+  })) as IObjective | undefined;
+  if (!source || isTrashedResource(source)) throw new Error("The objective is no longer available");
+  const id = generateResourceId(Resource.objective);
+  const {
+    label, description, type, status, startDate, endDate, spanScale, color,
+    subObjectivesLayout, parentId, parentPath
+  } = source;
+  const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.objective, sourceId);
+  if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+    throw new Error("The active account changed");
+  }
+  await writeResourceCopy([{
+    ...pruneUndefined({
+      label: `${label} (copy)`,
+      description: copyObjectiveDescription(description),
+      type, status, startDate, endDate,
+      spanScale, color, subObjectivesLayout, parentId, parentPath
+    }),
+    id
+  }], collections, propertyValues);
+}
+
 export function resolveObjectiveContextMenu(
   objective: IObjectiveThumb,
   accessPoint: ResourceAccessPoint,
   params?: {
     accessPointId?: IRecordId;
+    /** Collection the objective is shown in, which "Move to..." takes it out of. */
+    collectionId?: IRecordId;
   }
 ): IContextMenu {
   const resourceActions = new ResourceActions(
@@ -366,6 +467,7 @@ export function resolveObjectiveContextMenu(
     }
   );
   const objectiveActions = new ObjectiveActions(objective, accessPoint);
+  const duplicateItems = resourceActions.duplicate(() => duplicateObjective(objective.id));
 
   let primaryItems: IContextMenuItem[] = [];
 
@@ -386,6 +488,7 @@ export function resolveObjectiveContextMenu(
       resourceActions.select(accessPoint, params?.accessPointId),
       resourceActions.star(),
       resourceActions.edit(accessPoint),
+      ...duplicateItems,
       resourceActions.copyLink()
     ];
   } else {
@@ -393,7 +496,11 @@ export function resolveObjectiveContextMenu(
       ...resourceActions.selectIfSupported(accessPoint, params?.accessPointId),
       resourceActions.star(),
       resourceActions.addToCollection(),
+      ...(accessPoint === ResourceAccessPoint.COLLECTION
+        ? resourceActions.moveTo(params?.collectionId)
+        : []),
       resourceActions.edit(accessPoint),
+      ...duplicateItems,
       resourceActions.copyLink()
     ];
   }
@@ -442,6 +549,7 @@ export function resolveObjectiveContextMenu(
       edit: [
         resourceActions.edit(accessPoint),
         ...resourceActions.rename(),
+        ...duplicateItems,
         resourceActions.addToCollection(),
         resourceActions.link(),
         ...(isRootObjective

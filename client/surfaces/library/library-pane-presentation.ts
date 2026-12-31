@@ -31,7 +31,7 @@ function resolveResourceLabel(
 /** Resolves the record count feedback shown beneath a library pane. */
 export function resolveLibraryFooterMessage(
   data: unknown[],
-  totalCount: number,
+  totalCount: number | undefined,
   input: LibraryPanePresentation
 ) {
   if (!data || !data.length) return;

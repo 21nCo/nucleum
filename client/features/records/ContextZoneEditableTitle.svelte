@@ -12,6 +12,7 @@
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
+    modifyChecked?(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
   };
 </script>
@@ -30,6 +31,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import { captureCopyEditOwner, registerCopyEdit, trackCopyEdit } from "@nucleum/features/records/resource.actions";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
 
   let {
@@ -74,6 +76,7 @@
   let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
+  let assertDraftOwner = captureCopyEditOwner(() => store.id);
   let pendingSave: Promise<unknown> | undefined;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
@@ -160,7 +163,14 @@
   }
 
   function submitLabel(next: string) {
-    return queue.submit(next, (label) => store.modify({ label }));
+    const original = store;
+    const assertOwner = assertDraftOwner;
+    const result = queue.submit(next, (label) => {
+      assertOwner();
+      return original.modifyChecked?.({ label }) ?? original.modify({ label });
+    });
+    trackCopyEdit(store.id, result.save);
+    return result;
   }
 
   function resolveLatestLabel() {
@@ -204,9 +214,11 @@
 
   onMount(() => {
     const unregister = registerEditModeFinisher(store.id.toString(), finish);
+    const unregisterCopyEdit = registerCopyEdit(store.id, saveLabel);
     return () => {
       queue.endSession();
       unregister();
+      unregisterCopyEdit();
     };
   });
 
@@ -285,7 +297,10 @@
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}
-      onInput={() => (isDirty = true)}
+      onInput={() => {
+        assertDraftOwner = captureCopyEditOwner(() => store.id);
+        isDirty = true;
+      }}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
       onBlur={onInputBlur}
       onSave={() => void finish()}

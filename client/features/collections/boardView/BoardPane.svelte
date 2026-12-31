@@ -77,7 +77,7 @@
 </script>
 
 <CustomColorPropagator
-  class="h-full min-w-[24rem] dp:min-w-[28rem] 2k:w-[30rem]"
+  class="h-full min-w-[24rem] dp:min-w-md 2k:w-120"
   color={group.color}
 >
   <div
@@ -98,8 +98,9 @@
     }}
   >
     <div
+      data-item-navigation-sticky-title
       class={cn(
-        "board-title sticky top-0 z-1 flex items-center w-full justify-between py-4",
+        "board-title sticky top-0 z-11 flex items-center w-full justify-between py-4",
         {
           "bg-bgs1": !dev_isRenderColors,
           "bg-ccs5": dev_isRenderColors

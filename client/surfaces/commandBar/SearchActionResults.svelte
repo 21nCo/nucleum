@@ -5,6 +5,7 @@
   import type { Component } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import { isValidString } from "@21n/shared-utils/text.utils";
   import ResultItem from "@nucleum/surfaces/commandBar/ResultItem.svelte";
   import type { IResource } from "@nucleum/datafn/resource.type";
   import TextWithHoverTooltip from "@21n/ui/elements/text/TextWithHoverTooltip.svelte";
@@ -58,34 +59,62 @@
     search;
     action;
     componentParams;
-    debouncedSearch();
+    resetSearch();
+    isSearchInProgress = Boolean(action.searchActionParams?.searchCallback);
+    const controller = new AbortController();
+    debouncedSearch(controller.signal);
+    return () => {
+      controller.abort();
+      debouncedSearch.cancel();
+    };
   });
-  async function searchResources() {
+  /**
+   * Shows the results of the current input and ignores those of older ones.
+   * Only a blank input lists recent records, which can still arrive later.
+   */
+  async function searchResources(signal: AbortSignal) {
     try {
-      resetSearch();
       if (!action.searchActionParams?.searchCallback) return;
-      isSearchInProgress = true;
-      selectedIndex = 0;
       if (action.searchActionParams?.searchCallback) {
         const searchResults = await action.searchActionParams.searchCallback(
           search,
-          componentParams
+          componentParams,
+          ...(isValidString(search)
+            ? []
+            : [
+                (lateResults: SearchActionResult[]) => {
+                  if (!signal.aborted) showLateResults(lateResults);
+                },
+                signal
+              ] as const)
         );
+        if (signal.aborted) return;
+        selectedIndex = 0;
         results = Array.isArray(searchResults) ? searchResults : [];
       }
-      isSearchInProgress = false;
     } catch (e) {
       logger.error({ at: "Cmd bar - SearchActionResults", error: e });
+    } finally {
+      if (!signal.aborted) isSearchInProgress = false;
+    }
+  }
+  /** Replaces the shown results and keeps the selected one selected. */
+  function showLateResults(lateResults: SearchActionResult[]) {
+    const selectedId = results[selectedIndex]?.id;
+    results = lateResults;
+    if (selectedId != null) {
+      selectedIndex = lateResults.findIndex((result) => result.id === selectedId);
     }
   }
   export async function select() {
-    const selectedItem = results[selectedIndex] ?? results[0];
-    if (!selectedItem.id) return;
+    const selectedItem = results[selectedIndex];
+    if (!selectedItem?.id) return;
     onClose?.();
     await tick();
     action.searchActionParams?.callback(selectedItem, componentParams);
   }
   export function moveSelection(direction: "up" | "down") {
+    if (results.length === 0) return;
     let nextIndex = selectedIndex;
     if (direction === "down") {
       nextIndex = selectedIndex + 1 >= results.length ? 0 : selectedIndex + 1;
@@ -144,6 +173,6 @@
     isLoadingState={isSearchInProgress}
     size={Size.sm}
     loadingText="searching..."
-    subText="No matches found!"
+    subText={action.searchActionParams?.emptyMessage ?? "No matches found!"}
   />
 {/if}

@@ -16,7 +16,14 @@ import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitche
 import { activeResourceFilterIgnoreAncestorInactive } from "@nucleum/datafn/resource-filters";
 import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
-import { ResourceActions } from "@nucleum/features/records/resource.actions";
+import {
+  copyBlockText,
+  readCopyMemberships,
+  ResourceActions,
+  trackCopyEdit,
+  writeResourceCopy
+} from "@nucleum/features/records/resource.actions";
+import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
 import { get, writable } from "svelte/store";
 import { ContextMenuType, type IContextMenu, type IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -32,6 +39,7 @@ import {
   resourceInList,
   isSameResource,
   isRecordId,
+  isTrashedResource,
   removeDuplicatesFilter,
   determineResourceType
 } from "@nucleum/datafn/resource.utils";
@@ -53,7 +61,15 @@ import { CollectibleStore } from "@nucleum/features/collections/collectible.stor
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import type { ILink } from "@nucleum/datafn/link.type";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+import { generateResourceId } from "@nucleum/datafn/id.utils";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { insertCapturedNodes } from "@nucleum/features/memory/capture/capture-persistence";
+import {
+  canCreateFirstBlock,
+  hasEveryStoredBlock,
+  readStoredNoteBlocks
+} from "@nucleum/features/memory/node/content/first-block";
 
 export const hierarchyFactorLimit = 5;
 const defaults: Partial<INode> = {
@@ -63,6 +79,13 @@ const defaults: Partial<INode> = {
 
 type NodeWithExpandedChildren = INode & {
   children?: INode[];
+};
+
+type PlannedNoteBlock = {
+  id: IRecordId;
+  block: NodeWithExpandedChildren;
+  parents: IRecordId[];
+  children: PlannedNoteBlock[];
 };
 
 function linkId(from: IRecordId, to: IRecordId, linkType: LinkType = LinkType.DIRECT) {
@@ -182,6 +205,7 @@ async function selectNode(
 async function expandNodeMdChildOrder(
   mdChildOrder: Array<IRecordId | INode>,
   parentId?: IRecordId,
+  select = ["*", "parent.*", "file.*"],
   seen = new Set<IRecordId>()
 ): Promise<INode[]> {
   if (mdChildOrder.some((child) => child && typeof child === "object")) {
@@ -199,19 +223,22 @@ async function expandNodeMdChildOrder(
       seen.add(childId);
       return childId;
     });
-  const childRecords = await queryNodes({
-    select: ["*", "parent.*", "file.*"],
-    filters: {
-      id: {
-        $in: childIds.map((childId) => childId.toString())
+  if (childIds.length === 0) return [];
+  const childRecords: INode[] = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < childIds.length; offset += pageSize) {
+    const ids = childIds.slice(offset, offset + pageSize);
+    childRecords.push(...await queryNodes({
+      select,
+      filters: { id: { $in: ids } },
+      limit: ids.length,
+      metadata: {
+        includeTrashed: true,
+        includeArchived: true,
+        includeAncestorInactive: true
       }
-    },
-    metadata: {
-      includeTrashed: true,
-      includeArchived: true,
-      includeAncestorInactive: true
-    }
-  });
+    }));
+  }
   const childById = new Map(
     childRecords.map((child) => [child.id.toString(), child])
   );
@@ -226,6 +253,7 @@ async function expandNodeMdChildOrder(
           child.children = await expandNodeMdChildOrder(
             child.mdChildOrder,
             child.id,
+            select,
             seen
           );
         }
@@ -276,8 +304,100 @@ function nestExpandedNodeChildren(
 }
 
 /** Loads a note's blocks, nested as the editor expects, from its stored block order. */
-export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId) {
-  return expandNodeMdChildOrder(mdChildOrder, noteId);
+export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId, select?: string[]) {
+  return expandNodeMdChildOrder(mdChildOrder, noteId, select);
+}
+
+/** Copies the note and its block tree, preserving references to external media. */
+async function duplicateNote(sourceId: IRecordId) {
+  const runtime = get(datafnRuntime);
+  if (!runtime) throw new Error("The active account changed");
+  await datafn.flushAll();
+  const source = await selectNode(sourceId, ["*"]);
+  if (!source || isTrashedResource(source) || source.contentType !== NodeType.NODULAR_MARKDOWN) {
+    throw new Error("The note is no longer available");
+  }
+  const originalOrder = normalizeMdChildOrderIds(source.mdChildOrder);
+  const tree = await loadNoteBlocks(originalOrder, sourceId, ["*", "file"]) as NodeWithExpandedChildren[];
+  const isComplete = originalOrder.length
+    ? hasEveryStoredBlock(originalOrder, tree)
+    : canCreateFirstBlock(await readStoredNoteBlocks(sourceId));
+  if (!isComplete) throw new Error("The note's blocks are not fully available");
+  const id = generateResourceId(Resource.node);
+
+  const planned: PlannedNoteBlock[] = [];
+  function planBlocks(
+    blocks: NodeWithExpandedChildren[],
+    parents: IRecordId[]
+  ): PlannedNoteBlock[] {
+    return blocks.filter((block) => !isTrashedResource(block)).map((block) => {
+      if (block.file !== null && typeof block.file !== "string") {
+        throw new Error("A block's attachment could not be read");
+      }
+      const id = generateResourceId(Resource.node);
+      const copy: PlannedNoteBlock = { id, block: copyBlockText(block), parents, children: [] };
+      planned.push(copy);
+      copy.children = planBlocks(block.children ?? [], [...parents, id]);
+      return copy;
+    });
+  }
+
+  const copies = planBlocks(tree, [id]);
+  const copyIds = new Map(planned.map(({ block, id }) => [block.id, id]));
+  const remapOrder = (order: unknown) =>
+    normalizeMdChildOrderIds(order).flatMap((id) => {
+      const mapped = copyIds.get(id);
+      return mapped ? [mapped] : [];
+    });
+
+  const copySearchText = (blocks: PlannedNoteBlock[]) =>
+    generateMarkdownText(blocks.map(({ block }) => ({
+      ...block,
+      body: block.contentType === NodeType.SIMPLE_TEXT && typeof block.body !== "string"
+        ? ""
+        : block.body ?? { text: "" }
+    })) as Parameters<typeof generateMarkdownText>[0]);
+  const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.node, sourceId);
+  const note = {
+    id,
+    metaType: "",
+    label: `${stripResourceMentions(source.label) ?? ""} (copy)`,
+    contentType: source.contentType,
+    body: copyBlockText(source).body,
+    text: copySearchText(copies),
+    cover: source.cover,
+    avatar: source.avatar,
+    notes: stripResourceMentions(source.notes),
+    config: source.config,
+    mdChildOrder: remapOrder(originalOrder)
+  };
+  const blocks = planned.map(({ block, id: blockId, parents, children }) => ({
+    id: blockId,
+    metaType: "",
+    body: block.body,
+    label: block.label,
+    contentType: block.contentType,
+    metadata: block.metadata,
+    notes: stripResourceMentions(block.notes),
+    url: block.url,
+    file: block.file ?? undefined,
+    cover: block.cover,
+    avatar: block.avatar,
+    config: block.config,
+    text: children.length ? copySearchText(children) : undefined,
+    sortOrder: block.sortOrder,
+    creationContext: id,
+    mdParent: parents,
+    ...resolveMarkdownParentFields(parents),
+    mdChildOrder: remapOrder(block.mdChildOrder)
+  }));
+  const context = ResourceActionType.DUPLICATE;
+  if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+    throw new Error("The active account changed");
+  }
+  await writeResourceCopy([note, ...blocks], collections, propertyValues, (batch) =>
+    insertCapturedNodes(batch, { context, deferRelations: true })
+  );
 }
 
 async function fetchNode(id: IRecordId) {
@@ -467,18 +587,31 @@ export class ActiveNodeStore extends CollectibleStore<
     return result;
   };
 
-  async modify(val: Partial<INode>, params?: IResourceMutationParams) {
+  /** Saves an editor draft that needs to know whether the write was accepted. */
+  modifyChecked(val: Partial<INode>) {
+    return this.modify(val, undefined, true);
+  }
+
+  modify(val: Partial<INode>, params?: IResourceMutationParams, requireSuccess = false) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
     const previous = shouldUpdateActive ? this.get() : undefined;
     if (shouldUpdateActive) {
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
-    try {
-      await this.updateBlockPropagator(this.id, val, params);
-    } catch (error) {
-      if (previous) this.set(previous);
+    const savedLabel = this.get()?.label;
+    const write = this.updateBlockPropagator(this.id, val, params);
+    const checked = write.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+    }, (error) => {
+      const label = this.get()?.label;
+      if (previous) this.set(typeof label === "string" && label !== savedLabel ? { ...previous, label } : previous);
       throw error;
-    }
+    });
+    trackCopyEdit(this.id, checked);
+    if (requireSuccess) return checked;
+    const save = write.then(() => {});
+    void save.catch(() => {});
+    return save;
   }
 
   init = async (params: {
@@ -628,14 +761,18 @@ export class ActiveNodeStore extends CollectibleStore<
       debounceKey?: string;
     }
   ) => {
-    if (!params?.isDebounced) {
-      return this.updateBlockPropagator(id, changedProps);
-    }
-    const mutationId = `${id.toString()}-${params.debounceKey ?? "block"}`;
-    return this.updateBlockPropagator(id, changedProps, {
-      isDebounced: true,
-      debounceKey: mutationId
-    });
+    const write = this.updateBlockPropagator(
+      id,
+      changedProps,
+      params?.isDebounced ? {
+        isDebounced: true,
+        debounceKey: `${id.toString()}-${params.debounceKey ?? "block"}`
+      } : undefined
+    );
+    return trackCopyEdit(this.id, write.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+      return result;
+    }));
   };
 
   createBlock = async (
@@ -1190,6 +1327,9 @@ export function resolveNodeContextMenu(
   const paneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
   const renameItems = resourceActions.rename(paneId);
   const isMediaNode = node.contentType !== NodeType.NODULAR_MARKDOWN;
+  const duplicateItems = isMediaNode
+    ? []
+    : resourceActions.duplicate(() => duplicateNote(node.id));
   if (accessPoint === ResourceAccessPoint.CLIPPER) {
     return [
       {
@@ -1263,6 +1403,7 @@ export function resolveNodeContextMenu(
     params?.accessPointId
   ) {
     let baseItems = [
+      ...duplicateItems,
       resourceActions.copyLink(),
       ...(node.url ? [resourceActions.copyExternalLink()] : [])
     ];
@@ -1288,6 +1429,7 @@ export function resolveNodeContextMenu(
       resourceActions.addToCollection(),
       resourceActions.link(),
       resourceActions.edit(accessPoint),
+      ...duplicateItems,
       ...(isTextBookmarkOrSocialPost ? [nodeActions.copyHighlightText] : []),
       resourceActions.copyLink(),
       ...(node.url ? [resourceActions.copyExternalLink()] : [])
@@ -1298,9 +1440,11 @@ export function resolveNodeContextMenu(
     ) {
       primaryItems = [
         resourceActions.unlink(params?.accessPointId),
+        ...resourceActions.moveTo(params?.accessPointId),
         resourceActions.select(accessPoint, params?.accessPointId),
         resourceActions.star(),
         resourceActions.edit(accessPoint),
+        ...duplicateItems,
         resourceActions.copyLink(),
         ...(node.url ? [resourceActions.copyExternalLink()] : [])
       ];
@@ -1339,6 +1483,7 @@ export function resolveNodeContextMenu(
       state: [resourceActions.star()],
       edit: [
         ...renameItems,
+        ...duplicateItems,
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
@@ -1383,6 +1528,7 @@ export function resolveNodeContextMenu(
     edit: [
       ...editItems,
       ...renameItems,
+      ...duplicateItems,
       resourceActions.addToCollection(),
       resourceActions.link(),
       ...(coverPhotoAction ? [coverPhotoAction] : [])

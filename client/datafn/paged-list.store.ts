@@ -225,6 +225,12 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
   }
 
   function setFirstPage(records: T[]) {
+    if (records.length === 0) {
+      firstPage = records;
+      hasFirstPage = false;
+      reset();
+      return;
+    }
     if (hasFirstPage && records === firstPage) return;
     const isUpdate = hasFirstPage;
     firstPage = records;

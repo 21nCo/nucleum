@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+  import { trackCopyEdit } from "@nucleum/features/records/resource.actions";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import {
     determineResourceType,
@@ -33,7 +35,7 @@
   } = $props();
   const propertyItem = $derived(item as unknown as ICollectionItem);
 
-  async function propagateChanges(
+  function propagateChanges(
     propertyId: IRecordId,
     value: IPropertyValue | null
   ) {
@@ -48,7 +50,7 @@
     values = [...values, property];
     const resourceType = determineResourceType(item.id);
     if (resourceType === Resource.unknown) return;
-    await datafn.table(resourceType).mutate({
+    const save = datafn.table(resourceType).mutate({
       operation: "relate",
       id: item.id.toString(),
       relations: {
@@ -66,6 +68,9 @@
       debounceKey: "property" + propertyId.toString(),
       debounceMs: 1500
     });
+    return trackCopyEdit(item.id, save.then((result) => {
+      if (result) assertDatafnMutationSucceeded(result);
+    }));
   }
 
   function stopClickPropagation(node: HTMLElement) {
@@ -88,9 +93,7 @@
       value={values?.find(resourceInList(property))?.value}
       {property}
       item={propertyItem}
-      onChange={(e) => {
-        propagateChanges(property.id, e.detail);
-      }}
+      onChange={(e) => propagateChanges(property.id, e.detail)}
       context={accessPoint === ResourceAccessPoint.COLLECTION
         ? "collectionView"
         : "default"}

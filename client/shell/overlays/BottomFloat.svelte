@@ -58,7 +58,7 @@
       margin && margin,
       !margin && {
         "mb-8": $view.isPortrait && !$isPortraitMiniPlayerDocked,
-        "mb-[6.5rem]": $view.isPortrait && $isPortraitMiniPlayerDocked,
+        "mb-26": $view.isPortrait && $isPortraitMiniPlayerDocked,
         "mb-4": !$view.isPortrait
       },
       resolvedClassList

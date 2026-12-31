@@ -36,13 +36,25 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  createNucleumCopyClient,
+  datafn,
+  datafnRuntime,
+  type NucleumDatafnRuntime
+} from "@nucleum/datafn/datafn.store";
+import { getJoinStoreKey } from "@datafn/core";
+import { refreshSyncedResourceLists } from "./resource-sync";
 import {
   isTitleReadOnly,
   startTitleRename
 } from "@nucleum/features/records/title-rename";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { resolveCurrentUserId } from "@nucleum/client/runtime/account/session-token";
+import { logger } from "@nucleum/client/runtime/logging/logger";
+import { stripResourceMentions } from "@21n/ui/elements/markdown/markdown.utils";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import { debouncer } from "@21n/shared-utils/debounce";
+import { get } from "svelte/store";
 
 type IActionableResource = IResource &
   Partial<
@@ -146,6 +158,460 @@ export function createRangeSelection() {
     ];
     bulkEditStore.select(writtenIds);
   };
+}
+
+/** Builds the unlink shared by the collection menu and the move transaction. */
+export function collectionUnlinkMutation(id: IRecordId, collectionId: IRecordId) {
+  return {
+    operation: "unrelate",
+    id: id.toString(),
+    relations: {
+      collections: [collectionId.toString()]
+    },
+    context: collectionId.toString()
+  };
+}
+
+/** Takes a record out of a collection and returns the mutation result. */
+export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
+  return datafn.table(determineResourceType(id)).mutate(
+    collectionUnlinkMutation(id, collectionId)
+  );
+}
+
+/** Copies inline text while retaining references in embedded and media blocks. */
+export function copyBlockText<T extends { body: unknown; contentType: NodeType; label?: string }>(
+  block: T
+): T {
+  if (block.contentType === NodeType.CODE) return { ...block };
+  const body = block.body;
+  return {
+    ...block,
+    label: stripResourceMentions(block.label),
+    body: typeof body === "string"
+      ? stripResourceMentions(body)
+      : body && typeof body === "object" && "text" in body && typeof body.text === "string"
+        ? { ...body, text: stripResourceMentions(body.text) }
+        : body
+  };
+}
+
+type CopyEdits = Map<string, Set<() => Promise<unknown>>>;
+let copyEdits: CopyEdits = new Map();
+let editNamespace: string | undefined;
+let isWatchingEditNamespace = false;
+
+function resolveCopyEdits() {
+  if (!isWatchingEditNamespace) {
+    isWatchingEditNamespace = true;
+    datafn.subscribeClient?.(resolveCopyEdits);
+  }
+  const namespace = datafn.currentNamespace();
+  if (namespace !== editNamespace) {
+    editNamespace = namespace;
+    copyEdits = new Map();
+  }
+  return copyEdits;
+}
+
+/** Captures the account session and record at input time for a deferred save. */
+export function captureCopyEditOwner(getId: () => IRecordId | undefined) {
+  const edits = resolveCopyEdits();
+  const id = getId()?.toString();
+  return () => {
+    if (edits !== resolveCopyEdits() || id !== getId()?.toString()) {
+      throw new Error("The active account or record changed");
+    }
+  };
+}
+
+/** Lets Duplicate submit a draft from an editor before reading its record. */
+export function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
+  const copyEdits = resolveCopyEdits();
+  const key = id.toString();
+  const edits = copyEdits.get(key) ?? new Set();
+  edits.add(flush);
+  copyEdits.set(key, edits);
+  return () => {
+    edits.delete(flush);
+    if (!edits.size && copyEdits.get(key) === edits) copyEdits.delete(key);
+  };
+}
+
+/** Lets Duplicate wait for a save already sent by a resource editor. */
+export function trackCopyEdit<T>(id: IRecordId, save: Promise<T>): Promise<T> {
+  const release = registerCopyEdit(id, () => save);
+  void save.then(release, release);
+  return save;
+}
+
+/** Lets Duplicate submit unsent input without changing the editor's normal save timing. */
+export function createCopyEditInput(
+  getId: () => IRecordId,
+  save: () => Promise<unknown> | void
+) {
+  let assertOwner: (() => void) | undefined;
+  let release = () => {};
+
+  async function submit() {
+    release();
+    assertOwner?.();
+    return save();
+  }
+
+  return {
+    capture() {
+      release();
+      assertOwner = captureCopyEditOwner(getId);
+      release = registerCopyEdit(getId(), submit);
+    },
+    save: () => void submit().catch((error) => logger.error({ at: "createCopyEditInput", error })),
+    clear: () => release()
+  };
+}
+
+/** Owns an editor's latest input until it saves, is replaced, or the editor disposes it. */
+export function createCopyEditDraft<T>(
+  getId: () => IRecordId | undefined,
+  save: (value: T) => Promise<unknown>,
+  delay?: number
+) {
+  type Edit = {
+    registry: CopyEdits;
+    id?: string;
+    assertOwner: () => void;
+    value: T;
+    pending: boolean;
+    running: boolean;
+    saving?: Promise<unknown>;
+    release?: () => void;
+  };
+  let edit: Edit | undefined;
+  const report = (error: unknown) => logger.error({ at: "createCopyEditDraft", error });
+  const delayed = debouncer(() => { void flush().catch(report); }, delay ?? 0);
+
+  function cancel() {
+    delayed.cancel();
+    edit?.release?.();
+    edit = undefined;
+  }
+
+  async function drain(active: Edit) {
+    while (active === edit && active.pending) {
+      active.pending = false;
+      try {
+        active.assertOwner();
+        await save(active.value);
+      } catch (error) {
+        if (!active.pending) throw error;
+      }
+    }
+    if (active === edit) cancel();
+  }
+
+  async function flush(active = edit) {
+    if (!active || active !== edit) return;
+    delayed.cancel();
+    active.assertOwner();
+    if (active.pending && !active.running) {
+      active.running = true;
+      active.saving = Promise.resolve().then(() => drain(active)).finally(() => {
+        active.running = false;
+      });
+    }
+    await active.saving;
+  }
+
+  return {
+    schedule(value: T) {
+      const id = getId()?.toString();
+      const registry = resolveCopyEdits();
+      if (!edit || edit.id !== id || edit.registry !== registry) {
+        cancel();
+        const active: Edit = {
+          registry, id, assertOwner: captureCopyEditOwner(getId), value,
+          pending: false, running: false
+        };
+        if (id) active.release = registerCopyEdit(id, () => flush(active));
+        edit = active;
+      }
+      edit.value = value;
+      edit.pending = true;
+      if (delay !== undefined) delayed();
+    },
+    flush: () => flush(),
+    retry() {
+      if (edit && !edit.running) edit.pending = true;
+      return flush();
+    },
+    dispose() {
+      const active = edit;
+      if (!active?.pending && !active?.running) return cancel();
+      void flush().catch(report).finally(() => {
+        if (edit === active) cancel();
+      });
+    },
+    cancel
+  };
+}
+
+const MAX_ATOMIC_COPY_WRITES = 100;
+const MAX_COPY_BATCH_WRITES = 500;
+
+type DirectCopyCommit = { resource: Resource; runtime: NucleumDatafnRuntime; id: IRecordId };
+const directCopyListeners = new Set<(commit: DirectCopyCommit) => void>();
+
+/** Observes atomic direct-cloud copies, which DataFn does not signal as mutations. */
+export function subscribeToDirectCopyCommits(listener: (commit: DirectCopyCommit) => void) {
+  directCopyListeners.add(listener);
+  return () => { directCopyListeners.delete(listener); };
+}
+
+type CopyPropertyValue = {
+  id: IRecordId;
+  collectionId?: IRecordId;
+  value: unknown;
+  $relation_metadata?: { collectionId?: IRecordId; value: unknown };
+};
+
+/** Reads memberships without expanding their targets, or fails before the copy is written. */
+export async function readCopyMemberships(
+  runtime: NucleumDatafnRuntime,
+  resource: typeof Resource.node | typeof Resource.objective,
+  id: IRecordId
+) {
+  let memberships: Record<string, unknown> | undefined;
+  if (runtime.storageDbName !== null) {
+    const storage = runtime.storage;
+    if (!storage || await storage.getHydrationState(resource) !== "ready") {
+      throw new Error("The item's memberships are not fully available");
+    }
+    const [collections, propertyValues] = await Promise.all([
+      storage.getJoinRows(getJoinStoreKey(resource, "collections", "collection"), id),
+      storage.getJoinRows(getJoinStoreKey(resource, "propertyValues", "property"), id)
+    ]);
+    if (await storage.getHydrationState(resource) !== "ready") {
+      throw new Error("The item's memberships are not fully available");
+    }
+    memberships = { collections, propertyValues };
+  } else {
+    memberships = await datafn.table(resource).select(id, {
+      select: ["collections.#", "propertyValues.#"],
+      metadata: { includeArchived: true, includeAncestorInactive: true }
+    });
+  }
+  const readLinks = (rows: unknown) => {
+    if (!Array.isArray(rows)) throw new Error("The item's memberships are not fully available");
+    return rows.map((row) => {
+      if (row?.from !== id || typeof row.to !== "string" || !row.to ||
+          (row.collectionId != null && typeof row.collectionId !== "string")) {
+        throw new Error("An item's membership could not be read");
+      }
+      return {
+        to: row.to as IRecordId,
+        collectionId: (row.collectionId ?? undefined) as IRecordId | undefined,
+        value: row.value as unknown
+      };
+    });
+  };
+  return {
+    collections: readLinks(memberships?.collections).map(({ to }) => to),
+    propertyValues: readLinks(memberships?.propertyValues).map(({ to, collectionId, value }) => ({
+      id: to, collectionId, value
+    }))
+  };
+}
+
+/** Checks queued edits for the records a direct transaction depends on. */
+export async function hasPendingResourceEdits(
+  storage: NonNullable<NucleumDatafnRuntime["storage"]>,
+  ids: ReadonlySet<string>
+) {
+  const entries = await storage.changelogList({ includeDeferred: true, limit: 0xffff_ffff });
+  return entries.some(({ mutation, settled }) => {
+    const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
+    return !settled && mutationIds.some((id) => ids.has(id));
+  });
+}
+
+/** Waits for the records referenced by a copy to reach the server. */
+async function settleCopyTargets(runtime: NucleumDatafnRuntime, targets: IRecordId[]) {
+  const storage = runtime.storage;
+  if (!storage || !targets.length) return;
+  const ids = new Set(targets.map(String));
+  const deadline = Date.now() + 2500;
+  while (await hasPendingResourceEdits(storage, ids)) {
+    if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+      throw new Error("The active account changed");
+    }
+    if (!datafn.sync.getStatus().online || Date.now() >= deadline) {
+      throw new Error("Could not synchronize the records referenced by the copy");
+    }
+    await datafn.sync.schedulePush();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** Stores the copy atomically when supported, or compensates for failed batches. */
+export async function writeResourceCopy<T extends {
+  id: IRecordId;
+  parentId?: IRecordId;
+  file?: IRecordId;
+}>(
+  records: T[],
+  collections: IRecordId[],
+  propertyValues: CopyPropertyValue[],
+  insertBatch?: (records: T[]) => Promise<unknown>
+) {
+  const [{ id }] = records;
+  const runtime = get(datafnRuntime);
+  const namespace = datafn.currentNamespace();
+  const resource = determineResourceType(id);
+  const context = ResourceActionType.DUPLICATE;
+  const inserts = records.map((record) => ({
+    operation: "insert", id: record.id, record, context
+  }));
+  const relation = collections.length || propertyValues.length ? {
+    operation: "relate",
+    id,
+    relations: {
+      ...(collections.length && {
+        collections: collections.map(($ref) => ({ $ref, fromResource: resource }))
+      }),
+      ...(propertyValues.length && {
+        propertyValues: propertyValues.map((property) => {
+          const { collectionId, value } = property.$relation_metadata ?? property;
+          return { $ref: property.id, fromResource: resource, collectionId, value };
+        })
+      })
+    },
+    context
+  } : undefined;
+  const isCurrent = () =>
+    datafn.currentNamespace() === namespace && get(datafnRuntime) === runtime;
+
+  if (!runtime || runtime.namespace !== namespace) throw new Error("The active account changed");
+  const canUseLocalRuntime = () => runtime.mode === "local-only" &&
+    runtime.storageDbName != null && runtime.storageDbName === get(datafnRuntime)?.storageDbName &&
+    datafn.currentNamespace() === namespace;
+  const refresh = async () => {
+    if (!isCurrent()) return;
+    try {
+      if (runtime.mode === "sync") {
+        await refreshSyncedResourceLists(runtime, collections);
+        return;
+      }
+      if (isCurrent() && collections.length) {
+        const { refreshCollectionItemLists } = await import("@nucleum/features/collections/collection.store");
+        if (isCurrent()) await refreshCollectionItemLists(collections);
+      }
+    } catch (error) {
+      logger.error({ at: "writeResourceCopy.refresh", error });
+    }
+  };
+  const writes = relation ? [...inserts, relation] : inserts;
+  if (runtime.mode === "sync") {
+    const parent = records[0].parentId;
+    await settleCopyTargets(runtime, [
+      ...collections,
+      ...propertyValues.map(({ id }) => id),
+      ...(parent ? [parent] : []),
+      ...records.flatMap(({ file }) => file ? [file] : [])
+    ]);
+  }
+  if (!isCurrent()) throw new Error("The active account changed");
+  if (runtime.mode !== "local-only" && writes.length <= MAX_ATOMIC_COPY_WRITES) {
+    assertDatafnMutationSucceeded(await datafn.transact({
+      atomic: true,
+      steps: writes.map((mutation) => ({ mutation: { resource, version: 1, ...mutation } }))
+    }));
+    if (runtime.mode === "sync-direct" && isCurrent()) {
+      directCopyListeners.forEach((listener) => listener({ resource, runtime, id }));
+    }
+    await refresh();
+    return;
+  }
+
+  let isolatedClient = runtime.mode === "sync" ? await createNucleumCopyClient(runtime, "direct") : undefined;
+  const table = (isolatedClient ?? datafn).table(resource);
+  let attempted = 0;
+  let attemptedRelation = false;
+  try {
+    for (let start = 0; start < inserts.length; start += MAX_COPY_BATCH_WRITES) {
+      if (!isCurrent()) throw new Error("The active account changed");
+      attempted = Math.min(start + MAX_COPY_BATCH_WRITES, inserts.length);
+      if (insertBatch && !isolatedClient) await insertBatch(records.slice(start, attempted));
+      else assertDatafnMutationSucceeded(await table.mutate(inserts.slice(start, attempted)));
+    }
+    if (relation) {
+      if (!isCurrent()) throw new Error("The active account changed");
+      attemptedRelation = true;
+      assertDatafnMutationSucceeded(await table.mutate(relation));
+    }
+    if (!isCurrent()) throw new Error("The active account changed");
+  } catch (error) {
+    const undo = [
+      ...(attemptedRelation ? [
+        ...collections.map((collection) => collectionUnlinkMutation(id, collection)),
+        ...propertyValues.map(({ id: propertyId }) => ({
+          operation: "unrelate",
+          id,
+          relations: { propertyValues: [propertyId] }
+        }))
+      ] : []),
+      ...records.slice(0, attempted).reverse().map(({ id }) => ({ operation: "delete", id }))
+    ];
+    const failures: unknown[] = [error];
+    const retryLocalUndo: typeof undo = [];
+    const applyUndo = async (batch: typeof undo) => {
+      const cleanupTable = (isolatedClient ?? datafn).table(resource);
+      assertDatafnMutationSucceeded(await cleanupTable.mutate(batch));
+    };
+    const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
+    for (let start = 0; start < undo.length; start += undoBatchSize) {
+      if (!isolatedClient && !isCurrent() && !canUseLocalRuntime()) {
+        try {
+          isolatedClient = await createNucleumCopyClient(runtime, runtime.mode === "local-only" ? "local-cleanup" : "direct");
+        } catch (connectionError) {
+          failures.push(connectionError);
+          break;
+        }
+      }
+      const batch = undo.slice(start, start + undoBatchSize);
+      try {
+        await applyUndo(batch);
+      } catch (cleanupError) {
+        if (runtime.mode === "local-only" && !isolatedClient) retryLocalUndo.push(...batch);
+        else failures.push(cleanupError);
+      }
+    }
+    if (retryLocalUndo.length) {
+      try {
+        isolatedClient ??= await createNucleumCopyClient(runtime, "local-cleanup");
+        for (const mutation of retryLocalUndo) {
+          try {
+            await applyUndo([mutation]);
+          } catch (retryError) {
+            failures.push(retryError);
+          }
+        }
+      } catch (reopenError) {
+        failures.push(reopenError);
+      }
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(failures, "The copy could not be fully removed");
+    }
+    throw error;
+  } finally {
+    if (isolatedClient) {
+      await isolatedClient.destroy().catch((error) => {
+        logger.error({ at: "writeResourceCopy.close", error });
+      });
+      await refresh();
+    }
+  }
+  if (!isolatedClient) await refresh();
 }
 
 export class ResourceActions<T extends IActionableResource> {
@@ -433,6 +899,32 @@ export class ResourceActions<T extends IActionableResource> {
       }
     };
   }
+  /** Duplicate action supplied by the resource that owns the copy operation. */
+  duplicate(copy: () => Promise<unknown>): IContextMenuItem[] {
+    if (isTrashedResource(this.resource)) return [];
+    return [
+      {
+        label: "Duplicate",
+        value: ResourceActionType.DUPLICATE,
+        icon: resolveResourceActionIcon(ResourceActionType.DUPLICATE),
+        callback: async () => {
+          try {
+            const registry = resolveCopyEdits();
+            const edits = registry.get(this.resource.id.toString()) ?? [];
+            await Promise.all([...edits].map((flush) => flush()));
+            if (resolveCopyEdits() !== registry) {
+              throw new Error("The active account changed");
+            }
+            await copy();
+            toasts.success("Copy created");
+          } catch (error) {
+            logger.error({ at: "ResourceActions.duplicate", error });
+            toasts.error("Couldn't duplicate this item");
+          }
+        }
+      }
+    ];
+  }
   /**
    * Rename item of an open resource, or none while its title is read-only:
    * puts the cursor in the title the user can see. `paneId` is the pane it is
@@ -543,15 +1035,7 @@ export class ResourceActions<T extends IActionableResource> {
       icon: resolveResourceActionIcon(ResourceActionType.UNLINK),
       callback: async () => {
         if (isCollection) {
-          const resource = determineResourceType(this.resource.id);
-          await datafn.table(resource).mutate({
-            operation: "unrelate",
-            id: this.resource.id.toString(),
-            relations: {
-              collections: [contextId.toString()]
-            },
-            context: contextId.toString()
-          } as any);
+          await removeFromCollection(this.resource.id, contextId);
           return;
         }
         const resource = determineResourceType(this.resource.id);
@@ -586,6 +1070,31 @@ export class ResourceActions<T extends IActionableResource> {
         }
       }
     };
+  }
+  /**
+   * "Move to..." item of a resource shown in a collection, or none where
+   * `contextId` is not a collection. Its value differs from an objective's
+   * "Move", which picks a parent objective.
+   */
+  moveTo(contextId?: IRecordId): IContextMenuItem[] {
+    if (!contextId || determineResourceType(contextId) !== Resource.collection)
+      return [];
+    return [
+      {
+        label: "Move to...",
+        value: "moveTo",
+        icon: "move",
+        callback: async () => {
+          const host = requireResourceActionHost();
+          if (!host.requestMove)
+            throw new Error("Moving an item is not available here");
+          host.requestMove({
+            item: { id: this.resource.id },
+            collectionId: contextId
+          });
+        }
+      }
+    ];
   }
   link(): IContextMenuItem {
     return {

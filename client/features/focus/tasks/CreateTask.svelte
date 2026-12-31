@@ -123,7 +123,7 @@
 </script>
 
 <div
-  class="cw:w-full w-[32rem] h-auto min-h-[16rem] flex flex-col justify-between gap-4 rounded-lg bg-bgs1"
+  class="cw:w-full w-lg h-auto min-h-64 flex flex-col justify-between gap-4 rounded-lg bg-bgs1"
 >
   <ModalContentPadded class="flex flex-col gap-3">
     {#if isShowObjectivePicker}

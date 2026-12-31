@@ -9,19 +9,23 @@
   import context from "@nucleum/client/runtime/context.store";
   import TextInputOnKeyboardToolbar from "@21n/ui/elements/input/TextInputOnKeyboardToolbar.svelte";
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
+  import { createCopyEditInput } from "@nucleum/features/records/resource.actions";
   import {
     createEnterPress,
     registerTitleRenamer
   } from "@nucleum/features/records/title-rename";
+  type LabelChange = (label: string) => void | Promise<void>;
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
+    isCopyDraftEnabled = false,
     onLabelChange = undefined,
     onEditModeChange = undefined
   }: {
     node: IActiveNode;
     accessPoint?: ResourceAccessPoint;
-    onLabelChange?: ((label: string) => void) | undefined;
+    isCopyDraftEnabled?: boolean;
+    onLabelChange?: LabelChange | undefined;
     onEditModeChange?: ((value: boolean) => void) | undefined;
   } = $props();
   let previousLabel = node.label;
@@ -30,8 +34,19 @@
   let textInputRef: TextInput;
   const enterPress = createEnterPress();
 
-  function propagateLabelChange(label: string) {
-    onLabelChange?.(label);
+  const titleInput = createCopyEditInput(
+    () => node.id,
+    () => onLabelChange?.(node.label ?? "")
+  );
+
+  function updateLabel(label: string | undefined) {
+    node.label = label;
+    if (isCopyDraftEnabled) titleInput.capture();
+  }
+
+  function saveLabel(label = node.label ?? "") {
+    if (isCopyDraftEnabled) titleInput.save();
+    else void onLabelChange?.(label);
   }
 
   function propagateEditModeChange(value: boolean) {
@@ -44,7 +59,11 @@
   /** While the field is open, the menu's Rename returns to it. */
   $effect(() => {
     if (!isFieldOpen || !nodeId) return;
-    return registerTitleRenamer(nodeId, () => textInputRef?.focus());
+    const unregister = registerTitleRenamer(nodeId, () => textInputRef?.focus());
+    return () => {
+      unregister();
+      titleInput.clear();
+    };
   });
 </script>
 
@@ -58,10 +77,10 @@
     {#if node.isInEditMode}
       {#if $context.isTouchDevice}
         <TextInputOnKeyboardToolbar
-          bind:value={node.label}
+          bind:value={() => node.label ?? "", updateLabel}
           bind:this={keyboardEditorRef}
           onDebouncedChange={(event) => {
-            propagateLabelChange(event.detail);
+            saveLabel(event.detail);
           }}
           onMount={() => {
             isKeyboardEditorMounted = true;
@@ -73,14 +92,14 @@
           onCancel={() => {
             node.label = previousLabel;
             isKeyboardEditorMounted = false;
-            propagateLabelChange(node.label ?? "");
+            saveLabel();
             propagateEditModeChange(false);
           }}
         />
       {/if}
       <TextInput
         size={Size.xl}
-        bind:value={node.label}
+        bind:value={() => node.label, updateLabel}
         bind:this={textInputRef}
         placeholder="Enter title"
         width="w-full"
@@ -93,16 +112,16 @@
         onKeydown={({ detail }) => enterPress.press(detail)}
         onEnter={() => {
           if (!enterPress.release()) return;
-          propagateLabelChange(node.label ?? "");
+          saveLabel();
           propagateEditModeChange(false);
         }}
         onSave={() => {
-          propagateLabelChange(node.label ?? "");
+          saveLabel();
           propagateEditModeChange(false);
         }}
         onCancel={() => {
           node.label = previousLabel;
-          propagateLabelChange(node.label ?? "");
+          saveLabel();
           propagateEditModeChange(false);
         }}
       />

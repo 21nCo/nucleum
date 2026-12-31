@@ -27,6 +27,7 @@
     size = Size.md,
     accessPoint = ResourceAccessPoint.BROWSER,
     accessPointId,
+    collectionId = undefined,
     isApplyCustomColor = false,
     isDraggable = false,
     visibleProps = [],
@@ -38,6 +39,8 @@
     size?: Size.sm | Size.md;
     accessPoint?: ResourceAccessPoint;
     accessPointId: string;
+    /** Collection the objective is shown in, offered to its menu for moving. */
+    collectionId?: string;
     isApplyCustomColor?: boolean;
     isDraggable?: boolean;
     visibleProps?: IProperty[];
@@ -61,7 +64,8 @@
 </script>
 
 <ResourceThumbnailBase
-  menuResolver={(record, point) => resolveObjectiveContextMenu(record, point)}
+  menuResolver={(record, point) =>
+    resolveObjectiveContextMenu(record, point, { collectionId })}
   bind:item
   {accessPoint}
   {accessPointId}
