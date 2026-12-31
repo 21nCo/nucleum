@@ -50,20 +50,6 @@ const estimate = {
   type: PropertyType.NUMBER,
   isShowOnNodePage: true
 };
-const numberCases = [
-  { suffix: "numeric", value: 0, shown: 0 },
-  { suffix: "serialized", value: "0", shown: 0 },
-  { suffix: "missing", value: undefined, shown: null },
-  { suffix: "invalid", value: "invalid", shown: null }
-].map(({ suffix, value, shown }) => ({
-  suffix,
-  shown,
-  record: {
-    id: `node:test-number-${suffix}`,
-    label: "Test estimate",
-    propertyValues: [{ ...estimate, $relation_metadata: { collectionId, value } }]
-  }
-}));
 const propertyValues = [
   { ...status, $relation_metadata: { collectionId, value: "todo" } },
   { ...remark, $relation_metadata: { collectionId, value: "Stored remark" } }
@@ -78,6 +64,26 @@ const tenPointRating = {
   updatedAt: 0,
   config: { avatar: "star", scale: 10 }
 } satisfies IProperty;
+const visibleRating = { ...tenPointRating, isShowOnNodePage: true };
+const numericFieldCases = [
+  { property: estimate, suffix: "numeric", value: 0, shown: 0, locked: "0" },
+  { property: estimate, suffix: "serialized", value: "0", shown: 0, locked: "0" },
+  { property: estimate, suffix: "missing", value: undefined, shown: null, locked: "N/A" },
+  { property: estimate, suffix: "invalid", value: "invalid", shown: null, locked: "N/A" },
+  { property: visibleRating, suffix: "cleared", value: null, shown: null, locked: "N/A" },
+  { property: visibleRating, suffix: "missing", value: undefined, shown: null, locked: "N/A" },
+  { property: visibleRating, suffix: "zero", value: 0, shown: 0, locked: "0 / 10" }
+].map(({ property, suffix, value, shown, locked }) => ({
+  property,
+  suffix,
+  shown,
+  locked,
+  record: {
+    id: `node:test-${property.type}-${suffix}`,
+    label: `Test ${property.label}`,
+    propertyValues: [{ ...property, $relation_metadata: { collectionId, value } }]
+  }
+}));
 const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
 const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
 const languages = {
@@ -109,7 +115,7 @@ beforeEach(async () => {
   server = createDirectServer();
   server.records.set(note.id, note);
   server.records.set(goal.id, goal);
-  for (const { record } of [...numberCases, ...lockedCases]) server.records.set(record.id, record);
+  for (const { record } of [...numericFieldCases, ...lockedCases]) server.records.set(record.id, record);
   await openDirectDatafn();
 });
 
@@ -315,11 +321,11 @@ it("shows the stored property in the pane and sends no save when left untouched"
   expect(server.mutations()).toHaveLength(0);
 });
 
-it.each(numberCases)("shows a $suffix Number property as $shown in the pane and thumbnail", async ({ record, shown }) => {
+it.each(numericFieldCases)("shows a $suffix $property.label as $shown in the pane and thumbnail", async ({ property, record, shown, locked }) => {
   const state = writable({
     ...record,
     propertyValues: [],
-    types: [{ id: collectionId, properties: [estimate] }],
+    types: [{ id: collectionId, properties: [property] }],
     isInReadOnlyMode: false
   });
   const pane = render(PropertiesPane, {
@@ -329,7 +335,7 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
     props: {
       item: { ...goal, propertyValues: normalizePropertyRows(record.propertyValues) },
       accessPointId: collectionId,
-      visibleProps: [estimate]
+      visibleProps: [property]
     } as never
   });
 
@@ -338,9 +344,7 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
     expect(within(thumbnail.container).getByRole("spinbutton")).toHaveValue(shown);
   });
   state.update((current) => ({ ...current, isInReadOnlyMode: true }));
-  expect(await within(pane.container).findByRole("button", {
-    name: shown === null ? "N/A" : String(shown)
-  })).toBeVisible();
+  expect(await within(pane.container).findByRole("button", { name: locked })).toBeVisible();
   expect(server.mutations()).toHaveLength(0);
 });
 

@@ -103,6 +103,9 @@
       const number = typeof value === "string" ? parseFloat(value) : value;
       return typeof number === "number" && !Number.isNaN(number) ? number : null;
     }
+    if (property.type === PropertyType.RATING) {
+      return typeof value === "number" ? value : null;
+    }
     if (property.type === PropertyType.DATE && typeof value === "string") {
       const dateObj = new Date(value);
       value = !isNaN(dateObj.getTime()) ? dateObj : null;
@@ -257,9 +260,9 @@
   onDestroy(propertyDraft.dispose);
   onDestroy(ratingDraft.dispose);
 
-  function updateRating(value: number) {
+  function updateRating(value: number | null) {
     _value = value;
-    if (property.type === PropertyType.RATING && (property.config?.scale ?? 5) > 6) {
+    if (value !== null && property.type === PropertyType.RATING && (property.config?.scale ?? 5) > 6) {
       ratingDraft.schedule(value);
     }
   }
@@ -318,7 +321,7 @@
           <Rating
             isReadOnlyMode={true}
             avatar={property.config?.avatar}
-            value={_value ?? 0}
+            value={_value}
             count={property.config?.scale ?? 5}
           />
         {:else}
@@ -356,14 +359,14 @@
       {style}
       onChange={handleCheckboxChange}
     />
-  {:else if property.type === PropertyType.RATING && typeof _value === "number"}
+  {:else if property.type === PropertyType.RATING}
     {@const scale = property.config?.scale ?? 5}
     <Rating
       {parentBgIndex}
       label={resolveLabel()}
       {style}
       avatar={property.config?.avatar}
-      bind:value={() => typeof _value === "number" ? _value : 0, updateRating}
+      bind:value={() => typeof _value === "number" ? _value : null, updateRating}
       count={scale}
       onChange={scale <= 6 ? onChange : () => { void ratingDraft.flush().catch(() => undefined); }}
     />

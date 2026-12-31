@@ -17,7 +17,7 @@
   }: {
     avatar?: string;
     count?: number;
-    value?: number;
+    value?: number | null;
     style?: InputStyle;
     label?: InputLabel | undefined;
     isReadOnlyMode?: boolean;
@@ -39,7 +39,7 @@
   {#if count <= 6}
     <div class={cn("flex gap-1")}>
       {#each Array(count) as _, item}
-        {@const _icon = +item + 1 <= value ? resolvedAvatar + "-fill" : resolvedAvatar}
+        {@const _icon = +item + 1 <= (value ?? 0) ? resolvedAvatar + "-fill" : resolvedAvatar}
         <Icon icon={`ph:${_icon}`} />
       {/each}
     </div>
@@ -54,7 +54,7 @@
     {#if typeof count === "number" && count <= 6}
       <div class={cn("flex gap-2")}>
         {#each Array(count) as _, item}
-          {@const _icon = +item + 1 <= value ? resolvedAvatar + "-fill" : resolvedAvatar}
+          {@const _icon = +item + 1 <= (value ?? 0) ? resolvedAvatar + "-fill" : resolvedAvatar}
           <UnstyledButton
             onclick={() => {
               value = +item + 1;
@@ -77,7 +77,7 @@
               if (e.detail) value = e.detail;
             }}
             onDebouncedChange={() => {
-              emitChange(value);
+              if (value !== null) emitChange(value);
             }}
             style={InputStyle.PLAIN}
             numberInputParams={{ min: 1, max: count, step: 1 }}
