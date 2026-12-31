@@ -25,6 +25,7 @@
     onChange?: ((event: CustomEvent<number>) => void) | undefined;
   } = $props();
   const resolvedAvatar = $derived(typeof avatar === "string" ? avatar : "star");
+  const ratingLabel = $derived(value === null ? "Unassigned" : `${value} out of ${count}`);
 
   function emitChange(nextValue: number) {
     onChange?.(
@@ -37,7 +38,7 @@
 
 {#if isReadOnlyMode}
   {#if count <= 6}
-    <div class={cn("flex gap-1")}>
+    <div class={cn("flex gap-1")} role="img" aria-label={ratingLabel}>
       {#each Array(count) as _, item}
         {@const _icon = +item + 1 <= (value ?? 0) ? resolvedAvatar + "-fill" : resolvedAvatar}
         <Icon icon={`ph:${_icon}`} />
@@ -52,19 +53,25 @@
 {:else}
   <InputBaseElement {style} {label} {parentBgIndex}>
     {#if typeof count === "number" && count <= 6}
-      <div class={cn("flex gap-2")}>
+      <div class={cn("flex gap-2")} role="group" aria-label={`${label?.label ?? "Rating"}: ${ratingLabel}`}>
         {#each Array(count) as _, item}
-          {@const _icon = +item + 1 <= (value ?? 0) ? resolvedAvatar + "-fill" : resolvedAvatar}
+          {@const score = item + 1}
+          {@const _icon = score <= (value ?? 0) ? resolvedAvatar + "-fill" : resolvedAvatar}
           <UnstyledButton
             onclick={() => {
-              value = +item + 1;
+              value = score;
               emitChange(value);
             }}
+            aria-label={`${score} out of ${count}`}
+            aria-pressed={score === value}
             class="flex items-center h-full"
           >
             <Icon icon={`ph:${_icon}`} />
           </UnstyledButton>
         {/each}
+        {#if value === null}
+          <span class="self-center text-xs" aria-hidden="true">N/A</span>
+        {/if}
       </div>
     {:else}
       <div class="flex items-center justify-between gap-1 w-full">

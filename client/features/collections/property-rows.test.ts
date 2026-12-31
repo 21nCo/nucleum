@@ -1,5 +1,5 @@
 import "@tests/fixtures/match-media";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { writable } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { datafnRuntime, destroyNucleumDatafn } from "@nucleum/datafn/datafn.store";
@@ -19,6 +19,7 @@ import type { ICollectionItem } from "./collection.type";
 import { type IProperty, PropertyType, UniversalPropertyType } from "./properties/property.type";
 import BoardView from "./boardView/BoardView.svelte";
 import PropertiesPane from "./properties/PropertiesPane.svelte";
+import Rating from "./properties/ratingProperty/Rating.svelte";
 import GoalThumbnail from "../focus/goals/thumbnail/GoalThumbnail.svelte";
 
 const mocks = vi.hoisted(() => ({
@@ -55,7 +56,7 @@ const propertyValues = [
   { ...remark, $relation_metadata: { collectionId, value: "Stored remark" } }
 ];
 const note = { id: "node:testnote", label: "Test note", propertyValues };
-const goal = { id: "objective:test-goal", label: "Test goal", propertyValues };
+const goal = { id: "objective:test-goal", label: "Test goal", collections: [collectionId], propertyValues };
 const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
 const tenPointRating = {
   ...rating,
@@ -109,6 +110,28 @@ const lockedCases = [
 }));
 
 let server: ReturnType<typeof createDirectServer>;
+
+/** Applies collection membership and property expansion for the scoped read regressions. */
+function serveProjectedRows(
+  resource: Resource,
+  records: { id: string; label: string; collections?: string[]; propertyValues: typeof propertyValues }[]
+) {
+  server.intercept = ({ endpoint, body }) => {
+    const queries = [body].flat();
+    if (endpoint !== "query" || !queries.every((query) => query.resource === resource)) return;
+    const results = queries.map(({ filters, select }) => {
+      const memberOf = filters?.collections?.$any?.id;
+      const data = records
+        .filter((record) => !filters?.id || filters.id === record.id)
+        .filter((record) => !memberOf || record.collections?.includes(memberOf))
+        .map(({ propertyValues, ...record }) =>
+          select?.includes("propertyValues.*#") ? { ...record, propertyValues } : record
+        );
+      return { data, nextCursor: null };
+    });
+    return Response.json({ ok: true, result: Array.isArray(body) ? results : results[0] });
+  };
+}
 
 beforeEach(async () => {
   mocks.drop = undefined;
@@ -311,6 +334,7 @@ it.each([
 });
 
 it("shows the stored property in the pane and sends no save when left untouched", async () => {
+  serveProjectedRows(Resource.node, [note]);
   const state = { ...note, propertyValues: [], types: [{ id: collectionId, properties: [remark] }] };
   const pane = render(PropertiesPane, {
     props: { item: { ...writable(state), id: note.id }, resource: Resource.node, isVisibleProps: true } as never
@@ -319,6 +343,25 @@ it("shows the stored property in the pane and sends no save when left untouched"
   await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("Stored remark"));
   pane.unmount();
   expect(server.mutations()).toHaveLength(0);
+});
+
+it("distinguishes unassigned stars from zero and announces a selected rating", async () => {
+  const onChange = vi.fn();
+  const { rerender } = render(Rating, { props: { value: null, onChange } });
+
+  const empty = screen.getByRole("group", { name: "Rating: Unassigned" });
+  expect(within(empty).getByText("N/A")).toBeVisible();
+  expect(within(empty).getAllByRole("button", { pressed: false })).toHaveLength(5);
+
+  await rerender({ value: 0 });
+  const zero = screen.getByRole("group", { name: "Rating: 0 out of 5" });
+  expect(within(zero).queryByText("N/A")).not.toBeInTheDocument();
+  await fireEvent.click(within(zero).getByRole("button", { name: "3 out of 5" }));
+  expect(screen.getByRole("button", { name: "3 out of 5", pressed: true })).toBeVisible();
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ detail: 3 }));
+
+  await rerender({ value: 3, isReadOnlyMode: true });
+  expect(screen.getByRole("img", { name: "3 out of 5" })).toBeVisible();
 });
 
 it.each(numericFieldCases)("shows a $suffix $property.label as $shown in the pane and thumbnail", async ({ property, record, shown, locked }) => {
@@ -364,6 +407,10 @@ it.each(lockedCases)("shows $property.label as $shown in the locked pane", async
 });
 
 it("counts, groups and tabs stored properties and renders them in a goal thumbnail", async () => {
+  serveProjectedRows(Resource.objective, [
+    goal,
+    { ...goal, id: "objective:test-nonmember", collections: ["collection:test-other"] }
+  ]);
   const store = collectionItemsStore(collectionId, Resource.objective)!;
   let items: Parameters<typeof calculateGroupingCounts>[0] = [];
   const unsubscribe = store.subscribe(({ data }) => (items = data));
