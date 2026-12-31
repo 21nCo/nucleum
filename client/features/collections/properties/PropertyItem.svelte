@@ -311,7 +311,7 @@
             count={property.config?.scale ?? 5}
           />
         {:else}
-          {(_value || _value === 0) && isValidString(_value.toString())
+          {_value === 0 || (_value && isValidString(_value.toString()))
             ? formatValue(_value)
             : "N/A"}
         {/if}

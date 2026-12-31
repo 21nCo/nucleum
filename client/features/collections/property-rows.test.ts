@@ -171,9 +171,14 @@ it("shows the stored property in the pane and sends no save when left untouched"
 });
 
 it.each(numberCases)("shows a $suffix Number property as $shown in the pane and thumbnail", async ({ record, shown }) => {
-  const state = { ...record, propertyValues: [], types: [{ id: collectionId, properties: [estimate] }] };
+  const state = writable({
+    ...record,
+    propertyValues: [],
+    types: [{ id: collectionId, properties: [estimate] }],
+    isInReadOnlyMode: false
+  });
   const pane = render(PropertiesPane, {
-    props: { item: { ...writable(state), id: record.id }, resource: Resource.node, isVisibleProps: true } as never
+    props: { item: { ...state, id: record.id }, resource: Resource.node, isVisibleProps: true } as never
   });
   const thumbnail = render(GoalThumbnail, {
     props: {
@@ -187,6 +192,11 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
     expect(within(pane.container).getByRole("spinbutton")).toHaveValue(shown);
     expect(within(thumbnail.container).getByRole("spinbutton")).toHaveValue(shown);
   });
+  state.update((current) => ({ ...current, isInReadOnlyMode: true }));
+  expect(await within(pane.container).findByRole("button", {
+    name: shown === null ? "N/A" : String(shown),
+    exact: true
+  })).toBeVisible();
   expect(server.mutations()).toHaveLength(0);
 });
 
