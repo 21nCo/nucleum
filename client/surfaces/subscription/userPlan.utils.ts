@@ -3,14 +3,13 @@ import {
   determineIfSubscriptionExpired
 } from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
-import type { BillFnCatalog, EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
+import type { EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
 import { enumToString } from "@21n/shared-utils/text.utils";
 import {
   BillingCycle,
   PlanStatus,
   PlanType,
-  PRO_PRICE_IDS,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
 import { type IPlan } from "@nucleum/surfaces/subscription/plan-presentation.type";
@@ -104,32 +103,20 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
 type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId">;
 
 /**
- * Callers pass the regional catalog when web purchases go through BillFn.
+ * Callers pass both resolved Dodo prices and the first-year amount when web
+ * purchases go through BillFn.
  * Legacy Nucleus customers and Apple purchases keep their existing offer.
  */
 export function resolveOfferedPlans(
   currentPlan: PlanWithProPrice | undefined,
   isAppleContext: boolean,
-  billFnCheckoutCatalog?: BillFnCatalog
+  proPrices?: { monthly: number; yearly: number; firstYear: number }
 ): IPlan[] {
-  if (!billFnCheckoutCatalog || isAppleContext || isNucleusCustomer(currentPlan)) {
+  if (!proPrices || isAppleContext || isNucleusCustomer(currentPlan)) {
     return SUBSCRIPTION_PLANS;
   }
-  const prices = billFnCheckoutCatalog.plans.find(
-    ({ metadata }) => metadata?.planType === PlanType.NUCLEUS
-  )?.prices;
-  const [monthlyId, yearlyId] = PRO_PRICE_IDS;
-  const monthly = prices?.find(
-    ({ priceId, provider }) => priceId === monthlyId && provider === "dodo"
-  );
-  const yearly = prices?.find(
-    ({ priceId, provider }) => priceId === yearlyId && provider === "dodo"
-  );
-  const firstYear = yearly?.metadata?.firstYearAmount;
-  if (
-    !monthly || !yearly || typeof firstYear !== "number" ||
-    !Number.isFinite(firstYear) || firstYear <= 0 || firstYear >= yearly.amount
-  ) {
+  const { monthly, yearly, firstYear } = proPrices;
+  if (!Number.isFinite(firstYear) || firstYear <= 0 || firstYear >= yearly) {
     return SUBSCRIPTION_PLANS;
   }
   return [
@@ -137,10 +124,10 @@ export function resolveOfferedPlans(
     {
       ...SUBSCRIPTION_PLANS[1],
       price: {
-        [BillingCycle.MONTHLY]: monthly.amount,
-        [BillingCycle.YEARLY]: yearly.amount
+        [BillingCycle.MONTHLY]: monthly,
+        [BillingCycle.YEARLY]: yearly
       },
-      firstYearDiscount: Math.round(100 * (1 - firstYear / yearly.amount))
+      firstYearDiscount: Math.round(100 * (1 - firstYear / yearly))
     }
   ];
 }

@@ -3,22 +3,15 @@ import {
   BillingCycle,
   PlanStatus,
   PlanType,
-  PRO_PRICE_IDS,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
 import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
-import { createBillingCatalog } from "../../../services/account/src/billing/catalog/catalog";
 import frontendConfig from "../../../services/frontend/config/environments.json";
 
 const TODAY_OFFER = "7,60,200,15,144,450";
 const NEW_PRO_OFFER = `${TODAY_OFFER},30,300`;
 const TODAY = new Date("2026-12-30T12:00:00");
-const proProducts = {
-  monthly: "fake-pro-monthly",
-  yearly: "fake-pro-yearly",
-  firstYearCode: "FAKE-FIRST-YEAR"
-};
-const proCatalog = createBillingCatalog("test_mode", proProducts);
+const proPrices = { monthly: 30, yearly: 300, firstYear: 195 };
 
 async function loadOffer(rates: string) {
   vi.stubEnv("VITE_PLANS", rates);
@@ -61,39 +54,20 @@ describe("offered plans", () => {
     expect(frontendConfig.defaultBuildEnv.VITE_PLANS).toBe(TODAY_OFFER);
   });
 
-  it.each(["monthly", "yearly"] as const)(
-    "keeps today's offer when the BillFn catalog lacks the %s price",
-    async (missing) => {
+  it.each([NaN, 0, 300, 301])(
+    "keeps today's offer when the resolved first-year amount is %s",
+    async (firstYear) => {
       const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
         await loadOffer(NEW_PRO_OFFER);
-      const catalog = createBillingCatalog("test_mode", { ...proProducts, [missing]: null });
-      expect(resolveOfferedPlans(trialWith(35), false, catalog)).toBe(SUBSCRIPTION_PLANS);
-    }
-  );
-
-  it.each(PRO_PRICE_IDS)(
-    "keeps today's offer when only a non-Dodo provider lists %s",
-    async (unavailableDodoPrice) => {
-      const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
-        await loadOffer(NEW_PRO_OFFER);
-      const catalog = {
-        plans: proCatalog.plans.map((plan) => ({
-          ...plan,
-          prices: plan.prices.map((price) =>
-            price.priceId === unavailableDodoPrice
-              ? { ...price, provider: "stripe" as const }
-              : price
-          )
-        }))
-      };
-      expect(resolveOfferedPlans(trialWith(35), false, catalog)).toBe(SUBSCRIPTION_PLANS);
+      expect(resolveOfferedPlans(trialWith(35), false, { ...proPrices, firstYear }))
+        .toBe(SUBSCRIPTION_PLANS);
     }
   );
 
   it("offers Pro for $30 a month or $300 a year, and leaves Sync alone", async () => {
     const { resolveOfferedPlans, resolveYearlySaving, SUBSCRIPTION_PLANS } =
       await loadOffer(TODAY_OFFER);
-    const [sync, pro] = resolveOfferedPlans(trialWith(35), false, proCatalog);
+    const [sync, pro] = resolveOfferedPlans(trialWith(35), false, proPrices);
     expect(sync).toBe(SUBSCRIPTION_PLANS[0]);
     expect(sync.price).toEqual({ monthly: 7, yearly: 60, lifetime: 200 });
     expect(pro.price).toEqual({ monthly: 30, yearly: 300 });
@@ -120,7 +94,7 @@ describe("offered plans", () => {
   ])("keeps the old Nucleus prices for $name", async ({ plan }) => {
     const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
       await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(plan, false, proCatalog)).toBe(SUBSCRIPTION_PLANS);
+    expect(resolveOfferedPlans(plan, false, proPrices)).toBe(SUBSCRIPTION_PLANS);
   });
 
   it.each([
@@ -144,7 +118,7 @@ describe("offered plans", () => {
     }
   ])("offers new Pro to $name", async ({ plan }) => {
     const { resolveOfferedPlans } = await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(plan, false, proCatalog)[1].price).toEqual({
+    expect(resolveOfferedPlans(plan, false, proPrices)[1].price).toEqual({
       monthly: 30,
       yearly: 300
     });
@@ -153,7 +127,7 @@ describe("offered plans", () => {
   it("keeps today's offer for Apple purchases", async () => {
     const { resolveOfferedPlans, SUBSCRIPTION_PLANS } =
       await loadOffer(NEW_PRO_OFFER);
-    expect(resolveOfferedPlans(trialWith(35), true, proCatalog)).toBe(SUBSCRIPTION_PLANS);
+    expect(resolveOfferedPlans(trialWith(35), true, proPrices)).toBe(SUBSCRIPTION_PLANS);
   });
 });
 
@@ -170,7 +144,7 @@ describe("yearly terms", () => {
   ])("charges $name $firstYear dollars now, then 300 a year", async ({ plan, firstYear }) => {
     const { resolveOfferedPlans, resolveYearlyTerms } =
       await loadOffer(NEW_PRO_OFFER);
-    const [sync, pro] = resolveOfferedPlans(plan, false, proCatalog);
+    const [sync, pro] = resolveOfferedPlans(plan, false, proPrices);
     expect(resolveYearlyTerms(pro, plan, TODAY)).toEqual({
       firstYear,
       yearly: 300,

@@ -6,7 +6,6 @@ import {
   PlanType,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
-import { createBillingCatalog } from "../../../services/account/src/billing/catalog/catalog";
 import * as planOffer from "./userPlan.utils";
 
 const mocks = vi.hoisted(() => {
@@ -60,18 +59,14 @@ vi.mock(
 import UserPlan from "./UserPlan.svelte";
 
 const NEW_PRO_TERMS = /\$195 today, then \$300 every year from .*2027/;
-const proCatalog = createBillingCatalog("test_mode", {
-  monthly: "fake-pro-monthly",
-  yearly: "fake-pro-yearly",
-  firstYearCode: "FAKE-FIRST-YEAR"
-});
+const proPrices = { monthly: 30, yearly: 300, firstYear: 195 };
 
 /** Supplies the offer BillFn checkout will unlock to exercise the prepared screen. */
 function openPlans(plan: IUserPlan, withBillFnOffer = false) {
   if (withBillFnOffer) {
     const resolveOfferedPlans = planOffer.resolveOfferedPlans;
     vi.spyOn(planOffer, "resolveOfferedPlans").mockImplementation((plan, isApple) =>
-      resolveOfferedPlans(plan, isApple, proCatalog)
+      resolveOfferedPlans(plan, isApple, proPrices)
     );
   }
   mocks.account.plan = plan;
