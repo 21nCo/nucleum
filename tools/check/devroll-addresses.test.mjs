@@ -166,7 +166,7 @@ for (const { name, owner, locked, refused } of [
       env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, DEVFN_INSTANCE_ID: instance }
     });
     assert.equal(result.status, refused ? 1 : 0, result.stderr);
-    if (refused) assert.match(result.stderr, /Another runtime of this checkout.*devroll down --runtime/);
+    if (refused) assert.match(result.stderr, /Another runtime of this checkout.*devroll dev runtimes`.*devroll down --runtime/);
   });
 }
 

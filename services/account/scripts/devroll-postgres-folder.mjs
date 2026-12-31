@@ -19,7 +19,7 @@ function isLocked() {
 if (existsSync(lock) && readFileSync(lock, "utf8").trim() !== process.env.DEVFN_INSTANCE_ID && isLocked()) {
   console.error(
     "Another runtime of this checkout is using its Postgres folder (.local-postgres), and two servers on one folder can damage the data. " +
-    "Stop that runtime first: `npx devroll runtimes` lists them, `npx devroll down --runtime <name>` stops one."
+    "Stop that runtime first: `npx devroll dev runtimes` lists them, `npx devroll down --runtime <name>` stops one."
   );
   process.exitCode = 1;
 }
