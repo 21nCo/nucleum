@@ -112,6 +112,7 @@ type Envelope = Parameters<DatafnE2eeProvider["decrypt"]>[0]["envelope"];
 type EncryptionCase = {
   name: string;
   encrypted: boolean;
+  starts: number;
   refuses?: "copy" | "copy and way back";
   act: () => Promise<unknown>;
   expected: (before: Settings | null, after: Settings | null) => Promise<unknown[]> | unknown[];
@@ -128,6 +129,10 @@ const settingsRead = {
     resource: "kv", version: 1, filters: { id: { eq: SETTINGS } }, select: ["id", "value"]
   }
 };
+
+/** Every start asks who is signed in before and after it reads the encryption setting. */
+const startQuestions = (starts: number) =>
+  Array.from({ length: starts * 2 }, () => ({ path: "/auth/session", account: null, body: "" }));
 
 const settingsSave = (value: unknown, clientId: string | null) => ({
   path: "/datafn/mutation",
@@ -180,10 +185,11 @@ async function restart() {
 }
 
 const encryptionCases: EncryptionCase[] = [
-  { name: "start", encrypted: true, act: restart, expected: () => [settingsRead] },
+  { name: "start", encrypted: true, starts: 1, act: restart, expected: () => [settingsRead] },
   {
     name: "turn on",
     encrypted: false,
+    starts: 1,
     act: () => enableNucleumDatafnE2ee(PASSPHRASE),
     expected: async (_, after) => [
       settingsSave(turnedOn(after?.keyRef), await getDapId()),
@@ -195,6 +201,7 @@ const encryptionCases: EncryptionCase[] = [
   {
     name: "turn off",
     encrypted: true,
+    starts: 1,
     act: disableNucleumDatafnE2ee,
     expected: async (before) => [
       settingsSave(turnedOff, await getDapId()),
@@ -206,6 +213,7 @@ const encryptionCases: EncryptionCase[] = [
   {
     name: "way back after a refused turn-off",
     encrypted: true,
+    starts: 0,
     refuses: "copy",
     act: () => expect(disableNucleumDatafnE2ee()).rejects.toThrow(REFUSED),
     expected: async (before) => [
@@ -217,6 +225,7 @@ const encryptionCases: EncryptionCase[] = [
   {
     name: "way back at the next start",
     encrypted: true,
+    starts: 1,
     refuses: "copy and way back",
     act: async () => {
       await expect(disableNucleumDatafnE2ee()).rejects.toThrow();
@@ -274,10 +283,15 @@ async function openRecord(
 
 /**
  * Lists what was sent, with encrypted fields opened. Leaves out DataFn's own notes for its search
- * index and its background reads: clones, and pulls with a cursor for each table.
+ * index and its background reads: clones, and pulls with a cursor for each table. What does not go
+ * to DataFn is left out too, and has to be exactly the questions of `starts` starts.
  */
-async function sentRequests(settings: Settings | null) {
-  const sent = requests.map(({ path, account, body }) => ({ path, account, body: JSON.parse(body) }));
+async function sentRequests(settings: Settings | null, starts: number) {
+  const isDatafn = ({ path }: RequestResult) => path.startsWith("/datafn/");
+  const others = requests.filter((request) => !isDatafn(request));
+  expect(others.map(({ path, account, body }) => ({ path, account, body }))).toEqual(startQuestions(starts));
+  const sent = requests.filter(isDatafn)
+    .map(({ path, account, body }) => ({ path, account, body: JSON.parse(body) }));
   const isRead = (path: string) => path === "/datafn/clone" || path === "/datafn/pull";
   expect(sent.filter(({ path, account }) => isRead(path) && account)).toEqual([]);
   const listed = sent.filter(({ path, body }) =>
@@ -509,7 +523,7 @@ describe("every save carries its account", () => {
 
   it.each(encryptionCases)(
     "adds only the account to the encryption requests: $name",
-    async ({ encrypted, refuses, act, expected }) => {
+    async ({ encrypted, starts, refuses, act, expected }) => {
       vi.spyOn(logger, "error").mockImplementation(() => undefined);
       const before = encrypted ? await installEncryptionSettings() : null;
       const runtime = await connect(true);
@@ -527,7 +541,7 @@ describe("every save carries its account", () => {
       await act();
 
       const after = await getLocalDatafnE2eeSettings(account());
-      expect(await sentRequests(after)).toEqual(await expected(before, after));
+      expect(await sentRequests(after, starts)).toEqual(await expected(before, after));
     },
     12_000
   );

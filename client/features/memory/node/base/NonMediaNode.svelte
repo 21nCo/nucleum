@@ -15,6 +15,7 @@
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+  import { isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
   import NodeRightPane from "@nucleum/features/memory/node/rightPanel/NodeRightPane.svelte";
   import NodeTitleBreadcrumbs from "@nucleum/features/memory/node/title/NodeTitleBreadcrumbs.svelte";
   import NodeContent from "@nucleum/features/memory/node/content/NodeContent.svelte";
@@ -348,8 +349,8 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onChange={titleInput.capture}
-                              onDebouncedChange={titleInput.save}
+                              onChange={({ detail }) => isHoldingSaves() ? node.holdLabel(detail) : titleInput.capture()}
+                              onDebouncedChange={() => !isHoldingSaves() && titleInput.save()}
                               onKeydown={(e) => {
                                 const event = e.detail;
                                 if (event.key === "ArrowDown") {

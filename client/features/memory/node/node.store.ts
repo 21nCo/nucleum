@@ -31,6 +31,17 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
+  forgetRefusedEdits,
+  type HeldChanges,
+  isHoldingSaves,
+  READ_WAIT_LIMIT_MS,
+  readWithHeldChanges,
+  resolveUnconfirmedFields,
+  saveNoteMutation,
+  saveNoteMutations,
+  verifyHeldSaveAccount
+} from "@nucleum/features/memory/node/held-note-saves";
+import {
   generateMarkdownText,
   resolveNodeContentLabel,
   resolveNodeIcon
@@ -44,6 +55,8 @@ import {
   determineResourceType
 } from "@nucleum/datafn/resource.utils";
 import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
+import { ChangedElsewhereError, RefusedSaveError } from "@nucleum/features/records/reported-save-error";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -204,6 +217,7 @@ async function selectNode(
 
 async function expandNodeMdChildOrder(
   mdChildOrder: Array<IRecordId | INode>,
+  held: HeldChanges,
   parentId?: IRecordId,
   select = ["*", "parent.*", "file.*"],
   seen = new Set<IRecordId>()
@@ -240,7 +254,10 @@ async function expandNodeMdChildOrder(
     }));
   }
   const childById = new Map(
-    childRecords.map((child) => [child.id.toString(), child])
+    [
+      ...held.unsavedBlocks(childIds).map((block) => normalizeNodeRecord({ file: null, ...block })),
+      ...childRecords
+    ].map((child) => [child.id.toString(), held.apply(child)])
   );
   const nodes = (
     await Promise.all(
@@ -252,6 +269,7 @@ async function expandNodeMdChildOrder(
         if (child.mdChildOrder && Array.isArray(child.mdChildOrder)) {
           child.children = await expandNodeMdChildOrder(
             child.mdChildOrder,
+            held,
             child.id,
             select,
             seen
@@ -305,7 +323,7 @@ function nestExpandedNodeChildren(
 
 /** Loads a note's blocks, nested as the editor expects, from its stored block order. */
 export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId, select?: string[]) {
-  return expandNodeMdChildOrder(mdChildOrder, noteId, select);
+  return readWithHeldChanges((held) => expandNodeMdChildOrder(mdChildOrder, held, noteId, select));
 }
 
 /** Copies the note and its block tree, preserving references to external media. */
@@ -313,15 +331,27 @@ async function duplicateNote(sourceId: IRecordId) {
   const runtime = get(datafnRuntime);
   if (!runtime) throw new Error("The active account changed");
   await datafn.flushAll();
-  const source = await selectNode(sourceId, ["*"]);
-  if (!source || isTrashedResource(source) || source.contentType !== NodeType.NODULAR_MARKDOWN) {
-    throw new Error("The note is no longer available");
-  }
-  const originalOrder = normalizeMdChildOrderIds(source.mdChildOrder);
-  const tree = await loadNoteBlocks(originalOrder, sourceId, ["*", "file"]) as NodeWithExpandedChildren[];
-  const isComplete = originalOrder.length
-    ? hasEveryStoredBlock(originalOrder, tree)
-    : canCreateFirstBlock(await readStoredNoteBlocks(sourceId));
+  const { source, originalOrder, tree, collections, propertyValues, isComplete } = await readWithHeldChanges(async (held) => {
+    const stored = await selectNode(sourceId, ["*"]);
+    const source = stored && held.apply(stored);
+    if (!source || isTrashedResource(source) || source.contentType !== NodeType.NODULAR_MARKDOWN) {
+      throw new Error("The note is no longer available");
+    }
+    const originalOrder = normalizeMdChildOrderIds(source.mdChildOrder);
+    const tree = await expandNodeMdChildOrder(originalOrder, held, sourceId, ["*", "file"]) as NodeWithExpandedChildren[];
+    const isComplete = originalOrder.length
+      ? hasEveryStoredBlock(originalOrder, tree)
+      : canCreateFirstBlock(await readStoredNoteBlocks(sourceId));
+    const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.node, sourceId);
+    return {
+      source, originalOrder, tree, collections, isComplete,
+      propertyValues: held.apply({ id: sourceId, propertyValues }).propertyValues
+    };
+  }, READ_WAIT_LIMIT_MS, {
+    onUnverifiedAccount: () => {
+      throw new Error("The account for the unsaved changes could not be confirmed");
+    }
+  });
   if (!isComplete) throw new Error("The note's blocks are not fully available");
   const id = generateResourceId(Resource.node);
 
@@ -357,7 +387,6 @@ async function duplicateNote(sourceId: IRecordId) {
         ? ""
         : block.body ?? { text: "" }
     })) as Parameters<typeof generateMarkdownText>[0]);
-  const { collections, propertyValues } = await readCopyMemberships(runtime, Resource.node, sourceId);
   const note = {
     id,
     metaType: "",
@@ -400,17 +429,19 @@ async function duplicateNote(sourceId: IRecordId) {
   );
 }
 
-async function fetchNode(id: IRecordId) {
-  const response = (await selectNode(id, [
+async function fetchNode(id: IRecordId, held: HeldChanges) {
+  const stored = (await selectNode(id, [
     "*",
     "parent.*",
     "file.*",
     "collections",
     "mdChildOrder"
   ])) as NodeWithExpandedChildren | undefined;
+  const response = stored && held.apply(stored);
   if (response?.mdChildOrder && Array.isArray(response.mdChildOrder)) {
     response.children = await expandNodeMdChildOrder(
       response.mdChildOrder,
+      held,
       response.id
     );
   }
@@ -538,7 +569,7 @@ export class ActiveNodeStore extends CollectibleStore<
         (x) => x.id && childIds.some(resourceInList(x.id))
       );
 
-      const currentNodeResult = await datafn.node.query({
+      const readCurrentNode = () => datafn.node.query({
         filters: { id },
         limit: 1,
         metadata: {
@@ -546,8 +577,7 @@ export class ActiveNodeStore extends CollectibleStore<
           includeArchived: true
         }
       } as any);
-      const currentNode = currentNodeResult.data?.[0] as INode | undefined;
-      if (!currentNode) return;
+      if (!isHoldingSaves() && !(await readCurrentNode()).data?.[0]) return;
       const mdText = generateMarkdownText(childrenNodes);
       logger.log({
         at: "ActiveNodeStore.updateBlockPropagator - end",
@@ -555,7 +585,7 @@ export class ActiveNodeStore extends CollectibleStore<
         mdText,
         id: id.toString()
       });
-      const result = await datafn.node.mutate({
+      const result = await saveNoteMutation(Resource.node, {
         operation: "merge",
         id,
         record: pruneUndefined({
@@ -571,7 +601,7 @@ export class ActiveNodeStore extends CollectibleStore<
       });
       return result;
     }
-    const result = await datafn.node.mutate({
+    const result = await saveNoteMutation(Resource.node, {
       operation: "merge",
       id,
       record: pruneUndefined({
@@ -594,7 +624,11 @@ export class ActiveNodeStore extends CollectibleStore<
 
   modify(val: Partial<INode>, params?: IResourceMutationParams, requireSuccess = false) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
-    const previous = shouldUpdateActive ? this.get() : undefined;
+    const previous =
+      shouldUpdateActive && !params?.isDebounced ? this.get() : undefined;
+    const wasHolding = isHoldingSaves();
+    const runtime = wasHolding ? get(datafnRuntime) : undefined;
+    const unconfirmed = wasHolding ? resolveUnconfirmedFields(String(this.id)) : undefined;
     if (shouldUpdateActive) {
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
@@ -602,9 +636,32 @@ export class ActiveNodeStore extends CollectibleStore<
     const write = this.updateBlockPropagator(this.id, val, params);
     const checked = write.then((result) => {
       if (result) assertDatafnMutationSucceeded(result);
-    }, (error) => {
-      const label = this.get()?.label;
-      if (previous) this.set(typeof label === "string" && label !== savedLabel ? { ...previous, label } : previous);
+    }, async (error) => {
+      if (previous && (!wasHolding || get(datafnRuntime) === runtime) && !(error instanceof ChangedElsewhereError)) {
+        const refused = error instanceof RefusedSaveError;
+        const keepTitle = refused && previous.isInEditMode && "label" in val;
+        const reopen = keepTitle && previous.label === savedLabel &&
+          !this.get().isInEditMode && await verifyHeldSaveAccount(runtime?.namespace);
+        if (wasHolding && get(datafnRuntime) !== runtime) throw error;
+        const current = this.get();
+        const label = current.label;
+        const restored = typeof label === "string" && label !== savedLabel
+          ? { ...previous, label }
+          : { ...previous };
+        if (unconfirmed) {
+          const keys = (Object.keys(val) as (keyof INode)[]).filter(
+            (key) => !unconfirmed.has(key) && current[key] === val[key]
+          );
+          forgetRefusedEdits(String(this.id), keys.filter(
+            (key) => previous[key] !== val[key] && !(keepTitle && key === "label")
+          ));
+          const reverted = Object.fromEntries(keys.map((key) => [key, restored[key]]));
+          Object.assign(restored, current, reverted);
+          if ("label" in val && (!refused || (reopen && label === savedLabel)))
+            restored.isInEditMode = previous.isInEditMode;
+        }
+        this.set(restored);
+      }
       throw error;
     });
     trackCopyEdit(this.id, checked);
@@ -614,6 +671,18 @@ export class ActiveNodeStore extends CollectibleStore<
     return save;
   }
 
+  /** Holds a note title from the first keystroke in direct mode. */
+  holdLabel = (label: string | undefined) => {
+    if (!isHoldingSaves()) return;
+    const queue = resolveTitleSaveQueue(String(this.id));
+    queue.heldEditRevision++;
+    queue.refusedTitle.set(undefined);
+    this.modify(
+      { label: (label ?? "").trim() },
+      { isDebounced: true, isPreventBackPropagation: true }
+    ).catch(() => undefined);
+  };
+
   init = async (params: {
     accessMode?: AccessMode;
     accessPoint: ResourceAccessPoint;
@@ -621,7 +690,7 @@ export class ActiveNodeStore extends CollectibleStore<
   }) => {
     logger.log({ at: "ActiveNodeStore.init", id: this.id });
     try {
-      const node = await fetchNode(this.id);
+      const node = await readWithHeldChanges((held) => fetchNode(this.id, held));
       if (!node || !node.id) {
         return {
           error: "Node not found"
@@ -781,7 +850,7 @@ export class ActiveNodeStore extends CollectibleStore<
     params?: { body?: any; mdParent?: IRecordId[] }
   ) => {
     logger.log({ at: "ActiveNodeStore.createBlock", id, contentType, params });
-    await datafn.node.mutate({
+    await saveNoteMutation(Resource.node, {
       operation: "insert",
       id,
       record: {
@@ -809,7 +878,8 @@ export class ActiveNodeStore extends CollectibleStore<
       mdParent?: IRecordId[];
     }[]
   ) => {
-    await datafn.node.mutate(
+    await saveNoteMutations(
+      Resource.node,
       blocks.map((x) => ({
         operation: "insert",
         id: x.id,
@@ -832,7 +902,7 @@ export class ActiveNodeStore extends CollectibleStore<
   };
 
   deleteBlock = async (id: IRecordId) => {
-    const result = await datafn.node.mutate({
+    const result = await saveNoteMutation(Resource.node, {
       operation: "trash",
       id
     });
@@ -841,7 +911,8 @@ export class ActiveNodeStore extends CollectibleStore<
   };
 
   deleteMany = async (ids: IRecordId[]) => {
-    const result = await datafn.node.mutate(
+    const result = await saveNoteMutations(
+      Resource.node,
       ids.map((id) => ({
         operation: "trash",
         id
