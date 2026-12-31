@@ -64,7 +64,7 @@
     item?: ICollectionItem | null;
     parentBgIndex?: number;
     isPropertiesPaneContext?: boolean;
-    context?: "default" | "propertiesPane" | "collectionView";
+    context?: "default" | "propertiesPane" | "collectionView" | "clip";
     isReadOnlyMode?: boolean;
     onChange?: ((event: CustomEvent<any>) => void | Promise<void>) | undefined;
     onNewOption?: ((event: CustomEvent<any>) => void) | undefined;
@@ -368,6 +368,7 @@
       avatar={property.config?.avatar}
       bind:value={() => typeof _value === "number" ? _value : null, updateRating}
       count={scale}
+      isShowUnassigned={context !== "clip"}
       onChange={scale <= 6 ? onChange : () => { void ratingDraft.flush().catch(() => undefined); }}
     />
   {:else if property.type === PropertyType.SINGLE_SELECT || property.type === PropertyType.MULTI_SELECT || property.type === PropertyType.UNIVERSAL}

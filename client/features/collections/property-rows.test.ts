@@ -18,6 +18,7 @@ import {
 import type { ICollectionItem } from "./collection.type";
 import { type IProperty, PropertyType, UniversalPropertyType } from "./properties/property.type";
 import BoardView from "./boardView/BoardView.svelte";
+import PropertiesListView from "./properties/PropertiesListView.svelte";
 import PropertiesPane from "./properties/PropertiesPane.svelte";
 import Rating from "./properties/ratingProperty/Rating.svelte";
 import GoalThumbnail from "../focus/goals/thumbnail/GoalThumbnail.svelte";
@@ -362,6 +363,20 @@ it("distinguishes unassigned stars from zero and announces a selected rating", a
 
   await rerender({ value: 3, isReadOnlyMode: true });
   expect(screen.getByRole("img", { name: "3 out of 5" })).toBeVisible();
+});
+
+it.each([
+  { context: "clip", marks: 0 },
+  { context: "rightpanel", marks: 1 }
+])("shows $marks unset marks beside unassigned stars in the $context list", ({ context, marks }) => {
+  const property = { ...rating, isShowOnCapture: true };
+  render(PropertiesListView, {
+    props: { types: [{ id: collectionId, properties: [property] }], values: [], resource: Resource.node, context } as never
+  });
+
+  const stars = screen.getByRole("group", { name: "Rating: Unassigned" });
+  expect(within(stars).getAllByRole("button", { pressed: false })).toHaveLength(5);
+  expect(within(stars).queryAllByText("N/A")).toHaveLength(marks);
 });
 
 it.each(numericFieldCases)("shows a $suffix $property.label as $shown in the pane and thumbnail", async ({ property, record, shown, locked }) => {

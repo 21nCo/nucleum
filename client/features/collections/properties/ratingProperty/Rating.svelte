@@ -12,6 +12,7 @@
     style = InputStyle.BORDERED,
     label = undefined,
     isReadOnlyMode = false,
+    isShowUnassigned = true,
     parentBgIndex = 1,
     onChange = undefined
   }: {
@@ -21,6 +22,7 @@
     style?: InputStyle;
     label?: InputLabel | undefined;
     isReadOnlyMode?: boolean;
+    isShowUnassigned?: boolean;
     parentBgIndex?: number;
     onChange?: ((event: CustomEvent<number>) => void) | undefined;
   } = $props();
@@ -69,7 +71,7 @@
             <Icon icon={`ph:${_icon}`} />
           </UnstyledButton>
         {/each}
-        {#if value === null}
+        {#if value === null && isShowUnassigned}
           <span class="self-center text-xs" aria-hidden="true">N/A</span>
         {/if}
       </div>
