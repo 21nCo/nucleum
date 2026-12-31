@@ -175,6 +175,29 @@ it("groups and tabs stored ratings using their configured scale", () => {
 });
 
 it.each([
+  { previousRating: 5, newScale: 3 },
+  { previousRating: 10, newScale: 5 },
+  { previousRating: 12, newScale: 3 }
+])("keeps stored rating $previousRating grouped when the scale drops to $newScale", ({ previousRating, newScale }) => {
+  const property = { ...tenPointRating, config: { ...tenPointRating.config, scale: newScale } };
+  const items = [{
+    ...note,
+    propertyValues: [{ id: rating.id, collectionId, value: previousRating }]
+  }] as ICollectionItem[];
+  const counts = calculateGroupingCounts(items, rating.id);
+  const groups = resolveOptionsForGrouping(rating.id, [property], counts, { isBoardView: true });
+  const [tab] = resolveOptionsForGrouping(rating.id, [property], counts);
+
+  expect(groups).toMatchObject([
+    { value: UNASSIGNED_VALUE },
+    { value: previousRating, label: `Rating: ${previousRating}` }
+  ]);
+  expect(filterNodesByPropertyValue(items, rating.id, groups[1].value)).toEqual(items);
+  expect(tab).toMatchObject({ value: previousRating });
+  expect(filterCollectionItemsByTab(items, rating.id, String(tab.value))).toEqual(items);
+});
+
+it.each([
   { property: status, from: "todo", to: "doing", saved: "doing" },
   { property: rating, from: 2, to: 3, saved: 3 },
   { property: tenPointRating, from: 7, to: 0, saved: 0 },

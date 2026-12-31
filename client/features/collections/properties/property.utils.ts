@@ -123,7 +123,7 @@ export const tabAndGroupableProperties = [
   PropertyType.UNIVERSAL
 ];
 
-/** Resolves grouping options, using stored ratings within the configured scale. */
+/** Resolves grouping options, retaining stored whole-number ratings after a scale change. */
 export function resolvePropertyOptions(
   id: IRecordId,
   properties: IProperty[] | null,
@@ -147,11 +147,10 @@ export function resolvePropertyOptions(
       color: option.color
     }));
   } else if (property.type === PropertyType.RATING) {
-    const scale = property.config?.scale ?? 5;
     return [...counts.keys()]
       .flatMap((key) => {
         const value = Number(key);
-        const isRating = Number.isInteger(value) && value >= 0 && value <= scale;
+        const isRating = Number.isInteger(value) && value >= 0;
         return isRating && String(value) === key ? [value] : [];
       })
       .sort((a, b) => a - b)
