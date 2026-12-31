@@ -547,6 +547,24 @@
         "timeoutMs": 120000
       }
     },
+    "worktree-postgres-folder": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-postgres-folder.mjs"
+      ],
+      "envAllowlist": [
+        "DOCKER_CONFIG",
+        "DOCKER_CONTEXT",
+        "DOCKER_HOST"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
     "worktree-migrate-authfn": {
       "adapter": "command",
       "cwd": "services/account",
@@ -1099,6 +1117,9 @@
       ],
       "secretEnv": [
         "POSTGRES_PASSWORD"
+      ],
+      "dependsOn": [
+        "worktree-postgres-folder"
       ],
       "health": {
         "type": "command",

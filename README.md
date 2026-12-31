@@ -59,7 +59,8 @@ starts a Postgres container, runs the account migrations, and starts the
 account service and Nucleum. AuthFn and BillFn use `nucleum_auth`. DataFn and
 FileFn use `nucleum_data`. The bind mount is `./.local-postgres` and Postgres
 stores its files in the `pgdata` subfolder. Each checkout owns its mount and
-container. Use the same local password across restarts of that checkout. The
+container. Only one runtime of a checkout can use that folder at a time: a
+second one (`--runtime <name>`) of this profile does not start and says why. Use the same local password across restarts of that checkout. The
 app runs with `VITE_ENV=dev`, so local accounts can open Nucleum without a
 subscription from the legacy plan service.
 

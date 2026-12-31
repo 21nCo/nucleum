@@ -129,3 +129,51 @@ test("the addresses differ between copies and follow the proxy port", async () =
   assert.equal(new URL(settings(instance, "80").ACCOUNT_AUTHORITY).port, "");
   assert.throws(() => settings(instance, "65536"), /ACCOUNT_LOCAL_HTTP_PORT/);
 });
+
+for (const held of [false, true]) {
+  test(`Postgres ${held ? "refuses a folder another runtime uses" : "starts on a free folder"}`, (t) => {
+    const folder = temporaryFolder(t);
+    writeCommand(folder, "flock", held ? "exit 1" : "exit 0");
+    writeCommand(folder, "docker-entrypoint.sh", 'echo "started $*"');
+    fs.writeFileSync(path.join(folder, ".in-use"), "000000000002\n");
+    const result = spawnSync("sh", [path.join(root, "services/account/scripts/devroll-postgres.sh"), "postgres"], {
+      encoding: "utf8",
+      env: { PATH: `${folder}${path.delimiter}${process.env.PATH}`, PGDATA: path.join(folder, "pgdata"), NUCLEUM_LOCAL_INSTANCE: instance }
+    });
+    assert.equal(result.stdout.trim(), held ? "" : "started postgres");
+    assert.equal(result.status, held ? 1 : 0, result.stderr);
+    if (held) assert.match(result.stderr, /another runtime of this checkout/i);
+    assert.equal(fs.readFileSync(path.join(folder, ".in-use"), "utf8").trim(), held ? "000000000002" : instance);
+  });
+}
+
+for (const { name, owner, locked, refused } of [
+  { name: "a folder no runtime has used", refused: false },
+  { name: "a folder another stopped runtime used", owner: "000000000002", locked: false, refused: false },
+  { name: "a folder this runtime already holds", owner: instance, locked: true, refused: false },
+  { name: "a folder another running runtime holds", owner: "000000000002", locked: true, refused: true }
+]) {
+  test(`the start ${refused ? "refuses" : "accepts"} ${name}`, (t) => {
+    assert.deepEqual(manifest.services["local-postgres"].dependsOn, ["worktree-postgres-folder"]);
+    const { command, cwd } = manifest.processes["worktree-postgres-folder"];
+    const bin = temporaryFolder(t);
+    const folder = temporaryFolder(t);
+    writeCommand(bin, "docker", `exit ${locked ? 75 : 0}`);
+    if (owner) fs.writeFileSync(path.join(folder, ".in-use"), `${owner}\n`);
+    const result = spawnSync(process.execPath, [...command.slice(1), folder], {
+      cwd: path.join(root, cwd),
+      encoding: "utf8",
+      env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, DEVFN_INSTANCE_ID: instance }
+    });
+    assert.equal(result.status, refused ? 1 : 0, result.stderr);
+    if (refused) assert.match(result.stderr, /Another runtime of this checkout.*devroll down --runtime/);
+  });
+}
+
+test("the Compose file starts Postgres through the folder check and keeps the data folder", () => {
+  const compose = fs.readFileSync(path.join(root, "compose.local.yaml"), "utf8");
+  assert.match(compose, /entrypoint: \["sh", "\/usr\/local\/bin\/devroll-postgres\.sh"\]/);
+  assert.match(compose, /\.\/services\/account\/scripts\/devroll-postgres\.sh:\/usr\/local\/bin\/devroll-postgres\.sh:ro/);
+  assert.match(compose, /\.\/\.local-postgres:\/var\/lib\/postgresql\/data$/m);
+  assert.match(compose, /PGDATA: \/var\/lib\/postgresql\/data\/pgdata$/m);
+});

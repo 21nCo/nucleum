@@ -1,10 +1,14 @@
 services:
   postgres:
     image: postgres:16
+    entrypoint: ["sh", "/usr/local/bin/devroll-postgres.sh"]
+    command: ["postgres"]
     environment:
       POSTGRES_DB: nucleum_auth
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       PGDATA: /var/lib/postgresql/data/pgdata
+      NUCLEUM_LOCAL_INSTANCE: ${DEVFN_INSTANCE_ID}
     volumes:
       - ./.local-postgres:/var/lib/postgresql/data
       - ./services/account/scripts/devroll-init.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+      - ./services/account/scripts/devroll-postgres.sh:/usr/local/bin/devroll-postgres.sh:ro
