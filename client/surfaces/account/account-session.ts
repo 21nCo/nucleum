@@ -26,7 +26,6 @@ import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enu
 import { parse } from "@21n/shared-utils/json.utils";
 import {
   bootstrapNucleusAccount,
-  invalidateAccountIdentity,
   resolveAuthSession,
   shouldUseAuthFnBearerSession
 } from "@nucleum/client/runtime/account/auth";
@@ -114,7 +113,6 @@ async function signIn(
     persistToken?: boolean;
   } = { isNewUser: false }
 ) {
-  invalidateAccountIdentity();
   const shouldPersistToken =
     params.persistToken ?? shouldUseAuthFnBearerSession();
   if (shouldPersistToken) {
@@ -124,7 +122,6 @@ async function signIn(
   }
   await clientStorage.remove(ClientStorageKey.STOKEN);
   await clientStorage.set(ClientStorageKey.USER_INFO, data.userInfo);
-  invalidateAccountIdentity();
   postToEmbed({
     token: shouldPersistToken ? data.token : undefined,
     userInfo: data.userInfo
@@ -206,7 +203,7 @@ async function resolveAuthFnSessionUserInfo(): Promise<{
 } | null> {
   const { authClient } = await import("@nucleum/client/runtime/account/auth");
   const region = await resolveSignInRegion();
-  const response = await (await authClient({ region })).getSession({ fresh: true });
+  const response = await (await authClient({ region })).getSession();
   if (!response.ok || !response.data.session) return null;
   return {
     userInfo: resolveUserInfoFromAuthFnSession(response.data.session)
@@ -249,7 +246,6 @@ async function signInFromAuthFnSession(params?: {
     return true;
   };
   if (isStale()) return false;
-  invalidateAccountIdentity();
   const shouldPersistToken =
     params?.persistToken ?? shouldUseAuthFnBearerSession();
   const previousAuthFnToken = shouldPersistToken
@@ -277,7 +273,9 @@ async function signInFromAuthFnSession(params?: {
   if (!authSession) {
     const { authClient } = await import("@nucleum/client/runtime/account/auth");
     const region = params?.regionId ?? (await resolveSignInRegion());
-    const response = await (await authClient({ region })).getSession({ fresh: true });
+    const response = await (
+      await authClient({ region, isPreventCachedInstance: true })
+    ).getSession();
     if (response.ok && response.data.session) {
       authSession = response.data.session;
     }
@@ -319,7 +317,6 @@ async function signInFromAuthFnSession(params?: {
     (await writeIfCurrent(() => clientStorage.set(ClientStorageKey.USER, authSession))) &&
     (await writeIfCurrent(() => clientStorage.set(ClientStorageKey.USER_INFO, userInfo)));
   if (!committed || isStale()) return false;
-  invalidateAccountIdentity();
   postToEmbed({ token: sessionToken, userInfo });
   account.update(() => ({
     token: sessionToken,

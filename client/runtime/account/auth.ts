@@ -1,10 +1,10 @@
 import {
   createAuthFnRegionalClient,
   type AuthFnCachedRegion,
+  type AuthFnClientOptions,
   type AuthFnClientRequestMetric,
   type AuthFnRegionalClient,
   type AuthFnRegionStorage,
-  type AuthFnSessionReuseClient,
   type AuthFnSocialHandoffClient,
   type AuthFnTransportAuthOptions
 } from "@authfn/client";
@@ -31,128 +31,68 @@ import type {
 type StoredRegionValue = string | AuthFnCachedRegion;
 
 /** The regional AuthFn client, including the social handoff exchange it always provides. */
-type NucleumAuthClient = AuthFnRegionalClient &
-  AuthFnSocialHandoffClient &
-  AuthFnSessionReuseClient;
+type NucleumAuthClient = AuthFnRegionalClient & AuthFnSocialHandoffClient;
 
-let sharedClient: { region: string; client: NucleumAuthClient } | undefined;
-/** The stored account at the last call for the shared client. */
-let sharedAccountId: string | undefined;
-let accountIdentityVersion = 0;
-let sessionVersion = 0;
+const authClientsMap: Map<string, NucleumAuthClient> = new Map();
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
-/** How often an overtaken check asks again before it stays undecided. */
-const MAX_SESSION_RECHECKS = 2;
+/** The client that keeps the last session answer, and the stored account it was asked for. */
+let keptSession: { account: string; client: NucleumAuthClient } | undefined;
 
-/**
- * Shares one client while its region and cookie prefix apply. The region
- * defaults to the account's (see `resolveAccountRegion`). Every call compares
- * the stored account with the one of the last call, before it is recorded:
- * another account ends the identity, and another region, or an account where
- * none was known, only drops the session answer. An account this tab has loaded
- * and stored since then is no change. Isolated operations get a client of their
- * own, which stores no region and moves no account once `signal` has aborted.
- */
-export const authClient = async (
-  params?:
-    | { region?: string; isIsolated?: false }
-    | { region?: string; isIsolated: true; signal?: AbortSignal }
-): Promise<NucleumAuthClient> => {
-  if (params?.isIsolated) {
-    return createRegionalAuthClient(params.region ?? (await resolveAccountRegion()), {
-      canStoreRegion: () => !params.signal?.aborted
-    });
-  }
-  const { accountId, region } = await readAccountSnapshot(params?.region);
-  const previousId = sharedAccountId ?? (accountId && account.get()?.userInfo?.id);
-  sharedAccountId = accountId;
-  if (previousId !== accountId || (sharedClient && sharedClient.region !== region)) {
-    sharedClient = undefined;
-    if (previousId && previousId !== accountId) invalidateAccountIdentity();
-    else invalidateAuthSession();
-  }
-  if (!sharedClient) {
-    sharedClient = {
-      region,
-      client: fenceSignOut(createRegionalAuthClient(region, { reuseSession: true }))
-    };
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", invalidateSessionOnVisibility);
-    }
-  }
-  sharedClient.client.setCurrentRegionId(region);
-  return sharedClient.client;
-};
-
-/**
- * Reads the account all tabs share together with its region, or with `region`,
- * until two reads agree, so that both belong to one moment. An account that
- * cannot be read counts as the last one.
- */
-async function readAccountSnapshot(region?: string) {
-  const read = async () => {
-    const stored = await clientStorage.get(ClientStorageKey.USER_INFO).catch(() => undefined);
-    return {
-      accountId:
-        stored === undefined ? sharedAccountId : resolveStoredUserInformation(stored)?.id,
-      region: region ?? (await resolveAccountRegion())
-    };
-  };
-  let snapshot = await read();
-  for (;;) {
-    const next = await read();
-    if (next.accountId === snapshot.accountId && next.region === snapshot.region) return next;
-    snapshot = next;
-  }
-}
-
-/** Drops the session answer and fences pending work that could still publish it. */
+/** Drops the kept session answer, so the next path change asks the server. */
 export function invalidateAuthSession(): void {
-  sessionVersion += 1;
-  sharedClient?.client.invalidateSession();
+  keptSession = undefined;
 }
 
-/** Fences checks that started before a sign-in, sign-out or account switch. */
-export function invalidateAccountIdentity(): void {
-  accountIdentityVersion += 1;
-  invalidateAuthSession();
-}
+/**
+ * Returns the regional AuthFn client for `region`, which defaults to the
+ * account's (see `resolveAccountRegion`). Each region has one shared
+ * instance, pointed back at it on every call; `isIsolated` returns a new client
+ * that no other caller shares, without replacing the shared one.
+ * With `signal`, the new client returned stores no region it resolves once the
+ * signal aborts; a shared instance it replaces is not bound to the signal.
+ */
+export const authClient = async (params?: {
+  region?: string;
+  isPreventCachedInstance?: boolean;
+  isIsolated?: boolean;
+  signal?: AbortSignal;
+}): Promise<NucleumAuthClient> => {
+  const region = params?.region ?? (await resolveAccountRegion());
+  const cacheKey = region;
+  if (
+    authClientsMap.has(cacheKey) &&
+    !params?.isPreventCachedInstance &&
+    !params?.isIsolated
+  ) {
+    const existing = authClientsMap.get(cacheKey) as NucleumAuthClient;
+    existing.setCurrentRegionId(region);
+    return existing;
+  }
 
-/** Ends the identity on every sign-out path, so no earlier check can publish it. */
-function fenceSignOut(client: NucleumAuthClient): NucleumAuthClient {
-  return {
-    ...client,
-    async signOut(input) {
-      invalidateAccountIdentity();
-      try {
-        return await client.signOut(input);
-      } finally {
-        invalidateAccountIdentity();
-      }
-    }
-  };
-}
-
-function invalidateSessionOnVisibility(): void {
-  if (document.visibilityState === "visible") invalidateAuthSession();
-}
+  const client = createRegionalAuthClient(region, params?.signal);
+  if (!params?.isIsolated) {
+    authClientsMap.set(
+      cacheKey,
+      params?.signal ? createRegionalAuthClient(region) : client
+    );
+  }
+  return client;
+};
 
 function createRegionalAuthClient(
   region: string,
-  {
-    canStoreRegion = () => true,
-    reuseSession = false
-  }: { canStoreRegion?: () => boolean; reuseSession?: boolean } = {}
+  signal?: AbortSignal,
+  sessionReuse?: AuthFnClientOptions["sessionReuse"]
 ): NucleumAuthClient {
   const client = createAuthFnRegionalClient({
     defaultRegionId: region,
     resolveBaseUrl: resolveAuthFnBaseUrl,
-    storage: createNucleusRegionStorage(canStoreRegion),
+    storage: createNucleusRegionStorage(signal),
     cacheTtlMs: REGION_CACHE_TTL_MS,
     clientOptions: {
       cookiePrefix: resolveAccountCookiePrefix(region),
       credentials: "include",
-      sessionReuse: reuseSession ? { maxAgeMs: 60_000 } : undefined,
+      sessionReuse,
       bearerToken: shouldUseAuthFnBearerSession()
         ? async () =>
             (await clientStorage.get(ClientStorageKey.AUTHFN_TOKEN)) ??
@@ -161,10 +101,10 @@ function createRegionalAuthClient(
       onRequestMetric: emitAccountNetworkMetric
     },
     onRegionChanged: async (event) => {
-      if (!canStoreRegion()) return;
+      if (signal?.aborted) return;
       await Promise.all([
         clientStorage.set(ClientStorageKey.REGION, event.toRegionId),
-        moveConfirmedRegion(event, canStoreRegion)
+        moveConfirmedRegion(event, signal)
       ]);
     }
   });
@@ -176,14 +116,13 @@ function createRegionalAuthClient(
  * Moves the signed-in account to the region the service reports for its email,
  * also in the account kept for the next load unless another tab has since signed
  * out or switched. Lookups of other emails, such as in a sign-in form, leave it
- * as it is, and so does a sign-out, or `canStoreRegion` no longer holding, while
- * the stored account is read or written. The loaded account moves only once the
- * stored one has. A sign-out in another tab between that read and the write is
- * not noticed.
+ * as it is, and so does a sign-out or an ended `signal` while the stored account
+ * is read. The loaded account moves only once the stored one has. A sign-out in
+ * another tab between that read and the write is not noticed.
  */
 async function moveConfirmedRegion(
   event: { identifier: string; toRegionId: string },
-  canStoreRegion: () => boolean
+  signal?: AbortSignal
 ) {
   const current = account.get()?.userInfo;
   if (
@@ -193,20 +132,19 @@ async function moveConfirmedRegion(
   ) {
     return;
   }
-  const canMove = () =>
-    canStoreRegion() && account.get()?.userInfo?.id === current.id;
+  const isStillLoaded = () => account.get()?.userInfo?.id === current.id;
   try {
     const stored = resolveStoredUserInformation(
       await clientStorage.get(ClientStorageKey.USER_INFO)
     );
-    if (!canMove()) return;
+    if (signal?.aborted || !isStillLoaded()) return;
     if (stored?.id === current.id) {
       await clientStorage.set(ClientStorageKey.USER_INFO, {
         ...stored,
         region: event.toRegionId
       });
     }
-    if (!canMove()) return;
+    if (!isStillLoaded()) return;
     account.update((value) => ({
       ...value,
       userInfo: { ...(value.userInfo ?? current), region: event.toRegionId }
@@ -231,11 +169,10 @@ export function resolveAuthFnSessionMode(): "cookie" | "hybrid" {
   return shouldUseAuthFnBearerSession() ? "hybrid" : "cookie";
 }
 
-/** Builds transport auth without waiting for shared session identity bookkeeping. */
 export async function createNucleumAuthFnTransportAuth(
   input: AuthFnTransportAuthOptions = {}
 ): Promise<HttpTransportAuthProvider> {
-  return (await authClient({ isIsolated: true })).createTransportAuth({
+  return (await authClient()).createTransportAuth({
     ...input,
     onUnauthorized(event) {
       if (event.status === 401) invalidateAuthSession();
@@ -320,11 +257,11 @@ export async function bootstrapNucleusAccount(region: string) {
         body: JSON.stringify({ region })
       }
     );
-    if (response.status === 401) {
-      invalidateAuthSession();
-      if (!token) return { kind: "not-authfn" as const };
-    }
+    invalidateAuthSession();
     const result = await response.json().catch(() => null);
+    if (!token && response.status === 401) {
+      return { kind: "not-authfn" as const };
+    }
     if (!response.ok || !result?.ok || !result.data?.session) {
       return {
         kind: "failed" as const,
@@ -333,7 +270,6 @@ export async function bootstrapNucleusAccount(region: string) {
       };
     }
 
-    invalidateAccountIdentity();
     return {
       kind: "success" as const,
       token: token ?? undefined,
@@ -348,9 +284,10 @@ export async function bootstrapNucleusAccount(region: string) {
   }
 }
 
-/** A refused session check is an answer itself; any other 401 calls for a new check. */
+/** Any change a client makes, such as a sign-in or sign-out, and any 401 drop the kept answer. */
 function emitAccountNetworkMetric(metric: AuthFnClientRequestMetric) {
-  if (metric.status === 401 && metric.path !== "/session") invalidateAuthSession();
+  const isChange = metric.method !== "GET" && metric.path !== "/regions/lookup";
+  if (isChange || metric.status === 401) invalidateAuthSession();
   if (!shouldEmitAccountLatencyMetric()) return;
   logger.debug({
     at: "authfn.account.network",
@@ -442,8 +379,8 @@ export function isRetryableAuthFnError(error: unknown) {
 }
 
 export async function clearStoredCloudAuthState(): Promise<void> {
-  sharedClient = undefined;
-  sharedAccountId = undefined;
+  authClientsMap.clear();
+  invalidateAuthSession();
   await Promise.all([
     clientStorage.remove(ClientStorageKey.AUTHFN_TOKEN),
     clientStorage.remove(ClientStorageKey.AUTHFN_WIDGET_TOKEN),
@@ -494,69 +431,64 @@ async function resolveMissingAuthSession(
   };
 }
 
+/** Names the account and region stored for all tabs, to tell whether they have changed. */
+async function describeStoredAccount(region: string) {
+  const stored = resolveStoredUserInformation(await clientStorage.get(ClientStorageKey.USER_INFO));
+  return JSON.stringify([stored?.id, region]);
+}
+
 /**
- * Resolves the stored session. Once `signal` aborts (a sign-out or a newer
+ * Asks for the session of a path change, and for up to 60 seconds gives the same
+ * answer while the stored account and its region stay the same. Returns nothing
+ * when they changed or the answer was dropped while the service was asked, and
+ * for bearer sessions: the caller then asks on its own.
+ */
+async function getKeptSession(signal?: AbortSignal) {
+  if (shouldUseAuthFnBearerSession()) return undefined;
+  const region = await resolveAccountRegion();
+  const accountAsked = await describeStoredAccount(region);
+  if (keptSession?.account !== accountAsked) {
+    keptSession = {
+      account: accountAsked,
+      client: createRegionalAuthClient(region, undefined, { maxAgeMs: 60_000 })
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", invalidateOnVisibility);
+    }
+  }
+  const asked = keptSession;
+  const answer = await asked.client.getSession({ signal });
+  const accountNow = await describeStoredAccount(await resolveAccountRegion());
+  const isCurrent = keptSession === asked && accountNow === accountAsked;
+  return isCurrent || !answer.ok ? answer : undefined;
+}
+
+function invalidateOnVisibility(): void {
+  if (document.visibilityState === "visible") invalidateAuthSession();
+}
+
+/**
+ * Resolves the stored session, from the kept answer unless `fresh` is set. Once `signal` aborts (a sign-out or a newer
  * resolution), what AuthFn returns later, including a region it resolves, is
  * neither stored nor cleared, and every result returned after the abort is
  * signed out, including a stored-session (cached-cloud or offline-only)
- * result whose storage read spanned the abort. A check that stays overtaken for
- * the same account keeps the stored session, as after a failed request.
+ * result whose storage read spanned the abort.
  */
 export async function resolveAuthSession(options?: {
   signal?: AbortSignal;
   fresh?: boolean;
 }): Promise<AuthSessionResolution> {
-  const resolution = await resolveSettledAuthSession(options);
-  if (
-    options?.signal?.aborted ||
-    (resolution.status === "superseded" && resolution.identityChanged)
-  ) {
+  const resolution = await resolveUnfencedAuthSession(options);
+  if (options?.signal?.aborted) {
     return { status: "signed-out", storedState: resolution.storedState };
   }
-  if (resolution.status === "superseded") {
-    const { storedState } = resolution;
-    const error = new Error("The session check was superseded");
-    return {
-      status: canUseStoredCloudSession(storedState, error, true) ? "cached-cloud" : "unavailable",
-      storedState,
-      error
-    };
-  }
   return resolution;
 }
 
-/** Asks again, fresh and up to a limit, while a check is overtaken for the same account. */
-async function resolveSettledAuthSession(options?: {
+async function resolveUnfencedAuthSession(options?: {
   signal?: AbortSignal;
   fresh?: boolean;
-}): Promise<AuthSessionAttempt> {
-  let resolution = await resolveAuthSessionAttempt(options);
-  for (let rechecks = 0; rechecks < MAX_SESSION_RECHECKS; rechecks += 1) {
-    if (resolution.status !== "superseded" || resolution.identityChanged) break;
-    if (options?.signal?.aborted) break;
-    resolution = await resolveAuthSessionAttempt(
-      { ...options, fresh: true },
-      resolution.identityVersion
-    );
-  }
-  return resolution;
-}
-
-type AuthSessionAttempt = AuthSessionResolution | {
-  status: "superseded";
-  storedState: StoredAuthSessionState;
-  identityChanged: boolean;
-  identityVersion: number;
-};
-
-/**
- * Resolves a session while the caller, identity and reused answer are current.
- * A recheck passes the identity its first check had, and ends with it.
- */
-async function resolveAuthSessionAttempt(
-  options?: { signal?: AbortSignal; fresh?: boolean },
-  recheckedIdentity?: number
-): Promise<AuthSessionAttempt> {
+}): Promise<AuthSessionResolution> {
   const storedState = await resolveStoredAuthSessionState();
   if (typeof window === "undefined") {
     return {
@@ -577,34 +509,16 @@ async function resolveAuthSessionAttempt(
     };
   }
 
-  let identityVersion = recheckedIdentity ?? accountIdentityVersion;
-  let version = sessionVersion;
-  const isCurrent = () =>
-    !options?.signal?.aborted && version === sessionVersion;
-  /** Compares the stored account again, so a change in another tab ends this check. */
-  const isStillCurrent = async (checkedRegion?: string) => {
-    if (isCurrent()) await authClient({ region: checkedRegion });
-    return isCurrent();
-  };
-  const superseded = (
-    identityChanged = identityVersion !== accountIdentityVersion
-  ): AuthSessionAttempt => ({
-    status: "superseded",
-    storedState,
-    identityChanged,
-    identityVersion
-  });
   try {
-    const client = await authClient();
-    const isOtherIdentity = !sharedClient || identityVersion !== accountIdentityVersion;
-    if (client !== sharedClient?.client || (recheckedIdentity !== undefined && isOtherIdentity)) {
-      return superseded(isOtherIdentity);
+    const keptAnswer = options?.fresh ? undefined : await getKeptSession(options?.signal);
+    const client = await authClient({
+      isPreventCachedInstance: true,
+      signal: options?.signal
+    });
+    const session = keptAnswer ?? (await client.getSession());
+    if (options?.signal?.aborted) {
+      return { status: "signed-out", storedState };
     }
-    identityVersion = accountIdentityVersion;
-    version = sessionVersion;
-    const region = sharedClient.region;
-    const session = await client.getSession(options);
-    if (!(await isStillCurrent())) return superseded();
     if (!session.ok) {
       return resolveFailedAuthSession(storedState, session.error);
     }
@@ -614,18 +528,16 @@ async function resolveAuthSessionAttempt(
     let activeSession = session.data.session;
     if (activeSession.primaryEmail) {
       const identifier = activeSession.primaryEmail;
-      const lookupClient = createRegionalAuthClient(region, {
-        canStoreRegion: isCurrent
-      });
-      let home = await lookupClient.resolveRegion({ identifier });
-      if (home && home.regionId !== activeSession.regionId && isCurrent()) {
-        home = await lookupClient.resolveRegion({ identifier, forceRefresh: true });
+      let home = await client.resolveRegion({ identifier });
+      if (home && home.regionId !== activeSession.regionId) {
+        home = await client.resolveRegion({ identifier, forceRefresh: true });
       }
       if (home) activeSession = { ...activeSession, regionId: home.regionId };
-      if (!(await isStillCurrent(region))) return superseded();
+      if (options?.signal?.aborted) {
+        return { status: "signed-out", storedState };
+      }
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
-    if (!isCurrent()) return superseded();
     logger.info({
       at: "resolveAuthSession.session.result",
       hasAuthFnToken: Boolean(storedState.authFnToken),
@@ -642,8 +554,8 @@ async function resolveAuthSessionAttempt(
       session: activeSession
     };
   } catch (error) {
-    if (!isCurrent()) {
-      return superseded();
+    if (options?.signal?.aborted) {
+      return { status: "signed-out", storedState };
     }
     const canUseCachedCloudSession = canUseStoredCloudSession(
       storedState,
@@ -671,7 +583,7 @@ async function resolveAuthSessionAttempt(
 }
 
 export async function performSessionCheck(): Promise<boolean | undefined> {
-  const resolution = await resolveSettledAuthSession({ fresh: true });
+  const resolution = await resolveAuthSession({ fresh: true });
   if (
     resolution.status === "authenticated" ||
     resolution.status === "offline-only" ||
@@ -679,13 +591,13 @@ export async function performSessionCheck(): Promise<boolean | undefined> {
   ) {
     return true;
   }
-  if (resolution.status === "unavailable" || resolution.status === "superseded") {
+  if (resolution.status === "unavailable") {
     return undefined;
   }
   return false;
 }
 
-function createNucleusRegionStorage(canStoreRegion: () => boolean): AuthFnRegionStorage {
+function createNucleusRegionStorage(signal?: AbortSignal): AuthFnRegionStorage {
   return {
     async get(identifier) {
       const map = await readRegionMap();
@@ -697,13 +609,13 @@ function createNucleusRegionStorage(canStoreRegion: () => boolean): AuthFnRegion
     },
     async set(identifier, value) {
       const map = await readRegionMap();
-      if (!canStoreRegion()) return;
+      if (signal?.aborted) return;
       map[normalizeIdentifier(identifier)] = value;
       await clientStorage.set(ClientStorageKey.USER_REGION_MAP, map);
     },
     async delete(identifier) {
       const map = await readRegionMap();
-      if (!canStoreRegion()) return;
+      if (signal?.aborted) return;
       delete map[normalizeIdentifier(identifier)];
       await clientStorage.set(ClientStorageKey.USER_REGION_MAP, map);
     }

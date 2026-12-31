@@ -168,15 +168,14 @@ export const accountDeletion = {
   },
   async tryConfirmAuthFnDelete(): Promise<"deleted" | "not-authfn" | "failed"> {
     try {
-      const { authClient, invalidateAccountIdentity } =
+      const { authClient } =
         await import("@nucleum/client/runtime/account/auth");
       const response = await (
         await authClient({
-          isIsolated: true
+          isPreventCachedInstance: true
         })
       ).deleteAccount();
       if (response.ok) {
-        invalidateAccountIdentity();
         return "deleted";
       }
       if (

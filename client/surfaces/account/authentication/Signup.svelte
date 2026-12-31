@@ -68,7 +68,7 @@
     }
     const session = await (
       await authClient({ region: await resolveSignInRegion() })
-    ).getSession({ fresh: true });
+    ).getSession();
     if (session.ok && session.data.session) {
       navigation.gotoPath("/");
     }

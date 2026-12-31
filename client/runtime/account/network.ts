@@ -97,12 +97,7 @@ export async function peformAccountApiCall(
     fetchOptions.body = JSON.stringify(body);
   }
 
-  const response = await fetch(baseUrl + "/" + path, fetchOptions);
-  if (response.status === 401) {
-    const { invalidateAuthSession } = await import("./auth");
-    invalidateAuthSession();
-  }
-  return response;
+  return fetch(baseUrl + "/" + path, fetchOptions);
 }
 
 /** Reads a URL injected by the native app; null outside it or when invalid. */
