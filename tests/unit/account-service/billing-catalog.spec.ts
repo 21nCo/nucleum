@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { paymentProductsList } from "../../../server/common/plan/paymentProducts";
 import {
   BILLING_PLAN_IDENTITIES,
-  createBillingCatalog
+  createBillingCatalog,
+  PRO_DODO_PRODUCTS
 } from "../../../services/account/src/billing/catalog/catalog";
 
 const intervals = {
@@ -50,8 +51,24 @@ describe("billing catalog", () => {
   it.each([
     { environment: "test_mode", key: "dodoTestProductId" },
     { environment: "live_mode", key: "dodoProductId" }
-  ] as const)("sells every legacy Dodo product once in $environment", ({ environment, key }) => {
-    expect(catalogRows(environment)).toEqual(legacyRows(key));
+  ] as const)("lists each legacy and configured Pro price once in $environment", ({ environment, key }) => {
+    const { monthly, yearly, firstYearCode } = PRO_DODO_PRODUCTS[environment];
+    const proProducts = [
+      { priceId: "nucleus_pro_monthly", interval: "month", productId: monthly },
+      { priceId: "nucleus_pro_yearly", interval: "year", productId: firstYearCode ? yearly : null }
+    ];
+    const expectedRows = legacyRows(key);
+    const prices = createBillingCatalog(environment).plans.flatMap((plan) => plan.prices);
+    for (const { priceId, interval, productId } of proProducts) {
+      const matches = prices.filter((price) => price.priceId === priceId);
+      if (productId) {
+        expectedRows.push([PlanType.NUCLEUS, Product.NUCLEUM, interval, "untagged", productId].join("|"));
+        expect(matches.map(({ providerProductId }) => providerProductId), priceId).toEqual([productId]);
+      } else {
+        expect(matches, priceId).toEqual([]);
+      }
+    }
+    expect(catalogRows(environment)).toEqual(expectedRows.sort(byText));
   });
 
   it("gives every price its own ID and every live product one price", () => {
@@ -60,10 +77,12 @@ describe("billing catalog", () => {
     expect(new Set(prices.map(({ providerProductId }) => providerProductId)).size).toBe(prices.length);
   });
 
-  it("renews only monthly prices and tags every other one", () => {
-    for (const { priceId, interval, kind, eligibility } of createBillingCatalog("live_mode").plans.flatMap((plan) => plan.prices)) {
-      expect(kind, priceId).toBe(interval === "month" ? "subscription" : "one_time");
-      expect(eligibility === undefined, priceId).toBe(interval === "month");
+  it.each(["test_mode", "live_mode"] as const)("renews only monthly and yearly Pro prices in %s", (environment) => {
+    for (const { priceId, interval, kind, eligibility } of createBillingCatalog(environment).plans.flatMap((plan) => plan.prices)) {
+      if (priceId === "nucleus_pro_yearly") expect(interval, priceId).toBe("year");
+      const renews = interval === "month" || priceId === "nucleus_pro_yearly";
+      expect(kind, priceId).toBe(renews ? "subscription" : "one_time");
+      expect(eligibility === undefined, priceId).toBe(renews);
     }
   });
 });
