@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "devroll.config.json"), "utf8"));
+const products = ["nucleum", "memotron", "pointron"];
+const instance = "000000000001";
+
+/** Creates a folder for one test and removes it afterwards. */
+function temporaryFolder(t) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "nucleum-devroll-addresses-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+/** Writes an executable shell script. */
+function writeCommand(folder, name, body) {
+  fs.writeFileSync(path.join(folder, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+}
+
+/** Runs a manifest process with stand-ins for npm and returns the environment its server would get. */
+function startedEnvironment(t, processName, profile, extra = {}) {
+  const spec = manifest.processes[processName];
+  const bin = temporaryFolder(t);
+  writeCommand(bin, "npm", 'exec "$TEST_NODE" -p "JSON.stringify({ arguments: process.argv.slice(1), env: process.env })" -- "$@"');
+  const offered = { ACCOUNT_LOCAL_HTTP_PORT: "18080", ...extra };
+  const allowed = Object.entries(offered).filter(([name]) => spec.envAllowlist.includes(name));
+  const result = spawnSync(spec.command[0], spec.command.slice(1), {
+    cwd: path.join(root, spec.cwd),
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,
+      TEST_NODE: process.execPath,
+      DEVFN_INSTANCE_ID: instance,
+      DEVFN_PROFILE: profile,
+      ...spec.env,
+      ...Object.fromEntries(allowed)
+    }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+/** Checks that the settings of an account service fit the pages and account hosts of one copy. */
+function assertCopySettings(settings, { selected = products, regions = ["insouth"] } = {}) {
+  const origins = settings.ACCOUNT_CORS_ORIGINS.split(",");
+  assert.equal(origins.length, selected.length);
+  const records = JSON.parse(settings.ACCOUNT_REGIONS_JSON);
+  assert.equal(records.length, selected.length * regions.length);
+  for (const product of selected) {
+    const origin = origins.find((item) => new RegExp(`^http://local\\.${product}-o-[0-9a-f]{20}\\.localhost:18080$`).test(item));
+    assert.ok(origin, `${product} page must be an allowed origin`);
+    const domain = new URL(origin).hostname.slice("local".length);
+    for (const region of regions) {
+      const host = `account-${region}-local${domain}`;
+      assert.deepEqual(records.find((record) => record.hosts.includes(host)), {
+        regionId: region,
+        authority: `http://${host}:18080`,
+        hosts: [host],
+        domain,
+        cookie: { domain }
+      });
+    }
+  }
+  assert.equal(settings.ACCOUNT_AUTHORITY, records[0].authority);
+  assert.equal(settings.ACCOUNT_COOKIE_DOMAIN, records[0].domain);
+  assert.match(settings.ACCOUNT_AUTHORITY, /account-insouth-local\.nucleum-o-/);
+  assert.equal(settings.AUTHFN_COOKIE_PREFIX, "nucleus_local");
+  assert.equal(settings.AUTHFN_COOKIE_SECURE, "false");
+}
+
+test("local-node gives the account service the addresses of its copy", (t) => {
+  const started = startedEnvironment(t, "account-insouth", "local-node");
+  assert.deepEqual(started.arguments, ["run", "dev:local"]);
+  assertCopySettings(started.env);
+});
+
+test("local-memory gives the account harness the addresses of its copy", (t) => {
+  const started = startedEnvironment(t, "account-memory-insouth", "local-memory");
+  assert.ok(started.arguments.includes("src/testing/serve-memory.ts"));
+  assertCopySettings(started.env);
+  assert.equal(started.env.ACCOUNT_MEMORY_AUTHORITY, started.env.ACCOUNT_AUTHORITY);
+});
+
+test("worktree-local-node allows only the Nucleum page of its copy", (t) => {
+  const started = startedEnvironment(t, "worktree-account", "worktree-local-node", { POSTGRES_PASSWORD: "test-password" });
+  assertCopySettings(started.env, { selected: ["nucleum"] });
+  assert.equal(started.env.POSTGRES_PASSWORD, undefined);
+});
+
+for (const profile of ["local-multi", "all"]) {
+  test(`${profile} gives every regional Worker the addresses of its copy`, async () => {
+    const { workerAddressArguments } = await import("../../services/account/scripts/worker-addresses.mjs");
+    for (const region of ["insouth", "useast", "euwest"]) {
+      const spec = manifest.processes[`account-worker-${region}`];
+      assert.ok(spec.envAllowlist.includes("ACCOUNT_LOCAL_HTTP_PORT"));
+      const args = workerAddressArguments({ DEVFN_INSTANCE_ID: instance, DEVFN_PROFILE: profile, ACCOUNT_LOCAL_HTTP_PORT: "18080" });
+      assert.deepEqual(args.filter((_, index) => index % 2 === 0), Array(args.length / 2).fill("--var"));
+      const settings = Object.fromEntries(args.filter((_, index) => index % 2 === 1).map((value) => {
+        const separator = value.indexOf(":");
+        return [value.slice(0, separator), value.slice(separator + 1)];
+      }));
+      assertCopySettings(settings, { regions: ["insouth", "useast", "euwest"] });
+    }
+    assert.deepEqual(workerAddressArguments({}), [], "outside Devroll the Workers keep their configured hosts");
+  });
+}
+
+for (const profile of ["local-node", "local-memory", "local-multi", "all"]) {
+  test(`${profile} gives the debug sink the page origins of its copy`, async () => {
+    const { debugSinkOrigins, localDebugSinkOrigins } = await import("../devroll-debug-sink.mjs");
+    const { accountSettings } = await import("../devroll-addresses.mjs");
+    const env = { DEVFN_INSTANCE_ID: instance, DEVFN_PROFILE: profile, ACCOUNT_LOCAL_HTTP_PORT: "18080" };
+    assert.ok(manifest.processes["debug-sink"].envAllowlist.includes("ACCOUNT_LOCAL_HTTP_PORT"));
+    assert.equal(debugSinkOrigins(env), accountSettings(env).ACCOUNT_CORS_ORIGINS);
+    assert.equal(debugSinkOrigins({ DEBUG_SINK_LOCAL_HTTPS_PORT: "18443" }), localDebugSinkOrigins("18443"));
+  });
+}
+
+test("the addresses differ between copies and follow the proxy port", async () => {
+  const { accountSettings } = await import("../devroll-addresses.mjs");
+  const settings = (id, port) => accountSettings({ DEVFN_INSTANCE_ID: id, DEVFN_PROFILE: "local-node", ACCOUNT_LOCAL_HTTP_PORT: port });
+  assert.notEqual(settings(instance, "18080").ACCOUNT_AUTHORITY, settings("000000000002", "18080").ACCOUNT_AUTHORITY);
+  assert.equal(new URL(settings(instance, "80").ACCOUNT_AUTHORITY).port, "");
+  assert.throws(() => settings(instance, "65536"), /ACCOUNT_LOCAL_HTTP_PORT/);
+});

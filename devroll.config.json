@@ -133,6 +133,7 @@
         "nucleum"
       ],
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ITERBAR",
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -239,6 +240,7 @@
         "VITE_ENV": "pre"
       },
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ITERBAR",
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -334,14 +336,9 @@
       "adapter": "command",
       "cwd": "services/account",
       "command": [
-        "npm",
-        "exec",
-        "--offline",
-        "--",
-        "tsx",
-        "watch",
-        "--env-file=.env.local",
-        "src/node.ts"
+        "node",
+        "scripts/devroll-local.mjs",
+        "serve:env-file"
       ],
       "ports": [
         "account-insouth"
@@ -352,6 +349,7 @@
       },
       "envAllowlist": [
         "ACCOUNT_EMAIL_LOCAL_DELIVERY",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "AUTHFN_TOTP_ENCRYPTION_KEY",
         "DATABASE_URL",
         "DATAFN_DATABASE_URL",
@@ -377,12 +375,9 @@
       "adapter": "command",
       "cwd": "services/account",
       "command": [
-        "npm",
-        "exec",
-        "--offline",
-        "--",
-        "tsx",
-        "src/testing/serve-memory.ts"
+        "node",
+        "scripts/devroll-local.mjs",
+        "serve:memory"
       ],
       "ports": [
         "account-insouth"
@@ -390,12 +385,10 @@
       "env": {
         "ACCOUNT_MEMORY_HOST": "127.0.0.1",
         "ACCOUNT_MEMORY_PORT": "{{env.ACCOUNT_INSOUTH_PORT}}",
-        "ACCOUNT_REGION_ID": "insouth",
-        "ACCOUNT_MEMORY_AUTHORITY": "https://account-insouth-local.nucleum.app",
-        "ACCOUNT_CORS_ORIGINS": "https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
+        "ACCOUNT_REGION_ID": "insouth"
       },
       "envAllowlist": [
-        "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ACCOUNT_MEMORY_RATE_LIMIT"
       ],
       "health": {
@@ -422,6 +415,7 @@
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -452,6 +446,7 @@
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -482,6 +477,7 @@
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -505,6 +501,7 @@
         "{{env.DEBUG_SINK_PORT}}"
       ],
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "DEBUG_SINK_LOCAL_HTTPS_PORT"
       ],
       "ports": [
