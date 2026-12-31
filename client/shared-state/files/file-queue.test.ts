@@ -7,6 +7,7 @@ import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createFileFnClient,
+  createUploadSessionEndedError,
   FileFnHttpError,
   type FileFnClient,
   type UploadArtifactInput,
@@ -449,7 +450,52 @@ describe("FileFn OPFS queue", () => {
     expect(opfs.list(QUEUE)).toEqual([]);
   });
 
-  it("replays a queued backup with a new key once the recorded version is confirmed missing", async () => {
+  it("advances a confirmed ended key once when two tabs receive the same confirmation", async () => {
+    installDevice();
+    const first = await openTab();
+    await enqueuePhoto(first);
+    const second = await openTab();
+    const ended = createUploadSessionEndedError("session-expired", "expired");
+    const immediate = createClient({ uploadError: ended });
+    const delayed = createClient({ uploadError: ended });
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    const upload = delayed.client.uploadFile;
+    delayed.client.uploadFile = (input) => {
+      const handle = upload(input);
+      return { ...handle, done: () => wait.then(() => handle.done()) };
+    };
+    const signal = new AbortController().signal;
+    const pending = second.replayFileQueue(QUEUE, delayed.client, signal);
+    await vi.waitFor(() => expect(delayed.uploads).toHaveLength(1));
+    await first.replayFileQueue(QUEUE, immediate.client, signal);
+    release();
+    await pending;
+
+    const key = `queued_${FILE_ID}:0`;
+    expect([
+      immediate.uploads[0].idempotencyKey,
+      delayed.uploads[0].idempotencyKey
+    ]).toEqual([key, key]);
+    const backup = await first.exportQueuedFiles(QUEUE, async () => null);
+    expect(backup.files).toEqual([
+      expect.objectContaining({ retryCount: 1 })
+    ]);
+    const resumed = createClient({ isImmediate: true });
+    await first.replayFileQueue(QUEUE, resumed.client, signal);
+    expect(resumed.uploads.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+      `queued_${FILE_ID}:1`
+    ]);
+  });
+
+  it.each([
+    { message: "Version not found", keepRecord: true },
+    { message: "File not found", keepRecord: true },
+    { message: "File not found", keepRecord: false }
+  ])("replays a queued backup after '$message' only while the record exists ($keepRecord)", async ({
+    message,
+    keepRecord
+  }) => {
     installDevice({ locks: createFakeLocks() });
     const tab = await openTab();
     await enqueuePhoto(tab);
@@ -482,18 +528,20 @@ describe("FileFn OPFS queue", () => {
         versionMissing
           ? Response.json(
               {
-                error: { code: "FILEFN_NOT_FOUND", message: "Version not found" }
+                error: { code: "FILEFN_NOT_FOUND", message }
               },
               { status: 404 }
             )
           : new Response(null, { status: 404 })
     );
+    let hasRecord = true;
+    const discard = vi.fn(async () => undefined);
     const references: QueuedFileReferences = {
       owner: AUTHORITY_A,
       isCurrent: () => true,
       sync: async () => true,
-      isReferenced: async (fileId) => fileId === FILE_ID,
-      discard: async () => undefined
+      isReferenced: async (fileId) => hasRecord && fileId === FILE_ID,
+      discard
     };
     const signal = new AbortController().signal;
     const replay = () =>
@@ -508,9 +556,13 @@ describe("FileFn OPFS queue", () => {
     expect(keys).toEqual([key, key]);
     expect(opfs.list(QUEUE)).toEqual([`queued_${FILE_ID}`]);
 
+    hasRecord = keepRecord;
     await replay();
-    expect(keys).toEqual([key, key, `queued_${FILE_ID}:1`]);
-    expect(versions).toEqual(["version-next"]);
+    expect(keys).toEqual(
+      keepRecord ? [key, key, `queued_${FILE_ID}:1`] : [key, key]
+    );
+    expect(versions).toEqual(keepRecord ? ["version-next"] : []);
+    expect(discard.mock.calls).toEqual(keepRecord ? [] : [[FILE_ID]]);
     expect(opfs.list(QUEUE)).not.toContain(`queued_${FILE_ID}`);
   });
 
