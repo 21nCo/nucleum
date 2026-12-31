@@ -9,6 +9,13 @@ import { resolveAccountCookiePrefix } from "@nucleum/client/runtime/account/netw
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import { OPFSStore } from "@filefn/client";
+import { createFakeLocks, createFakeOpfs } from "../../../tests/fixtures/opfs";
+import {
+  enqueueFile,
+  markQueuedFileCommitted,
+  resolveAccountFileQueueDir,
+  resolveQueuedFileUrl
+} from "./file-queue";
 
 const createdConfigs = vi.hoisted(() => [] as Array<Record<string, any>>);
 
@@ -25,7 +32,30 @@ vi.mock("@filefn/client", async (importOriginal) => {
   };
 });
 
-const { getFileFnClient } = await import("./filefn-client");
+const accountFileIds = vi.hoisted(() => new Map<string, Set<string>>());
+
+vi.mock("@nucleum/datafn/datafn.store", async () => {
+  const { get, writable } = await import("svelte/store");
+  const datafnRuntime = writable<{ namespace: string; remoteUrl: string } | null>(
+    null
+  );
+  return {
+    datafnRuntime,
+    datafn: {
+      currentNamespace: () => get(datafnRuntime)?.namespace,
+      file: {
+        query: async ({ filters: { fileId } }: { filters: { fileId: string } }) => ({
+          data: accountFileIds.get(get(datafnRuntime)?.namespace ?? "")?.has(fileId)
+            ? [{ fileId }]
+            : []
+        })
+      }
+    }
+  };
+});
+
+const { datafnRuntime } = await import("@nucleum/datafn/datafn.store");
+const { getFileFnClient, resolveFileQueueDirs } = await import("./filefn-client");
 
 const signedOut: UserAccount = {
   dataMode: UserDataMode.NONE,
@@ -55,124 +85,14 @@ function jsonResponse(body: unknown) {
   });
 }
 
-type FakeEntry = FakeDirectory | FakeFile;
-
-/** In-memory OPFS directory with the subset of the API the offline queue uses. */
-class FakeDirectory {
-  readonly kind = "directory";
-  readonly entries = new Map<string, FakeEntry>();
-  constructor(readonly name: string) {}
-
-  async getDirectoryHandle(name: string, options?: { create?: boolean }) {
-    let entry = this.entries.get(name);
-    if (!entry && options?.create) {
-      entry = new FakeDirectory(name);
-      this.entries.set(name, entry);
-    }
-    if (!(entry instanceof FakeDirectory)) {
-      throw new DOMException(name, "NotFoundError");
-    }
-    return entry;
-  }
-
-  async getFileHandle(name: string, options?: { create?: boolean }) {
-    let entry = this.entries.get(name);
-    if (!entry && options?.create) {
-      entry = new FakeFile(name);
-      this.entries.set(name, entry);
-    }
-    if (!(entry instanceof FakeFile)) {
-      throw new DOMException(name, "NotFoundError");
-    }
-    return entry;
-  }
-
-  async removeEntry(name: string) {
-    if (!this.entries.delete(name)) {
-      throw new DOMException(name, "NotFoundError");
-    }
-  }
-
-  async *values() {
-    yield* this.entries.values();
-  }
-}
-
-class FakeFile {
-  readonly kind = "file";
-  content: string | ArrayBuffer = "";
-  writes = 0;
-  reads = 0;
-  constructor(readonly name: string) {}
-
-  async createWritable() {
-    let written: string | ArrayBuffer = "";
-    return {
-      write: async (data: string | ArrayBuffer) => {
-        written = data;
-      },
-      close: async () => {
-        this.content = written;
-        this.writes += 1;
-      }
-    };
-  }
-
-  async getFile() {
-    this.reads += 1;
-    const content = this.content;
-    return {
-      text: async () =>
-        typeof content === "string"
-          ? content
-          : new TextDecoder().decode(content),
-      arrayBuffer: async () =>
-        typeof content === "string"
-          ? new TextEncoder().encode(content).buffer
-          : content
-    };
-  }
-}
-
-let opfsRoot: FakeDirectory;
-
-/** Returns the upload sessions fully staged in an account's offline queue. */
-function stagedSessions(userId: string) {
-  const queue = opfsRoot.entries.get(`filefn-pending-uploads-${userId}`);
-  if (!(queue instanceof FakeDirectory)) return [];
-  return [...queue.entries.values()]
-    .filter(
-      (entry): entry is FakeDirectory =>
-        entry instanceof FakeDirectory && entry.entries.has("metadata.json")
-    )
-    .map((entry) => entry.name);
-}
-
-/**
- * Returns the metadata and data files of a staged upload in an account's
- * queue. A replay attempt reads the data file once to send it and once more
- * to settle a failure.
- */
-function stagedFiles(userId: string, uploadSessionId: string) {
-  const queue = opfsRoot.entries.get(`filefn-pending-uploads-${userId}`);
-  const session =
-    queue instanceof FakeDirectory ? queue.entries.get(uploadSessionId) : null;
-  if (!(session instanceof FakeDirectory)) throw new Error("not staged");
-  const metadata = session.entries.get("metadata.json");
-  const data = session.entries.get("data.bin");
-  if (!(metadata instanceof FakeFile) || !(data instanceof FakeFile)) {
-    throw new Error("not staged");
-  }
-  return { metadata, data };
-}
+const opfs = createFakeOpfs();
 
 let onLine: ReturnType<typeof vi.spyOn>;
 
 function goOffline() {
-  opfsRoot = new FakeDirectory("");
   Object.defineProperty(navigator, "storage", {
     configurable: true,
-    value: { getDirectory: async () => opfsRoot }
+    value: { getDirectory: opfs.getDirectory }
   });
   onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   vi.stubGlobal(
@@ -197,89 +117,57 @@ function reconnect() {
   window.dispatchEvent(new Event("online"));
 }
 
-/**
- * Serves single-part uploads and returns the request URLs of each upload
- * session the account service initialized. Initialization answers once the
- * given gate opens.
- */
-function serveUploads(initGate: Promise<void> = Promise.resolve()) {
-  const inits: string[] = [];
-  let fileId = "";
-  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url.endsWith("/files/upload/init")) {
-      inits.push(url);
-      fileId = JSON.parse(String(init?.body)).fileId;
-      await initGate;
-      return jsonResponse({
-        uploadSessionId: "server-session",
-        totalParts: 1,
-        chunkSizeBytes: 5
-      });
-    }
-    if (url.endsWith("/parts/1/sign")) {
-      return jsonResponse({ url: "/upload/server-session/parts/1/data" });
-    }
-    if (url.endsWith("/parts/1/data")) {
-      return jsonResponse({ etag: "etag-1", recorded: true });
-    }
-    if (url.endsWith("/upload/server-session/complete")) {
-      return jsonResponse({ fileId });
-    }
-    return new Response(null, { status: 404 });
+/** Stages an account file with the reference it would reopen from DataFn. */
+async function stageAccountFile(userId: string, fileId = "file_reloaded") {
+  const dir = resolveAccountFileQueueDir(userId);
+  const namespace = `user:${userId}`;
+  const references = accountFileIds.get(namespace) ?? new Set<string>();
+  references.add(fileId);
+  accountFileIds.set(namespace, references);
+  await enqueueFile(dir, {
+    fileId,
+    fileName: "staged.txt",
+    contentType: "text/plain",
+    blob: textFile("staged.txt")
   });
-  return inits;
+  await markQueuedFileCommitted(dir, fileId);
+  return fileId;
 }
 
-/** Stages an upload into an account's queue while offline. */
-async function stageOffline(userId: string) {
-  const client = await getFileFnClient();
-  const handle = client!.uploadFile({
-    policy: "attachment",
-    file: textFile("staged.txt")
-  });
-  await vi.waitFor(() => expect(stagedSessions(userId)).toHaveLength(1));
-  return handle;
+/** The durable entries of an account's Nucleum queue. */
+function accountEntries(userId: string) {
+  return opfs.list(resolveAccountFileQueueDir(userId))
+    .filter((name) => name.startsWith("queued_"));
 }
 
-/**
- * Installs exclusive in-memory Web Locks shared by every tab of a test and
- * returns the number of lock requests still waiting.
- */
+function bindRecords(userId: string, region: string) {
+  datafnRuntime.set({
+    namespace: `user:${userId}`,
+    remoteUrl: `https://account-${region}-dev.nucleum.app/datafn`
+  } as NonNullable<Parameters<typeof datafnRuntime.set>[0]>);
+}
+
+function holdRequest() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
 function installWebLocks() {
-  const tails = new Map<string, Promise<void>>();
-  let waiting = 0;
-  const request = (
-    name: string,
-    options: { signal?: AbortSignal },
-    callback: () => unknown
-  ) => {
-    const previous = tails.get(name) ?? Promise.resolve();
-    let release!: () => void;
-    tails.set(name, new Promise<void>((resolve) => (release = resolve)));
-    waiting += 1;
-    return new Promise((resolve, reject) => {
-      const { signal } = options;
-      const onAbort = () => reject(signal?.reason);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      void previous.then(async () => {
-        signal?.removeEventListener("abort", onAbort);
-        waiting -= 1;
-        if (signal?.aborted) return release();
-        try {
-          resolve(await callback());
-        } catch (error) {
-          reject(error);
-        } finally {
-          release();
-        }
-      });
-    });
-  };
+  const locks = createFakeLocks();
+  const passes: Promise<unknown>[] = [];
   Object.defineProperty(navigator, "locks", {
     configurable: true,
-    value: { request }
+    value: {
+      ...locks,
+      request: (...args: Parameters<LockManager["request"]>) => {
+        const pass = locks.request(...args);
+        if (args[0].startsWith("nucleum-file-queue-replay:")) passes.push(pass);
+        return pass;
+      }
+    }
   });
-  return () => waiting;
+  return passes;
 }
 
 const tabs: Array<{ account: typeof account }> = [];
@@ -297,30 +185,33 @@ async function openTab() {
 }
 
 /**
- * Serves single-part uploads like the FileFn server: every upload session
- * request opens a new session, and completing a session records one file
- * version. Each initialization answers once the gate opens, or fails when
- * aborted.
+ * Serves single-part uploads keyed per authority and records which sessions
+ * completed. A lost init response leaves its session available for replay.
  */
 function serveUploadSessions(initGate: Promise<void> = Promise.resolve()) {
   const inits: string[] = [];
+  const keys: (string | null)[] = [];
+  const sessions = new Map<string, { id: string; fileId: string }>();
   const versions = new Set<string>();
-  let fileId = "";
+  const files = new Set<string>();
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/files/upload/init")) {
+      const key = new Headers(init?.headers).get("x-idempotency-key");
+      const scope = `${url}:${key ?? inits.length}`;
+      const fileId = JSON.parse(String(init?.body)).fileId;
+      const session = sessions.get(scope) ?? { id: `session-${sessions.size + 1}`, fileId };
+      sessions.set(scope, session);
       inits.push(url);
-      fileId = JSON.parse(String(init?.body)).fileId;
-      const session = `session-${inits.length}`;
+      keys.push(key);
       await Promise.race([
         initGate,
-        new Promise((_resolve, reject) =>
-          init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason)
-          )
+        new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
         )
       ]);
       return jsonResponse({
-        uploadSessionId: session,
+        uploadSessionId: session.id,
+        status: "pending",
         totalParts: 1,
         chunkSizeBytes: 5
       });
@@ -333,12 +224,14 @@ function serveUploadSessions(initGate: Promise<void> = Promise.resolve()) {
       return jsonResponse({ etag: "etag-1", recorded: true });
     }
     if (url.endsWith(`/upload/${session}/complete`)) {
+      const stored = [...sessions.values()].find(({ id }) => id === session)!;
       versions.add(session);
-      return jsonResponse({ fileId });
+      files.add(stored.fileId);
+      return jsonResponse({ fileId: stored.fileId, versionId: `version-${session}` });
     }
     return new Response(null, { status: 404 });
   });
-  return { inits, versions };
+  return { inits, keys, versions, files };
 }
 
 /** Stages an upload into an account's queue as a previous page load did. */
@@ -365,6 +258,8 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", ACCOUNT_URL_TEMPLATE);
   csrfCookie = `${resolveAccountCookiePrefix("insouth")}.csrf`;
+  opfs.clear();
+  accountFileIds.clear();
   createdConfigs.length = 0;
   fetchMock = vi.fn(async () => jsonResponse({ fileId: "file-1" }));
   vi.stubGlobal("fetch", fetchMock);
@@ -374,6 +269,7 @@ beforeEach(() => {
 afterEach(async () => {
   account.set(signedOut);
   for (const tab of tabs.splice(0)) tab.account.set(signedOut);
+  datafnRuntime.set(null);
   Reflect.deleteProperty(navigator, "locks");
   document.cookie = `${csrfCookie}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
   await clientStorage.remove(ClientStorageKey.REGION);
@@ -384,6 +280,42 @@ afterEach(async () => {
 });
 
 describe("FileFn client runtime", () => {
+  it("leaves both accounts' legacy queue bytes and metadata untouched at startup and sign-out", async () => {
+    goOffline();
+    onLine.mockReturnValue(true);
+    await stageBeforeReload("user-a");
+    await stageBeforeReload("user-b");
+    const users = ["user-a", "user-b"];
+    const snapshot = () => users.map((userId) => {
+      const dir = `filefn-pending-uploads-${userId}`;
+      const entry = "offline_reloaded";
+      return {
+        entries: opfs.list(dir),
+        metadata: opfs.read(dir, entry, "metadata.json"),
+        bytes: opfs.read(dir, entry, "data.bin")
+      };
+    });
+    const before = snapshot();
+    for (const entry of before) {
+      expect(entry.entries).toEqual(["offline_reloaded"]);
+      expect(entry.metadata?.byteLength).toBeGreaterThan(0);
+      expect(new TextDecoder().decode(entry.bytes)).toBe("hello");
+    }
+
+    account.set(cloudAccount("user-a", "useast"));
+    const client = await getFileFnClient();
+    expect(createdConfigs[0].offline).toEqual({ enabled: false });
+    await expect(
+      client!.getPendingLocalDescriptor("file_reloaded")
+    ).resolves.toBeNull();
+    expect(snapshot()).toEqual(before);
+
+    account.set(signedOut);
+    expect(await getFileFnClient()).toBeNull();
+    expect(snapshot()).toEqual(before);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("creates one client per account on the regional authority with the AuthFn cookie and CSRF transport", async () => {
     account.set(cloudAccount("user-a", "useast"));
 
@@ -394,7 +326,7 @@ describe("FileFn client runtime", () => {
     expect(createdConfigs[0]).toMatchObject({
       baseUrl: "https://account-useast-dev.nucleum.app/files",
       credentials: "include",
-      offline: { enabled: true, opfsDir: "filefn-pending-uploads-user-a" }
+      offline: { enabled: false }
     });
 
     await client!.getFile("file-1");
@@ -437,7 +369,7 @@ describe("FileFn client runtime", () => {
     expect(createdConfigs).toHaveLength(2);
     expect(createdConfigs[1]).toMatchObject({
       baseUrl: "https://account-euwest-dev.nucleum.app/files",
-      offline: { enabled: true, opfsDir: "filefn-pending-uploads-user-a" }
+      offline: { enabled: false }
     });
     await expect(previous!.getFile("file-1")).rejects.toMatchObject({
       name: "AbortError"
@@ -477,40 +409,58 @@ describe("FileFn client runtime", () => {
     expect(await getFileFnClient()).toBeNull();
   });
 
-  it("gives the next signed-in account its own client and offline queue", async () => {
+  it("gives each signed-in account only its own client and queue", async () => {
+    goOffline();
+    const a = await stageAccountFile("user-a", "file_accountA");
+    const b = await stageAccountFile("user-b", "file_accountB");
+    const { inits, files } = serveUploadSessions();
+
     account.set(cloudAccount("user-a", "useast"));
     const first = await getFileFnClient();
-    account.set(signedOut);
-    account.set(cloudAccount("user-b", "useast"));
+    const firstDirs = resolveFileQueueDirs();
+    expect(firstDirs[0]).toBe("nucleum-file-queue-account-user-a");
+    expect(await resolveQueuedFileUrl(firstDirs, b, "full")).toBeNull();
+    expect(await resolveQueuedFileUrl(firstDirs, a, "full")).toBe("blob:staged");
+    bindRecords("user-a", "useast");
+    reconnect();
+    await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
+    expect(inits).toHaveLength(1);
+    expect(files).toEqual(new Set([a]));
+    expect(accountEntries("user-b")).toEqual([`queued_${b}`]);
 
+    account.set(signedOut);
+    onLine.mockReturnValue(false);
+    account.set(cloudAccount("user-b", "useast"));
     const second = await getFileFnClient();
     expect(second).not.toBe(first);
-    expect(createdConfigs.map((config) => config.offline.opfsDir)).toEqual([
-      "filefn-pending-uploads-user-a",
-      "filefn-pending-uploads-user-b"
-    ]);
+    const secondDirs = resolveFileQueueDirs();
+    expect(secondDirs[0]).toBe("nucleum-file-queue-account-user-b");
+    expect(await resolveQueuedFileUrl(secondDirs, a, "full")).toBeNull();
+    expect(await resolveQueuedFileUrl(secondDirs, b, "full")).toBe("blob:staged");
+    bindRecords("user-b", "useast");
+    await stageAccountFile("user-a", a);
+    reconnect();
+    await vi.waitFor(() => expect(accountEntries("user-b")).toEqual([]));
+    expect(files).toEqual(new Set([a, b]));
+    expect(inits).toHaveLength(2);
+    expect(accountEntries("user-a")).toEqual([`queued_${a}`]);
   });
 
-  it("fences every method of a torn-down client that used its offline queue and keeps the staged upload for the account", async () => {
+  it("fences the signed-out client and keeps the account's queued file", async () => {
     goOffline();
+    const fileId = await stageAccountFile("user-a");
+    const staged = { fileId };
     account.set(cloudAccount("user-a", "useast"));
     const client = await getFileFnClient();
-    const staged = client!.uploadFile({
-      policy: "attachment",
-      file: textFile("staged.txt")
-    });
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toHaveLength(1));
-    const done = staged.done();
 
     account.set(signedOut);
 
-    await expect(done).rejects.toMatchObject({ name: "AbortError" });
-    staged.abort();
     const late = client!.uploadFile({
       policy: "attachment",
       file: textFile("late.txt")
     });
     await expect(late.done()).rejects.toMatchObject({ name: "AbortError" });
+    late.abort();
     await expect(
       client!.getPendingLocalDescriptor(staged.fileId)
     ).rejects.toMatchObject({ name: "AbortError" });
@@ -524,38 +474,43 @@ describe("FileFn client runtime", () => {
     await expect(client!.deleteFile(staged.fileId)).rejects.toMatchObject({
       name: "AbortError"
     });
-    expect(stagedSessions("user-a")).toEqual([staged.uploadSessionId]);
+    await expect(
+      client!.downloadDescriptor(fileId)
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(() => client!.getOfflineQueue()).toThrow(
+      expect.objectContaining({ name: "AbortError" })
+    );
+    expect(() => client!.createOfflineSync()).toThrow(
+      expect.objectContaining({ name: "AbortError" })
+    );
     expect(fetchMock).not.toHaveBeenCalled();
 
     account.set(cloudAccount("user-a", "useast"));
     const next = await getFileFnClient();
-    await expect(
-      next!.getPendingLocalDescriptor(staged.fileId)
-    ).resolves.toMatchObject({
-      fileId: staged.fileId,
-      uploadSessionId: staged.uploadSessionId,
-      state: "pending-local"
-    });
+    expect(() => next!.getOfflineQueue()).toThrow(
+      expect.objectContaining({ code: "FILEFN_OFFLINE_DISABLED" })
+    );
+    expect(accountEntries("user-a")).toEqual([`queued_${fileId}`]);
+    expect(await resolveQueuedFileUrl(resolveFileQueueDirs(), fileId, "full")).toBe("blob:staged");
   });
 
-  it("settles done() with an AbortError when the client is torn down during offline staging", async () => {
+  it("settles done() with an AbortError when the client is torn down during upload preparation", async () => {
     goOffline();
+    onLine.mockReturnValue(true);
+    const fileId = await stageAccountFile("user-a");
     account.set(cloudAccount("user-a", "useast"));
     const client = await getFileFnClient();
-    let releaseStaging!: () => void;
-    const stagingHeld = new Promise<void>((resolve) => {
-      releaseStaging = resolve;
-    });
-    let stagingStarted = false;
+    const preparing = holdRequest();
+    const started = holdRequest();
     const handle = client!.uploadFile({
       policy: "attachment",
-      file: textFile("staging.txt"),
+      file: textFile("preparing.txt"),
       preprocessors: [
         {
-          name: "hold-staging",
+          name: "hold-preparation",
           matches: async () => {
-            stagingStarted = true;
-            await stagingHeld;
+            started.release();
+            await preparing.promise;
             return false;
           },
           process: async (context) => ({ file: context.file })
@@ -563,15 +518,14 @@ describe("FileFn client runtime", () => {
       ]
     });
     const done = handle.done();
-    await vi.waitFor(() => expect(stagingStarted).toBe(true));
+    await started.promise;
 
     account.set(cloudAccount("user-a", "euwest"));
 
     await expect(done).rejects.toMatchObject({ name: "AbortError" });
-    releaseStaging();
-    await vi.waitFor(() =>
-      expect(stagedSessions("user-a")).toEqual([handle.uploadSessionId])
-    );
+    preparing.release();
+    handle.abort();
+    expect(accountEntries("user-a")).toEqual([`queued_${fileId}`]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -618,79 +572,58 @@ describe("FileFn client runtime", () => {
 
   it("replays uploads staged before a reload when the account's client is created online", async () => {
     goOffline();
+    const fileId = await stageAccountFile("user-a");
     onLine.mockReturnValue(true);
-    const inits = serveUploads();
-    await new OPFSStore({
-      rootDir: "filefn-pending-uploads-user-a"
-    }).stagePendingUpload({
-      uploadSessionId: "offline_reloaded",
-      fileId: "file_reloaded",
-      policy: "attachment",
-      fileName: "reloaded.txt",
-      size: 5,
-      mimeType: "text/plain",
-      fileData: new TextEncoder().encode("hello").buffer,
-      createdAt: new Date(0).toISOString(),
-      retryCount: 0
-    });
+    const { inits, files } = serveUploadSessions();
 
+    bindRecords("user-a", "useast");
     account.set(cloudAccount("user-a", "useast"));
     await getFileFnClient();
 
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toEqual([]));
+    await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
     expect(inits).toEqual([
       "https://account-useast-dev.nucleum.app/files/upload/init"
     ]);
+    expect(files).toEqual(new Set([fileId]));
   });
 
   it("leaves the staged upload untouched on reconnect after sign-out and replays it once on re-sign-in", async () => {
     goOffline();
+    const fileId = await stageAccountFile("user-a");
+    bindRecords("user-a", "useast");
     account.set(cloudAccount("user-a", "useast"));
-    const staged = await stageOffline("user-a");
-    const { metadata, data } = stagedFiles("user-a", staged.uploadSessionId);
-    const stagedContent = metadata.content;
-    const inits = serveUploads();
+    await getFileFnClient();
+    const { inits } = serveUploadSessions();
 
     account.set(signedOut);
     reconnect();
-    await vi.waitFor(() => expect(data.reads).toBe(2));
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(stagedSessions("user-a")).toEqual([staged.uploadSessionId]);
-    expect(metadata.content).toBe(stagedContent);
-    expect(JSON.parse(String(metadata.content)).retryCount).toBe(0);
+    expect(accountEntries("user-a")).toEqual([`queued_${fileId}`]);
 
     account.set(cloudAccount("user-a", "useast"));
     await getFileFnClient();
 
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toEqual([]));
+    await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
     expect(inits).toEqual([
       "https://account-useast-dev.nucleum.app/files/upload/init"
     ]);
-    expect(metadata.writes).toBe(1);
   });
 
-  it("replays a staged upload once, through the current client only, on reconnect after a region switch", async () => {
+  it("replays an unsent staged upload once, through the current client only, on reconnect after a region switch", async () => {
     goOffline();
+    await stageAccountFile("user-a");
+    bindRecords("user-a", "useast");
     account.set(cloudAccount("user-a", "useast"));
-    const staged = await stageOffline("user-a");
-    const { metadata, data } = stagedFiles("user-a", staged.uploadSessionId);
+    await getFileFnClient();
+    bindRecords("user-a", "euwest");
     account.set(cloudAccount("user-a", "euwest"));
     await getFileFnClient();
-    let openInitGate!: () => void;
-    const inits = serveUploads(
-      new Promise<void>((resolve) => {
-        openInitGate = resolve;
-      })
-    );
+    const { inits } = serveUploadSessions();
 
     reconnect();
-    await vi.waitFor(() => expect(inits).toHaveLength(1));
-    await vi.waitFor(() => expect(data.reads).toBe(3));
-    expect(JSON.parse(String(metadata.content)).retryCount).toBe(0);
-    openInitGate();
 
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toEqual([]));
+    await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
     expect(inits).toEqual([
       "https://account-euwest-dev.nucleum.app/files/upload/init"
     ]);
@@ -699,68 +632,80 @@ describe("FileFn client runtime", () => {
         String(url).startsWith("https://account-euwest-dev.nucleum.app/")
       )
     ).toBe(true);
-    expect(metadata.writes).toBe(1);
-    expect(JSON.parse(String(metadata.content)).retryCount).toBe(0);
   });
 
   it("replays a staged upload in one tab only, however often another tab of the account recreates its client", async () => {
     installWebLocks();
     goOffline();
+    await stageAccountFile("user-a");
+    bindRecords("user-a", "useast");
     account.set(cloudAccount("user-a", "useast"));
-    const staged = await stageOffline("user-a");
-    const { metadata, data } = stagedFiles("user-a", staged.uploadSessionId);
+    await getFileFnClient();
     const other = await openTab();
     for (const region of ["euwest", "insouth", "euwest", "insouth"]) {
       other.account.set(cloudAccount("user-a", region));
       await other.getFileFnClient();
     }
+    other.account.set(cloudAccount("user-a", "useast"));
+    await other.getFileFnClient();
     const { inits, versions } = serveUploadSessions();
 
     reconnect();
 
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toEqual([]));
+    await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
     expect(inits).toEqual([
       "https://account-useast-dev.nucleum.app/files/upload/init"
     ]);
     expect(versions.size).toBe(1);
-    expect(data.reads).toBe(1);
-    expect(metadata.writes).toBe(1);
   });
 
-  it("hands the replay to the account's other tab when the replaying client is torn down mid-upload", async () => {
-    const waitingLocks = installWebLocks();
-    goOffline();
-    onLine.mockReturnValue(true);
-    await stageBeforeReload("user-a");
-    const { metadata } = stagedFiles("user-a", "offline_reloaded");
-    let openInitGate!: () => void;
-    const { inits, versions } = serveUploadSessions(
-      new Promise<void>((resolve) => {
-        openInitGate = resolve;
-      })
-    );
-    account.set(cloudAccount("user-a", "useast"));
-    await getFileFnClient();
-    await vi.waitFor(() => expect(inits).toHaveLength(1));
-    const other = await openTab();
-    other.account.set(cloudAccount("user-a", "euwest"));
-    await other.getFileFnClient();
-    await vi.waitFor(() => expect(waitingLocks()).toBe(1));
-    expect(inits).toHaveLength(1);
+  it.each(["useast", "euwest"])(
+    "hands the replay off after teardown only to a tab at the first authority (second tab: %s)",
+    async (otherRegion) => {
+      const passes = installWebLocks();
+      goOffline();
+      const fileId = await stageAccountFile("user-a");
+      bindRecords("user-a", "useast");
+      onLine.mockReturnValue(true);
+      const hold = holdRequest();
+      const { inits, keys, versions, files } = serveUploadSessions(hold.promise);
+      account.set(cloudAccount("user-a", "useast"));
+      await getFileFnClient();
+      await vi.waitFor(() => expect(inits).toHaveLength(1));
+      const other = await openTab();
+      other.account.set(cloudAccount("user-a", otherRegion));
+      await other.getFileFnClient();
+      expect(inits).toHaveLength(1);
 
-    account.set(signedOut);
+      account.set(signedOut);
 
-    await vi.waitFor(() => expect(inits).toHaveLength(2));
-    expect(JSON.parse(String(metadata.content)).retryCount).toBe(0);
-    openInitGate();
-    await vi.waitFor(() => expect(stagedSessions("user-a")).toEqual([]));
-    expect(inits).toEqual([
-      "https://account-useast-dev.nucleum.app/files/upload/init",
-      "https://account-euwest-dev.nucleum.app/files/upload/init"
-    ]);
-    expect(versions).toEqual(new Set(["session-2"]));
-    expect(metadata.writes).toBe(1);
-  });
+      if (otherRegion === "euwest") {
+        const priorPasses = passes.length;
+        bindRecords("user-a", "euwest");
+        await vi.waitFor(() => expect(passes.length).toBeGreaterThan(priorPasses));
+        await passes[priorPasses];
+        expect(inits).toEqual([
+          "https://account-useast-dev.nucleum.app/files/upload/init"
+        ]);
+        expect(accountEntries("user-a")).toEqual([`queued_${fileId}`]);
+        expect(files.size).toBe(0);
+        other.account.set(cloudAccount("user-a", "useast"));
+        bindRecords("user-a", "useast");
+        await other.getFileFnClient();
+      }
+
+      await vi.waitFor(() => expect(inits).toHaveLength(2));
+      hold.release();
+      await vi.waitFor(() => expect(accountEntries("user-a")).toEqual([]));
+      expect(inits).toEqual([
+        "https://account-useast-dev.nucleum.app/files/upload/init",
+        "https://account-useast-dev.nucleum.app/files/upload/init"
+      ]);
+      expect(keys).toEqual([`queued_${fileId}:0`, `queued_${fileId}:0`]);
+      expect(versions).toEqual(new Set(["session-1"]));
+      expect(files).toEqual(new Set([fileId]));
+    }
+  );
 
   it("does not hand out a client whose account signed out during creation", async () => {
     account.set(cloudAccount("user-a", "useast"));

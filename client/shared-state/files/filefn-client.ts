@@ -31,9 +31,6 @@ import {
 } from "@nucleum/shared-state/files/file-queue";
 import { get } from "svelte/store";
 
-const FILEFN_OFFLINE_DIR_PREFIX = "filefn-pending-uploads";
-const OFFLINE_REPLAY_START_FILE_ID = "";
-const OFFLINE_REPLAY_LOCK_PREFIX = "filefn-offline-replay";
 const PENDING_DELETE_DIR_PREFIX = "filefn-pending-deletes";
 
 readOfflineModeWith(() => get(context).isInOfflineMode === true);
@@ -112,14 +109,6 @@ export function resolveFileFnBaseUrl(region: string): string {
 }
 
 /**
- * Returns the OPFS directory of an account's offline upload queue, so staged
- * uploads are only replayed by a client of the account that staged them.
- */
-export function resolveFileFnOfflineDir(userId: string): string {
-  return `${FILEFN_OFFLINE_DIR_PREFIX}-${encodeURIComponent(userId)}`;
-}
-
-/**
  * Returns the FileFn client of the signed-in cloud account, or null when no
  * cloud account is signed in. The first call binds the client to the account
  * state. A client belongs to one account and one effective FileFn authority:
@@ -127,34 +116,9 @@ export function resolveFileFnOfflineDir(userId: string): string {
  * change of that authority, seen on an account change or the next call,
  * recreates the client, and sign-out tears it down.
  *
- * Creating a client starts the replay of the account's offline queue in the
- * one tab that holds the account's replay lock (Web Locks): staged uploads are
- * sent now when online and on every later `online` event. A client in another
- * tab waits for the lock and starts its replay once the holder is torn down or
- * its tab closes.
- *
- * Known limit (owner amendment 2026-11-14, deferred to TIDY-544 and FILE-15):
- * the lock covers only this startup replay. @filefn/client 0.3.0 also starts
- * its replay on the first use of the offline queue (an offline upload, a
- * pending local descriptor or a local render), so a tab that waits for the
- * lock replays outside it once it uses the queue, and without Web Locks every
- * client replays. Delivery then stays at least once, as in @filefn/client
- * 0.3.0: two tabs replaying one staged upload can create two upload sessions.
- *
- * Teardown aborts the client's in-flight requests, rejects every later call
- * with an AbortError before it does any work, and rejects the pending `done()`
- * of every upload handle the client returned. Uploads already staged, or being
- * staged, in the account's offline queue stay there for the account's next
- * client to replay; a handle's `abort()` after teardown does not delete them.
- *
- * Known limit: @filefn/client 0.3.0 has no dispose and cannot restart the
- * replay of an existing OfflineSync, so every client that started its replay
- * keeps its window `online` listener after teardown. On a reconnect it reads
- * each staged upload, reaches only the torn-down transport, which rejects with
- * an AbortError before any request, and leaves the upload unchanged, without
- * spending a retry, for the current client. A tab adds one such listener per
- * client it created while holding the replay lock, and none while another tab
- * holds it. Removing them needs an SDK dispose (TIDY-553).
+ * Creating a client schedules replay of Nucleum's account queue once the
+ * account is authorized and DataFn is ready. Teardown aborts the client's
+ * in-flight requests and fences subsequent calls and upload handles.
  */
 export async function getFileFnClient(): Promise<FileFnClient | null> {
   syncWithAccount();
@@ -172,8 +136,8 @@ export async function getFileFnClient(): Promise<FileFnClient | null> {
  * (see getFileFnClient); signing out tears the client down. Tabs started
  * together share the queue as described in replayFileQueue.
  *
- * A client bound this way sends nothing (no offline replay, queue replay or
- * pending delete) until its replay is authorized (see isReplayAuthorized):
+ * A client bound this way sends no queued upload or pending delete until
+ * its replay is authorized (see isReplayAuthorized):
  * `liveSession` is the account and region a live session establishes. Without
  * it (a cached cloud session restored offline) an earlier live confirmation no
  * longer counts (see stopAccountUploadReplay), and the client is bound and
@@ -507,16 +471,10 @@ async function createAccountFileFnClient(
   teardown: AbortSignal
 ): Promise<FileFnClient> {
   const sent = new Map<string, number>();
-  const client = await createSdkClient(
-    baseUrl,
-    teardown,
-    { enabled: true, opfsDir: resolveFileFnOfflineDir(userId) },
-    { sent }
-  );
+  const client = await createSdkClient(baseUrl, teardown, { sent });
   const guarded = guardFileFnClient(client, teardown);
   countSentRequests(guarded, sent);
   whenReplayAuthorized(userId, baseUrl, teardown, () => {
-    startOfflineReplayWhenOwner(userId, client, teardown);
     startFileQueueReplay(userId, baseUrl, guarded, teardown);
     const drain = () =>
       void drainAccountPendingDeletes(userId, baseUrl, guarded, teardown).catch(
@@ -791,7 +749,6 @@ export async function uploadQueuedFiles(): Promise<void> {
 async function createSdkClient(
   baseUrl: string,
   teardown: AbortSignal,
-  offline: { enabled: boolean; opfsDir?: string },
   dispatch: DispatchGate = {}
 ): Promise<FileFnClient> {
   const transport = await createNucleumAuthFnTransportAuth();
@@ -805,57 +762,9 @@ async function createSdkClient(
         new Headers((await transport.getRequestHeaders?.()) ?? undefined)
       );
     },
-    offline,
+    offline: { enabled: false },
     preprocessing: { heic: { enabled: false } }
   });
-}
-
-/**
- * Starts the client's offline queue replay once its tab holds the account's
- * replay lock, and holds the lock until the client is torn down, so one tab
- * replays the shared queue at a time and the next waiting client takes over.
- * Without Web Locks every client replays (at least once, see
- * getFileFnClient).
- */
-function startOfflineReplayWhenOwner(
-  userId: string,
-  client: FileFnClient,
-  teardown: AbortSignal
-) {
-  const locks: LockManager | undefined = globalThis.navigator?.locks;
-  if (!locks) {
-    startOfflineReplay(client);
-    return;
-  }
-  const lockName = `${OFFLINE_REPLAY_LOCK_PREFIX}:${resolveFileFnOfflineDir(userId)}`;
-  locks
-    .request(lockName, { signal: teardown }, () => {
-      if (teardown.aborted) return;
-      startOfflineReplay(client);
-      return new Promise<void>((resolve) => {
-        teardown.addEventListener("abort", () => resolve(), { once: true });
-      });
-    })
-    .catch((error: unknown) => {
-      if (!teardown.aborted) {
-        logger.error({ at: "filefn.client.replay", error });
-      }
-    });
-}
-
-/**
- * Starts the client's offline queue replay. @filefn/client 0.3.0 creates and
- * starts its OfflineSync only on the first use of the offline queue, so this
- * makes that first use with a local lookup that matches no staged upload and
- * sends no request. Later uses reuse the same OfflineSync, so a client never
- * runs two replays.
- */
-function startOfflineReplay(client: FileFnClient) {
-  client
-    .getPendingLocalDescriptor(OFFLINE_REPLAY_START_FILE_ID)
-    .catch((error: unknown) => {
-      logger.error({ at: "filefn.client.replay", error });
-    });
 }
 
 function createTeardownError() {
@@ -1203,7 +1112,6 @@ async function drainAccountPendingDeletes(
             await createSdkClient(
               authority,
               teardown,
-              { enabled: false },
               { isDispatchAllowed: () => isReplayAuthorized(userId, authority) }
             ),
             teardown
@@ -1346,7 +1254,6 @@ async function replayPendingDeletes(
         checkedClient ??= createSdkClient(
           baseUrl,
           teardown,
-          { enabled: false },
           { isDispatchAllowed: () => isSendable() && isFresh() }
         ).then((created) => guardFileFnClient(created, teardown));
         sender = await checkedClient;
@@ -1383,7 +1290,7 @@ function untilTornDown<T>(promise: Promise<T>, teardown: AbortSignal) {
 
 /**
  * Fences a handle by the client teardown: `done()` rejects at teardown, and
- * `abort()` after teardown leaves an offline-staged upload in the queue.
+ * a later `abort()` cannot send a request.
  */
 function guardUploadHandle<T extends UploadHandle>(
   handle: T,
@@ -1424,8 +1331,7 @@ function createTornDownHandle(fileId?: string): UploadHandle {
 }
 
 /**
- * Wraps a FileFn client so that after teardown no method reaches the network,
- * the offline queue or its staged bytes.
+ * Fences FileFn operations by the lifetime of their account client.
  */
 function guardFileFnClient(
   client: FileFnClient,
@@ -1458,13 +1364,26 @@ function guardFileFnClient(
     listArtifacts: (fileId) => guard(() => client.listArtifacts(fileId)),
     downloadUrl: (fileId, options) =>
       guard(() => client.downloadUrl(fileId, options)),
+    downloadDescriptor: (fileId, options) =>
+      guard(() => client.downloadDescriptor(fileId, options)),
     downloadArtifact: (fileId, artifactId) =>
       guard(() => client.downloadArtifact(fileId, artifactId)),
     uploadArtifact: (input) => guard(() => client.uploadArtifact(input)),
     resolveRenderable: (input) => guard(() => client.resolveRenderable(input)),
     deleteFile: (fileId) => guard(() => client.deleteFile(fileId)),
     getPendingLocalDescriptor: (fileId) =>
-      guard(() => client.getPendingLocalDescriptor(fileId))
+      guard(() => client.getPendingLocalDescriptor(fileId)),
+    getOfflineQueue: () => {
+      teardown.throwIfAborted();
+      return client.getOfflineQueue();
+    },
+    createOfflineSync: (options) => {
+      teardown.throwIfAborted();
+      return client.createOfflineSync(options);
+    },
+    dispose: () => {
+      if (!teardown.aborted) client.dispose();
+    }
   };
   return guarded;
 }
@@ -1481,10 +1400,9 @@ interface DispatchGate {
 
 /**
  * Sends requests through the global fetch until the client is torn down, then
- * aborts in-flight requests and rejects new ones with an AbortError, which the
- * offline queue keeps staged without spending a retry. Rejects a request with
- * an AbortError, which the SDK does not retry, when `isDispatchAllowed` is
- * given and does not hold right before it is sent. Counts in `sent` only
+ * aborts in-flight requests and rejects new ones with an AbortError. It
+ * also rejects each request when `isDispatchAllowed` is given and does
+ * not hold right before the send. Counts in `sent` only
  * each upload's first request, as dispatched, by its key (see readUploadKey).
  */
 function createTeardownFetch(
@@ -1520,6 +1438,11 @@ function createTeardownFetch(
 function readUploadKey(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input instanceof Request ? input.url : input);
   if (!url.split(/[?#]/)[0].endsWith("/upload/init")) return undefined;
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined)
+  );
+  const header = headers.get("x-idempotency-key");
+  if (header) return header;
   try {
     const body: { idempotencyKey?: unknown } = JSON.parse(String(init?.body));
     const key = body.idempotencyKey;
