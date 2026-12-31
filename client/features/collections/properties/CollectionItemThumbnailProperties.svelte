@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { isHoldingSaves, saveNoteMutation, type NoteMutation } from "@nucleum/features/memory/node/held-note-saves";
+  import { datafn } from "@nucleum/datafn/datafn.store";
   import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
   import { trackCopyEdit } from "@nucleum/features/records/resource.actions";
-  import { datafn } from "@nucleum/datafn/datafn.store";
   import {
     determineResourceType,
     isSameResource,
@@ -50,7 +51,7 @@
     values = [...values, property];
     const resourceType = determineResourceType(item.id);
     if (resourceType === Resource.unknown) return;
-    const save = datafn.table(resourceType).mutate({
+    const mutation: NoteMutation = {
       operation: "relate",
       id: item.id.toString(),
       relations: {
@@ -67,7 +68,10 @@
       },
       debounceKey: "property" + propertyId.toString(),
       debounceMs: 1500
-    });
+    };
+    const save = isHoldingSaves()
+      ? saveNoteMutation(resourceType, mutation)
+      : datafn.table(resourceType).mutate(mutation);
     return trackCopyEdit(item.id, save.then((result) => {
       if (result) assertDatafnMutationSucceeded(result);
     }));

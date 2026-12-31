@@ -88,10 +88,10 @@ describe("Rename in the menu of an open resource", () => {
           PAGE
         )
     ]
-  ])("is in the edit section of %s, without a letter", (_name, resolve) => {
+  ])("is in the edit section of %s, with the I letter", (_name, resolve) => {
     const item = renameIn(withResourceActionKeys(resolve()));
     expect(item).toMatchObject({ label: "Rename", icon: "edit" });
-    expect(item?.hotKey).toBeUndefined();
+    expect(item?.hotKey).toBe("i");
   });
 
   it.each([

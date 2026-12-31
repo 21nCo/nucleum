@@ -7,6 +7,8 @@ export type Toast = {
   actionText?: string;
   callback?: () => void;
   isNonDismissable?: boolean;
+  /** Stays until it is dismissed in code, such as while a problem lasts. */
+  isPersistent?: boolean;
   progress?: number;
 };
 

@@ -69,6 +69,7 @@ export function resolveSpacePageMenu(
     value: "rename",
     label: "Rename",
     icon: "edit",
+    hotKey: undefined,
     callback: async () => params.onRename()
   };
   if (!isSpaceLoaded(space)) {

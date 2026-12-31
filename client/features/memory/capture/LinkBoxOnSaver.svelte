@@ -19,6 +19,11 @@
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { Size } from "@21n/ui/elements/size.enum";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import {
+    HELD_SAVE_DELAY_MS,
+    isHoldingSaves,
+    saveNoteMutation
+  } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     savedNodeId,
@@ -429,11 +434,14 @@
     }
   }
 
+  let latestPropertySave = 0;
+
   async function handlePropertyChange(
     e: CustomEvent<ICollectionItemPropertyValue>
   ) {
     if (!savedNodeId || !e.detail) return;
     const property = e.detail;
+    const save = ++latestPropertySave;
     linkFeedback = {
       message: "Saving property...",
       type: AlertType.PROGRESS
@@ -448,7 +456,7 @@
         savedNode = { ...savedNode, propertyValues };
         onSavedNodeChange?.({ savedNode });
       }
-      await datafn.node.mutate({
+      await saveNoteMutation(Resource.node, {
         operation: "relate",
         id: savedNodeId.toString(),
         relations: {
@@ -461,8 +469,10 @@
             }
           ]
         },
-        context: ResourceAccessPoint.CAPTURE
-      } as any);
+        context: ResourceAccessPoint.CAPTURE,
+        debounceMs: isHoldingSaves() ? HELD_SAVE_DELAY_MS : undefined
+      });
+      if (save !== latestPropertySave) return;
       linkFeedback = {
         message: "Property saved.",
         type: AlertType.SUCCESS
