@@ -16,7 +16,7 @@ import {
   UNASSIGNED_VALUE
 } from "./collection.utils";
 import type { ICollectionItem } from "./collection.type";
-import { PropertyType, UniversalPropertyType } from "./properties/property.type";
+import { type IProperty, PropertyType, UniversalPropertyType } from "./properties/property.type";
 import BoardView from "./boardView/BoardView.svelte";
 import PropertiesPane from "./properties/PropertiesPane.svelte";
 import GoalThumbnail from "../focus/goals/thumbnail/GoalThumbnail.svelte";
@@ -71,7 +71,13 @@ const propertyValues = [
 const note = { id: "node:testnote", label: "Test note", propertyValues };
 const goal = { id: "objective:test-goal", label: "Test goal", propertyValues };
 const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
-const tenPointRating = { ...rating, config: { avatar: "star", scale: 10 } };
+const tenPointRating = {
+  ...rating,
+  type: PropertyType.RATING,
+  createdAt: 0,
+  updatedAt: 0,
+  config: { avatar: "star", scale: 10 }
+} satisfies IProperty;
 const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
 const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
 const languages = {
