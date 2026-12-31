@@ -485,12 +485,25 @@ export async function resolveAuthSession(options?: {
   return resolution;
 }
 
-async function resolveUnfencedAuthSession(options?: {
-  signal?: AbortSignal;
-  fresh?: boolean;
-}): Promise<AuthSessionResolution> {
+/** The account stored for all tabs, also when only its session is stored yet. */
+async function readStoredIdentity(): Promise<string | undefined> {
+  const info = await clientStorage.get(ClientStorageKey.USER_INFO);
+  const hasSession = Boolean(await clientStorage.get(ClientStorageKey.USER));
+  return resolveStoredUserInformation(info)?.id ?? (info || hasSession ? "unnamed" : undefined);
+}
+
+/**
+ * Checks once from the stored state. A check whose stored account has ended or
+ * changed by the time its session would be stored starts over (`isRestarted`),
+ * and is signed out when nothing is stored any more.
+ */
+async function resolveUnfencedAuthSession(
+  options?: { signal?: AbortSignal; fresh?: boolean },
+  isRestarted = false
+): Promise<AuthSessionResolution> {
+  const identity = await readStoredIdentity();
   const storedState = await resolveStoredAuthSessionState();
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || (isRestarted && !storedState.hasStoredCloudIdentity)) {
     return {
       status: "signed-out",
       storedState
@@ -536,6 +549,9 @@ async function resolveUnfencedAuthSession(options?: {
       if (options?.signal?.aborted) {
         return { status: "signed-out", storedState };
       }
+    }
+    if (identity && (await readStoredIdentity()) !== identity) {
+      return resolveUnfencedAuthSession(options, true);
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
     logger.info({
