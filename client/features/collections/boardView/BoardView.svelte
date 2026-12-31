@@ -67,6 +67,20 @@
   /** The latest move of each card; an older one that is refused leaves the card where it is. */
   const latestMoves = new Map<string, object>();
 
+  /** A rating above the current scale can stay in its group but cannot be assigned by a drop. */
+  function wouldAssignAboveScaleRating(
+    propertyId: IRecordId,
+    currentValue: IPropertyValue | null | undefined,
+    destination: ISelectValue | undefined
+  ) {
+    if (typeof destination !== "number" || destination === currentValue) return false;
+    const property = $collection.properties?.find(resourceInList(propertyId));
+    return (
+      property?.type === PropertyType.RATING &&
+      destination > (property.config?.scale ?? 5)
+    );
+  }
+
   async function handleDropItem(e: any) {
     const itemParam = e.detail.item;
     if (!itemParam) return;
@@ -105,6 +119,11 @@
       (property: ICollectionItemPropertyValue) =>
         isSameResource(property.id, view.subGroupBy)
     )?.value;
+
+    if (
+      wouldAssignAboveScaleRating(view.groupBy, currentGroupValue, e.detail.group) ||
+      wouldAssignAboveScaleRating(view.subGroupBy, currentSubGroupValue, e.detail.subGroup)
+    ) return;
 
     const groupValueChange = assignValueIfApplicable(
       currentGroupValue,

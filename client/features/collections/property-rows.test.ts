@@ -249,6 +249,61 @@ it.each([
   }
 });
 
+it.each([
+  { ratingGroup: "group", scale: 5, from: 3, to: 7, saved: false },
+  { ratingGroup: "subgroup", scale: undefined, from: 3, to: 7, saved: false },
+  { ratingGroup: "group", scale: 5, from: 7, to: 7, saved: true },
+  { ratingGroup: "group", scale: 5, from: 7, to: 5, saved: true },
+  { ratingGroup: "subgroup", scale: 5, from: 7, to: 3, saved: true }
+])("saves a drop in the rating $ratingGroup from $from to $to only when allowed ($saved)", async ({ ratingGroup, scale, from, to, saved }) => {
+  datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
+  const property = { ...tenPointRating, config: { ...tenPointRating.config, scale } };
+  const ratingIsGroup = ratingGroup === "group";
+  const dropTarget = { ...goal, propertyValues: normalizePropertyRows([
+    { ...property, $relation_metadata: { collectionId, value: to } },
+    { ...status, $relation_metadata: { collectionId, value: "doing" } }
+  ]) };
+  server.records.set(note.id, {
+    ...note,
+    propertyValues: [
+      ...propertyValues,
+      { ...property, $relation_metadata: { collectionId, value: from } }
+    ]
+  });
+  const collection = new ActiveCollectionStore(collectionId);
+  collection.set({ id: collectionId, properties: [status, property, remark] } as never);
+  const reloaded = await collection.selectItem(note.id);
+  expect(reloaded?.propertyValues).toEqual(expect.arrayContaining([
+    { id: property.id, collectionId, value: from }
+  ]));
+  render(BoardView, {
+    props: {
+      collection,
+      view: {
+        groupBy: ratingIsGroup ? property.id : status.id,
+        subGroupBy: ratingIsGroup ? status.id : property.id
+      },
+      data: [reloaded, dropTarget]
+    } as never
+  });
+
+  await mocks.drop!(new CustomEvent("dropItem", {
+    detail: {
+      item: resourceIdToElementId("item", note.id),
+      group: ratingIsGroup ? to : "doing",
+      subGroup: ratingIsGroup ? "doing" : to
+    }
+  }));
+
+  expect(server.mutations()).toHaveLength(saved ? 1 : 0);
+  const reopened = await collection.selectItem(note.id);
+  expect(reopened?.propertyValues?.map(({ id, value }) => ({ id, value }))).toEqual(expect.arrayContaining([
+    { id: status.id, value: saved ? "doing" : "todo" },
+    { id: property.id, value: saved ? to : from },
+    { id: remark.id, value: "Stored remark" }
+  ]));
+});
+
 it("shows the stored property in the pane and sends no save when left untouched", async () => {
   const state = { ...note, propertyValues: [], types: [{ id: collectionId, properties: [remark] }] };
   const pane = render(PropertiesPane, {
