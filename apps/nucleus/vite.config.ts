@@ -48,7 +48,7 @@ export default defineConfig(async ({ command, isPreview, mode }) => {
       alias: aliasConfig
     },
     worker: {
-      format: "es"
+      format: "es" as const
     },
     server: {
       allowedHosts: [

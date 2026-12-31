@@ -3,7 +3,10 @@ import { localRouteHostname } from "@devroll/dev/core";
 
 const manifest = JSON.parse(readFileSync(new URL("../devroll.config.json", import.meta.url), "utf8"));
 
-/** Returns the port of Devroll's HTTP proxy, which every page and account address carries. */
+/**
+ * Returns the port of Devroll's HTTP proxy, which every page and account address carries.
+ * @param {Record<string, string | undefined>} env
+ */
 function proxyHttpPort(env) {
   const port = Number(env.ACCOUNT_LOCAL_HTTP_PORT ?? (process.platform === "darwin" ? 8080 : 80));
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -12,13 +15,18 @@ function proxyHttpPort(env) {
   return port;
 }
 
-/** Lists the proxy routes that the running profile gives this copy. */
+/**
+ * Lists the proxy routes that the running profile gives this copy.
+ * @param {Record<string, string | undefined>} env
+ */
 function copyRoutes(env) {
   const port = proxyHttpPort(env);
+  const instance = env.DEVFN_INSTANCE_ID;
+  if (!instance) throw new Error("DEVFN_INSTANCE_ID is missing. Start this through Devroll.");
   return Object.entries(manifest.hostnames)
     .filter(([, route]) => !route.profiles || route.profiles.includes(env.DEVFN_PROFILE))
     .map(([name, route]) => {
-      const hostname = localRouteHostname(route, name, manifest.project.id, env.DEVFN_INSTANCE_ID);
+      const hostname = localRouteHostname(route, name, manifest.project.id, instance);
       return { target: route.target, hostname, origin: new URL(`http://${hostname}:${port}`).origin };
     });
 }
@@ -26,6 +34,8 @@ function copyRoutes(env) {
 /**
  * Returns the origins of an app's pages in this copy, or none outside Devroll.
  * `app` is the app's port name in the manifest; its `-pre` variant counts too.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} app
  */
 export function copyPageOrigins(env, app) {
   if (!env.DEVFN_INSTANCE_ID) return [];
@@ -39,6 +49,7 @@ export function copyPageOrigins(env, app) {
  * the pages it allows, its cookies, and one region record per account host. The
  * first record is the default one. Only `local.` pages may use the account
  * service; `debug-pre.` pages stay without an account backend.
+ * @param {Record<string, string | undefined>} env
  */
 export function accountSettings(env) {
   const routes = copyRoutes(env);
