@@ -38,7 +38,9 @@ export function determineIfActiveSubscriber(plan: PlanWithOptionalEntitlement) {
 }
 
 /** Evaluates existing subscription eligibility rules without UI dependencies. */
-export function determineIfSubscriptionExpired(plan: IUserPlan) {
+export function determineIfSubscriptionExpired(
+  plan: IUserPlan & Pick<EntitledUserPlan, "entitlementExpiresAt">
+) {
   if (plan.cycle === BillingCycle.LIFETIME)
     return {
       isExpired: false
@@ -49,8 +51,9 @@ export function determineIfSubscriptionExpired(plan: IUserPlan) {
       typeof plan.paymentDate === "string"
         ? new Date(plan.paymentDate)
         : plan.paymentDate;
-    const renewalDate = plan.renewalDate
-      ? new Date(plan.renewalDate)
+    const expiresAt = plan.entitlementExpiresAt ?? plan.renewalDate;
+    const expiryDate = expiresAt
+      ? new Date(expiresAt)
       : new Date(
           (purchaseDate?.getTime() ?? 0) +
             (plan.cycle === BillingCycle.MONTHLY
@@ -58,9 +61,9 @@ export function determineIfSubscriptionExpired(plan: IUserPlan) {
               : 365 * 24 * 60 * 60 * 1000)
         );
     const isExpired =
-      renewalDate.getTime() + 24 * 60 * 60 * 1000 < new Date().getTime();
+      expiryDate.getTime() + 24 * 60 * 60 * 1000 < new Date().getTime();
     const isWithinBuffer =
-      renewalDate.getTime() + buffer * 24 * 60 * 60 * 1000 >
+      expiryDate.getTime() + buffer * 24 * 60 * 60 * 1000 >
       new Date().getTime();
     return {
       isExpired,

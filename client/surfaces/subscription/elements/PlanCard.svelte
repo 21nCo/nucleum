@@ -64,6 +64,9 @@
       ? resolveYearlyTerms(plan, $account.plan)
       : undefined
   );
+  const yearlySaving = $derived(
+    isShowYearlySaving && period === BillingCycle.YEARLY ? resolveYearlySaving(plan) : 0
+  );
   const discountedPrice = $derived(
     plan.firstYearAmount === undefined && !isPreventDiscounting && $account.plan?.discount
       ? resolveDiscountedPrice(actualPrice, $account.plan?.discount)
@@ -204,8 +207,8 @@
                 ? "/year"
                 : "/month"}
           </span>
-          {#if isShowYearlySaving && period === BillingCycle.YEARLY}
-            <Badge text={`-${resolveYearlySaving(plan)}%`} />
+          {#if Number.isFinite(yearlySaving) && yearlySaving > 0}
+            <Badge text={`-${yearlySaving}%`} />
           {/if}
         </div>
       </div>

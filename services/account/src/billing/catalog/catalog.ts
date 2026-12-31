@@ -186,8 +186,9 @@ export function createBillingCatalog(
 export function isSoldToNewCustomers(catalog: BillFnCatalog, priceId: string): boolean {
   const plan = catalog.plans.find(({ prices }) => prices.some((price) => price.priceId === priceId));
   if (!plan) return false;
-  const isNewProOnSale = PRO_PRICE_IDS.every((id) => plan.prices.some((price) => price.priceId === id));
-  return !isNewProOnSale || PRO_PRICE_IDS.some((id) => id === priceId);
+  const proPriceIds: readonly string[] = PRO_PRICE_IDS;
+  const isNewProOnSale = proPriceIds.every((id) => plan.prices.some((price) => price.priceId === id));
+  return !isNewProOnSale || proPriceIds.includes(priceId);
 }
 
 /** The new Pro prices that exist at Dodo. Yearly also needs its code, or a new account would pay the full first year. */

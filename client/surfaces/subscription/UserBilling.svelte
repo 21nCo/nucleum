@@ -5,6 +5,7 @@
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import {
+    resolveCancelledPlanExpiryDate,
     resolveNextRenewalDate,
     resolvePlanLabel,
     SUBSCRIPTION_PLANS
@@ -109,8 +110,11 @@
               Next payment: <b>
                 {parseAndFormatDate(renewalDate)}
               </b>
-            {:else if renewalDate && $account.plan?.status === PlanStatus.CANCELLED}
-              Expires: {parseAndFormatDate(renewalDate)}
+            {:else if $account.plan?.status === PlanStatus.CANCELLED}
+              {@const expiryDate = resolveCancelledPlanExpiryDate($account.plan)}
+              {#if expiryDate}
+                Expires: {parseAndFormatDate(expiryDate)}
+              {/if}
             {/if}
           </p>
           {#if $account.plan?.provider && $account.plan?.provider !== PaymentProvider.SELF}

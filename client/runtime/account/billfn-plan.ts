@@ -150,7 +150,10 @@ function mapSubscription(
     provider: PAYMENT_PROVIDERS[subscription.provider],
     isAutoRenew: subscription.autoRenew,
     isCancelled,
-    ...(proPriceId && { proPriceId }),
+    ...(proPriceId && {
+      proPriceId,
+      renewalDate: toDateValue(subscription.currentPeriodEnd)
+    }),
     ...(isCancelled && { status: PlanStatus.CANCELLED })
   };
 }

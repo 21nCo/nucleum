@@ -62,11 +62,11 @@ const NEW_PRO_TERMS = /\$195 today, then \$300 every year from .*2027/;
 const proPrices = { monthly: 30, yearly: 300, firstYear: 195 };
 
 /** Supplies the offer BillFn checkout will unlock to exercise the prepared screen. */
-function openPlans(plan: IUserPlan, withBillFnOffer = false) {
+function openPlans(plan: IUserPlan, withBillFnOffer = false, prices = proPrices) {
   if (withBillFnOffer) {
     const resolveOfferedPlans = planOffer.resolveOfferedPlans;
     vi.spyOn(planOffer, "resolveOfferedPlans").mockImplementation((plan, isApple) =>
-      resolveOfferedPlans(plan, isApple, proPrices)
+      resolveOfferedPlans(plan, isApple, prices)
     );
   }
   mocks.account.plan = plan;
@@ -93,6 +93,13 @@ afterEach(() => {
 });
 
 describe("plan screen with new Pro", () => {
+  it.each([360, 400])("omits the Pro savings badge at $%s a year", (yearly) => {
+    openPlans(newAccount, true, { ...proPrices, yearly });
+
+    expect(screen.getByText(new RegExp(`\\$${yearly} every year`))).toBeInTheDocument();
+    expect(screen.getAllByText(/^--?\d+%$/)).toEqual([screen.getByText("-29%")]);
+  });
+
   it.each([
     { name: "a new account", plan: newAccount },
     {

@@ -143,7 +143,7 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
       const body = await readCheckoutBody(request);
       if (body instanceof Response) return body;
       refuseRetiredCheckoutPrice(body, catalog);
-      const boundedRequest = new Request(request, { body });
+      const boundedRequest = new Request(request, { method: "POST", body });
       subjects.set(boundedRequest, await resolveSubject(request));
       return handleCheckout(boundedRequest, context);
     };

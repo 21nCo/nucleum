@@ -4,6 +4,7 @@ import {
 } from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
 import type { EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
+import { toDateValue } from "@21n/shared-utils/datetime/date-arithmetic";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
 import { enumToString } from "@21n/shared-utils/text.utils";
 import {
@@ -100,7 +101,7 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
   }
 ];
 
-type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId">;
+type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId" | "entitlementExpiresAt">;
 
 /**
  * Callers pass both resolved Dodo prices and the first-year amount when web
@@ -271,4 +272,10 @@ export function resolveNextRenewalDate(plan: PlanWithProPrice) {
     paymentDate.getTime() + 24 * 60 * 60 * 1000 * multiplier
   );
   return nextRenewal;
+}
+
+/** The end of access for a cancelled plan. */
+export function resolveCancelledPlanExpiryDate(plan: PlanWithProPrice) {
+  const entitlementExpiry = plan.proPriceId && toDateValue(plan.entitlementExpiresAt);
+  return entitlementExpiry || resolveNextRenewalDate(plan);
 }
