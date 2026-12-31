@@ -15,7 +15,7 @@ import {
   UNASSIGNED_VALUE
 } from "./collection.utils";
 import type { ICollectionItem } from "./collection.type";
-import { PropertyType } from "./properties/property.type";
+import { PropertyType, UniversalPropertyType } from "./properties/property.type";
 import BoardView from "./boardView/BoardView.svelte";
 import PropertiesPane from "./properties/PropertiesPane.svelte";
 import GoalThumbnail from "../focus/goals/thumbnail/GoalThumbnail.svelte";
@@ -121,13 +121,25 @@ it.each([false, 0, ""])("keeps explicit %j distinct from an unassigned value", (
 
 const rating = { id: "property:test-rating", label: "Rating", type: PropertyType.RATING };
 const checked = { id: "property:test-checked", label: "Checked", type: PropertyType.CHECKBOX };
+const multi = { ...status, id: "property:test-multi", type: PropertyType.MULTI_SELECT };
+const languages = {
+  id: "property:test-language",
+  label: "Languages",
+  type: PropertyType.UNIVERSAL,
+  config: { type: UniversalPropertyType.LANGUAGE, isMultiSelect: true }
+};
 
 it.each([
-  { property: status, from: "todo", to: "doing" },
-  { property: rating, from: 2, to: 3 },
-  { property: checked, from: true, to: false },
-  { property: checked, from: false, to: true }
-])("saves $property.label from $from to $to and preserves the other property", async ({ property, from, to }) => {
+  { property: status, from: "todo", to: "doing", saved: "doing" },
+  { property: rating, from: 2, to: 3, saved: 3 },
+  { property: checked, from: true, to: false, saved: false },
+  { property: checked, from: false, to: true, saved: true },
+  { property: rating, from: 2, to: UNASSIGNED_VALUE, saved: null },
+  { property: checked, from: true, to: UNASSIGNED_VALUE, saved: null },
+  { property: multi, from: ["todo"], to: UNASSIGNED_VALUE, saved: [] },
+  { property: languages, from: ["en"], to: UNASSIGNED_VALUE, saved: [] },
+  { property: languages, from: ["en"], to: "fr", saved: ["en", "fr"] }
+])("saves $property.label from $from to $to and preserves the other property", async ({ property, from, to, saved }) => {
   datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
   const reloaded = {
     ...note,
@@ -151,12 +163,20 @@ it.each([
   await waitFor(() => expect(server.mutations()).toHaveLength(1), { timeout: 4_000 });
   expect(server.mutations().flat()[0].relations.propertyValues).toMatchObject([
     { $ref: remark.id, collectionId, value: "Stored remark" },
-    { $ref: property.id, collectionId, value: to }
+    { $ref: property.id, collectionId, value: saved }
   ]);
   expect(server.records.get(note.id)?.properties).toEqual({
     [remark.id]: "Stored remark",
-    [property.id]: to
+    [property.id]: saved
   });
+  const reopened = await collection.selectItem(note.id);
+  expect(reopened?.propertyValues).toEqual(expect.arrayContaining([
+    { id: remark.id, value: "Stored remark" },
+    { id: property.id, value: saved }
+  ]));
+  if (reopened && to === UNASSIGNED_VALUE) {
+    expect(filterNodesByPropertyValue([reopened], property.id, to)).toEqual([reopened]);
+  }
 });
 
 it("shows the stored property in the pane and sends no save when left untouched", async () => {
@@ -196,6 +216,32 @@ it.each(numberCases)("shows a $suffix Number property as $shown in the pane and 
   expect(await within(pane.container).findByRole("button", {
     name: shown === null ? "N/A" : String(shown)
   })).toBeVisible();
+  expect(server.mutations()).toHaveLength(0);
+});
+
+it.each([
+  { property: checked, value: false, shown: "false" },
+  { property: checked, value: true, shown: "true" },
+  { property: checked, value: undefined, shown: "N/A" },
+  { property: multi, value: ["todo", "doing"], shown: "To do, Doing" },
+  { property: languages, value: ["en", "fr"], shown: "English, French" }
+])("shows $property.label as $shown in the locked pane", async ({ property, value, shown }) => {
+  const definition = { ...property, isShowOnNodePage: true };
+  server.records.set(note.id, {
+    ...note,
+    propertyValues: [{ ...definition, $relation_metadata: { collectionId, value } }]
+  });
+  const state = writable({
+    ...note,
+    propertyValues: [],
+    types: [{ id: collectionId, properties: [definition] }],
+    isInReadOnlyMode: true
+  });
+  const pane = render(PropertiesPane, {
+    props: { item: { ...state, id: note.id }, resource: Resource.node, isVisibleProps: true } as never
+  });
+
+  expect(await within(pane.container).findByRole("button", { name: shown })).toBeVisible();
   expect(server.mutations()).toHaveLength(0);
 });
 

@@ -31,6 +31,7 @@
     type IPropertyValue,
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
+  import { resolveIsMultiSelectProperty } from "@nucleum/features/collections/properties/property.utils";
   import {
     forgetRefusedEdits,
     isHoldingSaves,
@@ -189,13 +190,15 @@
       const propertyConfig = $collection.properties?.find(
         resourceInList(propertyId)
       );
-      let value: IPropertyValue = newValue;
-      if (
-        typeof newValue === "string" &&
-        propertyConfig?.type === PropertyType.MULTI_SELECT
-      ) {
-        if (newValue === UNASSIGNED_VALUE && selected.length === 0) return;
-        value = newValue === UNASSIGNED_VALUE ? [] : [...selected, newValue];
+      if (!propertyConfig) return;
+      const isMultiSelect = resolveIsMultiSelectProperty(propertyConfig);
+      let value: IPropertyValue | null = newValue;
+      if (newValue === UNASSIGNED_VALUE) {
+        if (currentValue == null || (Array.isArray(currentValue) && !currentValue.length)) return;
+        if (isMultiSelect) value = [];
+        else if (propertyConfig.type === PropertyType.RATING || propertyConfig.type === PropertyType.CHECKBOX) value = null;
+      } else if (isMultiSelect && typeof newValue === "string") {
+        value = [...selected, newValue];
       }
       return [
         ...nodePropValues.filter((property) => !isSameResource(property.id, propertyId)),

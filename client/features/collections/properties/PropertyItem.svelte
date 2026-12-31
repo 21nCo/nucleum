@@ -18,6 +18,7 @@
     type ISelectProperty,
     type IUniversalProperty,
     PropertyType,
+    selectOptionsPropertyTypes,
     textPropertyTypes
   } from "@nucleum/features/collections/properties/property.type";
   import { type IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -95,6 +96,9 @@
   );
 
   function assignDefaultValue(value: IPropertyValue | null) {
+    if (property.type === PropertyType.CHECKBOX && isReadOnlyMode) {
+      return typeof value === "boolean" ? value : null;
+    }
     if (property.type === PropertyType.NUMBER) {
       const number = typeof value === "string" ? parseFloat(value) : value;
       return typeof number === "number" && !Number.isNaN(number) ? number : null;
@@ -303,6 +307,13 @@
           {:else}
             N/A
           {/if}
+        {:else if selectOptionsPropertyTypes.includes(property.type)}
+          {@const selected = resolveSelectedOptions(
+            typeof _value === "string" ? [_value] : _value
+          )}
+          {selected.map((option) => option.label).join(", ") || "N/A"}
+        {:else if property.type === PropertyType.CHECKBOX}
+          {typeof _value === "boolean" ? String(_value) : "N/A"}
         {:else if property.type === PropertyType.RATING && typeof _value === "number"}
           <Rating
             isReadOnlyMode={true}
