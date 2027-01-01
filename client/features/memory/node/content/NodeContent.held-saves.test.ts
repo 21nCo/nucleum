@@ -123,6 +123,38 @@ describe("inserting several blocks", () => {
     onRestructure({ detail: { root: order, children: [] } });
   }
 
+  it.each([499, 501])("saves a paste with %i steps without exceeding the transaction limit", async (steps) => {
+    direct.server.intercept = ({ endpoint, body }) =>
+      endpoint === "transact" && body.steps.length > 500
+        ? Response.json({ ok: false, error: { code: "LIMIT_EXCEEDED", message: "Too many steps" } }, { status: 400 })
+        : undefined;
+    const blocks = Array.from({ length: steps - 1 }, (_, index) => ({
+      id: `node:paste-${index}`,
+      contentType: NodeType.SIMPLE_TEXT,
+      body: `Line ${index}`
+    }));
+    const ids = blocks.map(({ id }) => id);
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({ detail: { root: ids, children: [], blocks } });
+    await pass(2_000);
+
+    const transactions = direct.server.requests.filter(({ endpoint }) => endpoint === "transact");
+    const mutations = direct.server.mutations().flat();
+    if (steps === 499) {
+      expect(mutations).toEqual([]);
+      expect(transactions.map(({ body }) => body.steps.length)).toEqual([steps]);
+      expect(transactions[0].body.steps.at(-1).mutation.record.mdChildOrder).toEqual(ids);
+    } else {
+      expect(transactions).toEqual([]);
+      expect(mutations.map(({ id }) => id)).toEqual([...ids, noteId]);
+      expect(ids.filter((id) => direct.server.records.has(id))).toEqual(ids);
+      expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
+    }
+    expect(publish).not.toHaveBeenCalledWith("error", {});
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
   it("sends the pasted blocks and the note order in one write", async () => {
     paste();
     await pass(0);

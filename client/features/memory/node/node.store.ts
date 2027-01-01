@@ -34,6 +34,7 @@ import {
   forgetRefusedEdits,
   type HeldChanges,
   isHoldingSaves,
+  MAX_CHANGES_PER_REQUEST,
   READ_WAIT_LIMIT_MS,
   readWithHeldChanges,
   resolveUnconfirmedFields,
@@ -896,8 +897,9 @@ export class ActiveNodeStore extends CollectibleStore<
         label: x.label ?? ""
       }
     }));
-    if (structure) {
-      const inserted = new Map(inserts.map(({ id, record }) => [id, record]));
+    const inserted = structure && new Map(inserts.map(({ id, record }) => [id, record]));
+    if (structure && inserted &&
+      inserts.length + structure.updates.filter(([id]) => !inserted.has(id)).length <= MAX_CHANGES_PER_REQUEST) {
       const updates = structure.updates.flatMap(([id, changes]) => {
         const hasOrder = "mdChildOrder" in changes;
         const mdChildOrder = normalizeMdChildOrderIds(changes.mdChildOrder);
@@ -915,6 +917,7 @@ export class ActiveNodeStore extends CollectibleStore<
       return saveNoteTransaction(Resource.node, [...inserts, ...updates]);
     }
     await saveNoteMutations(Resource.node, inserts);
+    if (structure) return Promise.all(structure.updates.map((args) => this.updateBlock(...args)));
     return queryNodes({
       filters: {
         id: blocks.map((block) => block.id)

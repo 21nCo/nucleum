@@ -31,7 +31,7 @@ export const HELD_SAVE_MAX_DELAY_MS = 15_000;
 export const READ_WAIT_LIMIT_MS = 3_000;
 
 /** The most changes the server takes in one request. */
-const MAX_CHANGES_PER_REQUEST = 500;
+export const MAX_CHANGES_PER_REQUEST = 500;
 
 /** The most records the server returns for one query. */
 const MAX_RECORDS_PER_READ = 100;
