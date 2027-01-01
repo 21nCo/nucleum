@@ -126,7 +126,7 @@ describe("inserting several blocks", () => {
     }) as typeof fetch);
   });
 
-  function paste() {
+  function paste(children: unknown[] = []) {
     const { onAction, onRestructure } = editor.props as Editor;
     onAction({
       detail: {
@@ -138,7 +138,7 @@ describe("inserting several blocks", () => {
         }))
       }
     });
-    onRestructure({ detail: { root: order, children: [] } });
+    onRestructure({ detail: { root: order, children } });
   }
 
   it.each([499, 501])("saves a paste with %i steps without exceeding the transaction limit", async (steps) => {
@@ -501,6 +501,38 @@ describe("inserting several blocks", () => {
     expect(sent.at(-1).mutationId).not.toBe(sent[0].mutationId);
     expect(direct.server.records.get(edited)?.body).toBe("Edited");
     forgetRefusedEdits(noteId);
+  });
+
+  describe("when an error interrupts the restructure", () => {
+    const sentTimes = (id: string) => direct.server.requests
+      .filter(({ endpoint }) => ["mutation", "transact"].includes(endpoint))
+      .flatMap(({ body }) => (body.steps?.map(({ mutation }: any) => mutation) ?? [body].flat()) as any[])
+      .filter((change) => change.id === id).length;
+
+    it("stores the pasted lines once and reports the error when the order cannot be worked out", async () => {
+      paste([null]);
+      await pass(5_000);
+      expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+      expect(pasted.map(sentTimes)).toEqual([1, 1]);
+      expect(publish).toHaveBeenLastCalledWith("error", {});
+    });
+
+    it("stores the paste once when the error comes after it was handed over", async () => {
+      const createBlocks = node.createBlocks;
+      const handOver = vi.spyOn(node, "createBlocks").mockImplementation((...args) => {
+        void createBlocks(...args);
+        throw new Error("After the handover");
+      });
+      try {
+        paste();
+      } catch (error) {
+        expect(error).toEqual(new Error("After the handover"));
+      }
+      await pass(5_000);
+      expect(handOver).toHaveBeenCalledTimes(1);
+      expect(pasted.map(sentTimes)).toEqual([1, 1]);
+      expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(order);
+    });
   });
 
   describe("right after typing", () => {

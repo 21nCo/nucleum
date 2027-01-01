@@ -522,14 +522,16 @@
           }
         );
       });
-      if (inserts) void trackSaves([node.createBlocks(inserts, { updates, blocks: e.detail.blocks ?? inserts })]);
     } catch (e) {
       logger.error({
         at: "NodeContent - onReStructure - error",
         error: e
       });
       propagateSavingFeedback("error");
+      if (inserts) void trackSaves([node.createBlocks(inserts), Promise.reject(e)]);
+      return;
     }
+    if (inserts) void trackSaves([node.createBlocks(inserts, { updates, blocks: e.detail.blocks ?? inserts })]);
   }
 
   /**
