@@ -135,9 +135,9 @@ async function assertSchemaSixUpgrade(pg: DisposablePostgres): Promise<void> {
   assert.equal(journalCount(), String(schemaSixMigrations));
   assert.equal(tableCount(), "16");
   sql(`INSERT INTO billfn_refunds (id, "billingAccountId", provider, mode, "operationStatus", status, amount, currency, "createdAt", "updatedAt")
-    VALUES ('test-refund', 'test-account', 'dodo', 'partial', 'succeeded', 'succeeded', 500, 'USD', 'test-time', 'test-time');
+    VALUES ('test-refund', 'test-account', 'dodo', 'custom', 'applied', 'succeeded', 500, 'USD', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
     INSERT INTO billfn_reconciliation_jobs (id, kind, status, attempts, provider, "createdAt", "updatedAt")
-    VALUES ('test-job', 'history', 'pending', 1, 'dodo', 'test-time', 'test-time');
+    VALUES ('test-job', 'notification-history-backfill', 'pending', 1, 'dodo', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
     INSERT INTO billing_discount_tiers (user_id, tier) VALUES ('test-user', 35);`);
 
   const readSeededRows = () => sql(`SELECT to_jsonb(refund) - ARRAY['clientAction', 'dispatchReference', 'idempotencyKey', 'reservationId']
