@@ -502,4 +502,94 @@ describe("inserting several blocks", () => {
     expect(direct.server.records.get(edited)?.body).toBe("Edited");
     forgetRefusedEdits(noteId);
   });
+
+  describe("right after typing", () => {
+    const typed = () => void node.updateBlock(keptId, { body: "Typed" }, { isDebounced: true }).catch(() => undefined);
+    const writes = () => direct.server.requests
+      .filter(({ endpoint }) => ["mutation", "transact"].includes(endpoint))
+      .map(({ endpoint, body }) => ({
+        endpoint,
+        changes: (body.steps?.map(({ mutation }: any) => mutation) ?? [body].flat()) as any[]
+      }));
+    const idsOf = ({ changes }: { changes: any[] }) => changes.map(({ id }) => id);
+
+    it("sends the typed edit and the paste in the first request, the edit first", async () => {
+      typed();
+      await pass(100);
+      expect(writes()).toEqual([]);
+      paste();
+      await pass(0);
+      expect(writes().map(({ endpoint }) => endpoint)).toEqual(["transact"]);
+      expect(idsOf(writes()[0])).toEqual([keptId, ...pasted, noteId]);
+      expect(direct.server.records.get(keptId)?.body).toBe("Typed");
+      expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    });
+
+    it("stores the paste although the typed edit is refused, with the same ids", async () => {
+      refuseSteps(({ id }) => id === keptId);
+      typed();
+      paste();
+      await pass(5_000);
+      expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+      expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(order);
+      expect(direct.server.records.get(keptId)?.body).toBe("Kept");
+      const [first, ...separate] = writes();
+      expect(idsOf(first)).toEqual([keptId, ...pasted, noteId]);
+      const receipts = new Map(first.changes.map(({ id, mutationId }) => [id, mutationId]));
+      expect(separate.every(({ endpoint }) => endpoint === "mutation")).toBe(true);
+      for (const { id, mutationId } of separate.flatMap(({ changes }) => changes)) {
+        expect(mutationId).toBe(receipts.get(id));
+      }
+      forgetRefusedEdits(keptId);
+    });
+
+    it("repeats the edit and the paste unchanged after a lost connection", async () => {
+      direct.server.intercept = ({ endpoint }) => {
+        if (endpoint !== "transact") return undefined;
+        direct.server.intercept = undefined;
+        throw new TypeError("Failed to fetch");
+      };
+      typed();
+      paste();
+      await pass(30_000);
+      const [first, second, ...rest] = writes();
+      expect(idsOf(first)).toEqual([keptId, ...pasted, noteId]);
+      expect(second).toEqual(first);
+      expect(rest).toEqual([]);
+      expect(publish).toHaveBeenLastCalledWith("success", {});
+    });
+
+    it("sends the edit first and by itself when both are too large for a closing page", async () => {
+      typed();
+      const ids = pasteLines(200);
+      await pass(1_000);
+      expect(writes().map(({ endpoint }) => endpoint)).toEqual(["mutation", "transact"]);
+      expect(idsOf(writes()[0])).toEqual([keptId]);
+      expect(idsOf(writes()[1])).toEqual([...ids, noteId]);
+    });
+
+    it("joins nothing while edits are compared after an interruption", async () => {
+      direct.server.goOffline();
+      typed();
+      await pass(1_600);
+      paste();
+      direct.server.intercept = undefined;
+      await pass(30_000);
+      const sent = writes().filter(({ endpoint }) => endpoint === "transact");
+      expect(sent.map(idsOf)).toEqual([[...pasted, noteId]]);
+      expect(direct.server.records.get(keptId)?.body).toBe("Typed");
+    });
+
+    it("still deletes a block when the paste it was sent with is refused as not found", async () => {
+      direct.server.refuseForNow(1);
+      (editor.props as Editor).onAction({ detail: { action: BlockAction.DELETE, source: deletedId } });
+      await pass(0);
+      paste();
+      direct.server.intercept = ({ endpoint }) => endpoint === "transact" ? refuse("NOT_FOUND") : undefined;
+      await pass(30_000);
+      expect(writes().find(({ endpoint }) => endpoint === "transact")?.changes[0].operation).toBe("trash");
+      expect(direct.server.records.get(deletedId)?.trashedAt).toBe(1);
+      expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    });
+  });
 });
