@@ -147,10 +147,10 @@ and a principal reads and writes only its own files unless granted. Unsafe
 methods with a cookie session must send the `x-authfn-csrf` header. Uploads
 follow the Nucleus policies (100 MB cap, allowed media and document types).
 
-FileFn tables live in the regional DataFn Postgres (`drizzle/filefn`, applied
-with `npm --workspace @21n/account-service run filefn:migrate`; `scripts/deploy.mjs` does not run it, so apply it
-to each regional database before deploying `/files` there). File bytes go to one R2 bucket per region,
-configured by:
+FileFn tables live in the regional DataFn Postgres (`drizzle/filefn`). Before
+deploying `/files` to a region, apply its migrations with `region:setup --migrate`
+as described under [Secrets Store](#secrets-store). File bytes go to one R2 bucket
+per region, configured by:
 
 - `FILEFN_R2_ACCOUNT_ID`, `FILEFN_R2_ACCESS_KEY_ID`,
   `FILEFN_R2_SECRET_ACCESS_KEY`: R2 S3-API credentials. Workers read them from
@@ -207,8 +207,8 @@ In `remote` and `both` modes each regional Worker gets:
   instance as its account database, so `AUTHFN_<REGION>_ROOT_CA_PEM` and
   `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
-Before switching an environment, create both queues per region, add each
-region's database URL to the Secrets Store and build the container's base
+Before switching an environment, create both queues per region, provision each
+region with `region:setup` and build the container's base
 image (`npm --workspace @21n/file-processing run image:base`). Switching back
 to `local` needs a `deleted_classes` migration for `FileProcessingContainer`.
 
@@ -621,8 +621,52 @@ Each dev Worker binds the two names below for its own region.
 | useast | `NUCLEUS_ACCOUNT_DEV_USEAST_FILEFN_R2_ACCESS_KEY_ID` | `NUCLEUS_ACCOUNT_DEV_USEAST_FILEFN_R2_SECRET_ACCESS_KEY` |
 | euwest | `NUCLEUS_ACCOUNT_DEV_EUWEST_FILEFN_R2_ACCESS_KEY_ID` | `NUCLEUS_ACCOUNT_DEV_EUWEST_FILEFN_R2_SECRET_ACCESS_KEY` |
 
-Provision the regional keys by hand in the Secrets Store. `secrets:sync`
-skips templates containing `{REGION}`, including when run with `--replace`.
+### Set up FileFn in one region
+
+Run from the repository root in a terminal with an unlocked OS key store.
+For dev, set `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID` to
+the 21n-dev account and store IDs. For pre or live, set `CLOUDFLARE_ACCOUNT_ID`
+to the production account ID. Have a token with **Secrets Store Write** for
+that account and the credentials for the selected region ready to enter when
+asked. On dev, if the regional database requires a pinned root CA, set
+`DATAFN_<REGION>_ROOT_CA_PEM` using the uppercase region name.
+
+```bash
+npm --workspace @21n/account-service run region:setup -- dev insouth --migrate
+```
+
+Replace `dev insouth` with your environment and region (`insouth`, `useast`, or
+`euwest`). For writes or migrations on `pre` or `live`, type that environment
+name to confirm. Omit `--migrate` to provision the store without applying tables.
+
+The command shows the names that exist or are missing. It asks privately for
+missing R2 values and the processing database URL and sends them straight to
+Cloudflare. Prepare the processing URL using the TLS rules under
+[File processing](#file-processing). Enter the regional DataFn database URL
+for migrations separately when prompted for `DATAFN_DATABASE_URL`.
+The command keeps that URL in the OS
+key store for the region and keeps the Cloudflare token for the account and
+environment. It uses no `.env` files. If the configuration names a shared list
+cursor key and it is absent, the command generates it once. Existing Secrets
+Store values stay in place and cannot be read back.
+
+Rerun the same command after an interruption to continue with what is missing.
+To enter a saved value again, add `--change DATAFN_DATABASE_URL` or
+`--change CLOUDFLARE_SECRETS_STORE_TOKEN`. If the saved URL caused a migration
+to fail, use `--change DATAFN_DATABASE_URL --migrate`.
+
+If an existing R2 setting or processing database URL is wrong, give the
+setting name shown by the command to the operator authorized to correct its
+Secrets Store entry. Rerun setup once they confirm the correction. Keep any
+generated list cursor key in place.
+
+Run with `--forget` by itself to remove the selected region's saved migration
+URL and its environment's saved token from this computer. Other regions in
+that environment will need the token again. This leaves the Secrets Store
+entries in place. Worker availability follows the configuration described
+under [Files](#files).
+
+`secrets:sync` skips templates containing `{REGION}`, including with `--replace`.
 
 An environment can list binding names in `omitSecretsStoreBindings` to leave
 optional secrets out of its Worker config and `secrets:sync`. Local and dev
@@ -855,8 +899,8 @@ approval, in this order:
 
 The cutover does not cover the databases. Anyone holding a dev database URL can
 still run a migration script directly, so do not use those URLs for migrations
-that the workflow applies. FileFn migrations are not part of the rollout and are
-still applied by hand, as described under [Files](#files).
+that the workflow applies. Apply FileFn migrations for each region through
+[`region:setup --migrate`](#set-up-filefn-in-one-region) before rollout.
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it
