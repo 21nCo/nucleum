@@ -12,6 +12,7 @@ import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
 import { accountSession } from "@nucleum/surfaces/account/account-session";
+import { performLoginStatusCheck } from "@nucleum/surfaces/account/session-access";
 import {
   reopenSessionLifetime,
   startUploadReplayForSession,
@@ -618,31 +619,156 @@ describe("checks of which one finds no session", () => {
   });
 });
 
+/** Holds the second response after a change overtakes the first request. */
+async function holdSecondRequest<T>(
+  run: () => Promise<T>,
+  overtake: () => Promise<unknown> = refuseAccountRequest
+) {
+  const first = waitForResponse();
+  const second = waitForResponse();
+  serveSession.mockReturnValueOnce(first.pending).mockReturnValueOnce(second.pending);
+  const check = run();
+  await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+  await overtake();
+  first.respond(sessionResponse(firstAccount));
+  await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
+  return { check, second };
+}
+
 describe("a path change that starts over", () => {
   it.each([
     { name: "the first account", answer: firstAccount },
     { name: "no session", answer: null }
-  ])("preserves the account stored while the second request returns $name", async ({ answer }) => {
+  ])("asks a third time for the account stored while the second request returns $name", async ({ answer }) => {
     await loadFirstAccount();
-    const first = waitForResponse();
-    const second = waitForResponse();
-    serveSession.mockReturnValueOnce(first.pending).mockReturnValueOnce(second.pending);
-    const check = resolveAuthSession();
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
-    await refuseAccountRequest();
-    first.respond(sessionResponse(firstAccount));
-    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
+    const { check, second } = await holdSecondRequest(resolveAuthSession);
     await switchInOtherTab("insouth");
     await clientStorage.set(ClientStorageKey.USER, secondAccount);
     second.respond(sessionResponse(answer));
 
     await expect(check).resolves.toMatchObject({
-      status: "unavailable",
-      storedState: { hasStoredCloudIdentity: true }
+      status: "authenticated",
+      session: secondAccount
     });
     expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
     expect(await clientStorage.get(ClientStorageKey.USER)).toContain(secondAccount.actorId);
+    expect(serveSession).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("overtaken path checks", () => {
+  it("accepts the same sign-in in both path checks after the tab becomes visible", async () => {
+    vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "test");
+    document.cookie = "test.csrf=test-csrf";
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const first = waitForResponse();
+    const olderRetry = waitForResponse();
+    const newerRetry = waitForResponse();
+    serveSession.mockReturnValueOnce(first.pending)
+      .mockReturnValueOnce(olderRetry.pending).mockReturnValueOnce(newerRetry.pending);
+    try {
+      const older = resolveAuthSession();
+      window.history.replaceState(null, "", "/library");
+      const newer = resolveAuthSession();
+      await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      first.respond(sessionResponse(firstAccount));
+      await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(3));
+      olderRetry.respond(sessionResponse(firstAccount));
+      await expect(older).resolves.toMatchObject({ status: "authenticated", session: firstAccount });
+      newerRetry.respond(sessionResponse(firstAccount));
+      await expect(newer).resolves.toMatchObject({ status: "authenticated", session: firstAccount });
+    } finally {
+      document.cookie = "test.csrf=; max-age=0";
+    }
+  });
+
+  it("keeps the account when the second response finds no session in its old region", async () => {
+    await loadFirstAccount();
+    const { check, second } = await holdSecondRequest(resolveAuthSession);
+    const moved = { ...firstAccount, regionId: "useast" };
+    await clientStorage.set(ClientStorageKey.USER_INFO, { ...userInfo, region: moved.regionId });
+    serveSession.mockImplementation((host) =>
+      sessionResponse(host.startsWith("account-useast.") ? moved : null)
+    );
+    second.respond(sessionResponse(null));
+
+    await expect(check).resolves.toMatchObject({ status: "authenticated", session: moved });
+    expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId, region: moved.regionId });
+    expect(serveSession.mock.calls.map(([host]) => host)).toEqual([
+      "account-insouth.example.test", "account-insouth.example.test", "account-useast.example.test"
+    ]);
+  });
+
+  it("signs out when the second response body fails after another tab signs out", async () => {
+    await loadFirstAccount();
+    const { check, second } = await holdSecondRequest(resolveAuthSession);
+    const body = waitForResponse();
+    const response = sessionResponse(firstAccount);
+    const readBody = vi.spyOn(response, "text").mockImplementation(async () => {
+      await body.pending;
+      throw new TypeError("Test session response body failed");
+    });
+    second.respond(response);
+    await vi.waitFor(() => expect(readBody).toHaveBeenCalledTimes(1));
+    window.localStorage.clear();
+    body.respond(new Response());
+
+    await expect(check).resolves.toMatchObject({
+      status: "signed-out", storedState: { hasStoredCloudIdentity: false }
+    });
     expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    {
+      surface: "path layout",
+      run: () => resolveAuthSession(),
+      result: { status: "authenticated", session: secondAccount }
+    },
+    { surface: "page guard", run: () => performLoginStatusCheck(), result: true }
+  ])("uses the newly signed-in account in the $surface", async ({ run, result }) => {
+    await loadFirstAccount();
+    const { check, second } = await holdSecondRequest<unknown>(run);
+    await switchInOtherTab("insouth");
+    second.respond(sessionResponse(firstAccount));
+
+    try {
+      if (typeof result === "boolean") {
+        expect(await check).toBe(result);
+        expect(account.get()?.userId).toBe("second");
+      } else {
+        expect(await check).toMatchObject(result);
+      }
+      expect(navigation.gotoPath).not.toHaveBeenCalled();
+      expect(await clientStorage.get(ClientStorageKey.USER)).toContain(secondAccount.actorId);
+      expect(serveSession).toHaveBeenCalledTimes(3);
+    } finally {
+      await stopUploadReplayForSession();
+      reopenSessionLifetime();
+    }
+  });
+
+  it("reports the account stored after three overtaken requests", async () => {
+    await loadFirstAccount();
+    const { check, second } = await holdSecondRequest(resolveAuthSession, switchInOtherTab);
+    const thirdAccount = { ...firstAccount, actorId: "user:third", regionId: "euwest" };
+    await loadFirstAccount();
+    serveSession.mockImplementationOnce(async () => {
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...userInfo, id: thirdAccount.actorId, region: thirdAccount.regionId
+      });
+      return sessionResponse(firstAccount);
+    });
+    second.respond(sessionResponse(secondAccount));
+
+    await expect(check).resolves.toMatchObject({
+      status: "unavailable", storedState: { hasStoredCloudIdentity: true }
+    });
+    expect(await storedAccount()).toMatchObject({ id: thirdAccount.actorId, region: thirdAccount.regionId });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(serveSession).toHaveBeenCalledTimes(3);
   });
 });
 

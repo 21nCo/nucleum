@@ -36,8 +36,9 @@ type NucleumAuthClient = AuthFnRegionalClient & AuthFnSocialHandoffClient;
 
 const authClientsMap: Map<string, NucleumAuthClient> = new Map();
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_PATH_SESSION_REQUESTS = 3;
 /** The client that keeps the last session answer, and the stored account it was asked for. */
-let keptSession: { account: string; client: NucleumAuthClient } | undefined;
+let keptSession: { actorId?: string; region: string; csrf?: string; client: NucleumAuthClient } | undefined;
 let pendingSignOuts = 0;
 
 /** Drops the kept session answer, so the next path change asks the server. */
@@ -99,6 +100,7 @@ function createRegionalAuthClient(
     cacheTtlMs: REGION_CACHE_TTL_MS,
     clientOptions: {
       cookiePrefix: resolveAccountCookiePrefix(region),
+      cookieAccessor: sessionReuse ? () => undefined : undefined,
       credentials: "include",
       sessionReuse,
       fetch: (input, init) => fetch(input, init),
@@ -457,37 +459,26 @@ async function resolveMissingAuthSession(
   };
 }
 
-/** Names the account and region stored for all tabs, to tell whether they have changed. */
-async function describeStoredAccount(region: string) {
-  const stored = resolveStoredUserInformation(await clientStorage.get(ClientStorageKey.USER_INFO));
-  return JSON.stringify([stored?.id, region]);
-}
-
 /**
- * Asks for the session of a path change, and for up to 60 seconds gives the same
- * answer while the stored account and its region stay the same. Returns nothing
- * when they changed or the answer was dropped while the service was asked, and
- * otherwise says with `isKept` whether the answer is still the kept one.
+ * Shares a session answer for 60 seconds within one account, region and cookie.
+ * This fence handles cookie changes so the SDK does not retry a joined request
+ * separately from the path check's request limit.
  */
-async function getKeptSession(signal?: AbortSignal) {
-  const region = await resolveAccountRegion();
-  const accountAsked = await describeStoredAccount(region);
+function getKeptSession(region: string, actorId: string | undefined) {
   if (pendingSignOuts > 0) return;
-  if (keptSession?.account !== accountAsked) {
+  const csrf = readAuthFnCsrfToken(region);
+  if (keptSession?.region !== region || keptSession.actorId !== actorId || keptSession.csrf !== csrf) {
     keptSession = {
-      account: accountAsked,
+      actorId,
+      region,
+      csrf,
       client: createRegionalAuthClient(region, { sessionReuse: { maxAgeMs: 60_000 } })
     };
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", invalidateOnVisibility);
     }
   }
-  const asked = keptSession;
-  const answer = await asked.client.getSession({ signal });
-  const accountNow = await describeStoredAccount(await resolveAccountRegion());
-  const isKept = () => keptSession === asked;
-  const isCurrent = isKept() && accountNow === accountAsked;
-  return isCurrent || !answer.ok ? { answer, isKept } : undefined;
+  return keptSession;
 }
 
 function invalidateOnVisibility(): void {
@@ -518,40 +509,31 @@ function toActorId(id: unknown) {
   return actorId.startsWith("user:") ? actorId : `user:${actorId}`;
 }
 
-/** The actor of the account stored for all tabs, also when only its session is stored yet. */
-async function readStoredActorId(): Promise<string | undefined> {
+/** The account stored for all tabs, including when only its session has been saved. */
+async function readStoredAccount(): Promise<{ actorId?: string; region?: string }> {
   const info = resolveStoredUserInformation(await clientStorage.get(ClientStorageKey.USER_INFO));
+  if (info) return { actorId: toActorId(info.id), region: info.region };
   const session = await clientStorage.get(ClientStorageKey.USER);
-  if (info || !session) return info && toActorId(info.id);
+  if (!session) return {};
   try {
-    return toActorId(parse(session).actorId);
+    const { actorId, regionId } = parse(session);
+    return { actorId: toActorId(actorId), region: typeof regionId === "string" ? regionId : undefined };
   } catch {
-    return toActorId(undefined);
+    return { actorId: toActorId(undefined) };
   }
 }
 
-/** Reports current storage after a path change's second answer was overtaken. */
-async function resolveOvertakenSession(): Promise<AuthSessionResolution> {
-  const storedState = await resolveStoredAuthSessionState(true);
-  if (storedState.hasOfflineOnlySession) return { status: "offline-only", storedState };
-  if (!storedState.hasStoredCloudIdentity) return { status: "signed-out", storedState };
-  return { status: "unavailable", storedState, error: new Error("The stored account changed") };
-}
-
 /**
- * Checks once from the stored state. A path change whose kept answer was dropped,
- * or whose stored account has ended or changed, by the time its session would be
- * stored starts over and asks the server. One that had an account (`hadAccount`)
- * is then signed out without a request when nothing is stored any more. If its
- * second answer is overtaken, it reports the current stored state. Other checks
- * of a cookie session are unavailable when the account changes during lookup.
+ * A path check reconciles every answer with its original account and region.
+ * A dropped or overtaken answer starts a fresh request, up to three in all.
  */
 async function resolveUnfencedAuthSession(
   options?: { signal?: AbortSignal; fresh?: boolean },
-  hadAccount?: boolean
+  attempts = 0,
+  hadAccount = false
 ): Promise<AuthSessionResolution> {
-  const storedState = await resolveStoredAuthSessionState();
-  if (typeof window === "undefined") {
+  const storedState = await resolveStoredAuthSessionState(attempts > 0);
+  if (typeof window === "undefined" || (attempts > 0 && options?.signal?.aborted)) {
     return {
       status: "signed-out",
       storedState
@@ -563,6 +545,13 @@ async function resolveUnfencedAuthSession(
       storedState
     };
   }
+  const exhausted = attempts === MAX_PATH_SESSION_REQUESTS;
+  if (!storedState.hasStoredCloudIdentity && (hadAccount || exhausted)) {
+    return { status: "signed-out", storedState };
+  }
+  if (exhausted) {
+    return { status: "unavailable", storedState, error: new Error("The stored account changed") };
+  }
   if (canUseStoredCloudSession(storedState)) {
     return {
       status: "cached-cloud",
@@ -570,45 +559,57 @@ async function resolveUnfencedAuthSession(
     };
   }
 
-  if (hadAccount && !storedState.hasStoredCloudIdentity) {
-    return { status: "signed-out", storedState };
-  }
-
-  const canReuse = !options?.fresh && !storedState.shouldUseBearerSession;
-  const isRestart = hadAccount !== undefined;
+  const pathChange = !options?.fresh && !storedState.shouldUseBearerSession;
+  let accountAsked: string | undefined;
+  let region: string | undefined;
+  let answeredActorId: string | undefined;
+  let answeredRegion: string | undefined;
   const startOver = () =>
-    resolveUnfencedAuthSession({ ...options, fresh: true }, storedState.hasStoredCloudIdentity);
+    resolveUnfencedAuthSession(options, attempts + 1, Boolean(accountAsked));
+  const isAccountStored = async (checkRegion = false) => {
+    const stored = await readStoredAccount();
+    const sameActor = stored.actorId === accountAsked;
+    const sameSignIn = stored.actorId === answeredActorId && (!pathChange || !accountAsked);
+    if (!sameActor && !sameSignIn) return false;
+    const expectedRegion = sameActor ? region : answeredRegion ?? region;
+    return !checkRegion || (stored.region ?? await resolveAccountRegion()) === expectedRegion;
+  };
   try {
-    let accountAsked = canReuse || isRestart ? await readStoredActorId() : undefined;
-    const reused = canReuse ? await getKeptSession(options?.signal) : undefined;
-    if (canReuse && !reused) return startOver();
-    let answeredActorId: string | undefined;
-    const isAccountStored = async () => {
-      const stored = await readStoredActorId();
-      return stored === accountAsked || (!isRestart && stored === answeredActorId);
-    };
-    const client = await authClient({
+    if (pathChange) {
+      const stored = await readStoredAccount();
+      accountAsked = stored.actorId;
+      region = stored.region ?? await resolveAccountRegion();
+    }
+    const reused = region && attempts === 0 ? getKeptSession(region, accountAsked) : undefined;
+    const isKept = () => !reused ||
+      (reused === keptSession && reused.csrf === readAuthFnCsrfToken(reused.region));
+    const createClient = () => authClient({
+      region,
       isPreventCachedInstance: true,
       signal: options?.signal,
       isAccountStored: storedState.shouldUseBearerSession ? undefined : isAccountStored
     });
-    const session = reused?.answer ?? (await client.getSession());
-    if (isRestart && (await readStoredActorId()) !== accountAsked) {
-      return resolveOvertakenSession();
-    }
+    const requestClient = reused?.client ?? await createClient();
+    const session = reused
+      ? await requestClient.getSession({ signal: options?.signal })
+      : await requestClient.getSession();
     if (options?.signal?.aborted) {
       return { status: "signed-out", storedState };
     }
+    let activeSession = session.ok ? session.data.session : undefined;
+    answeredActorId = activeSession ? toActorId(activeSession.actorId) : undefined;
+    answeredRegion = activeSession?.regionId;
+    if (pathChange && (!(await isAccountStored(true)) || (session.ok && !isKept()))) return startOver();
+    if (options?.signal?.aborted) return { status: "signed-out", storedState };
     if (!session.ok) {
       return resolveFailedAuthSession(storedState, session.error);
     }
-    if (!session.data.session) {
+    if (!activeSession) {
       return resolveMissingAuthSession(storedState);
     }
-    let activeSession = session.data.session;
-    answeredActorId = toActorId(activeSession.actorId);
-    if (!reused && !isRestart) accountAsked = await readStoredActorId();
+    if (!pathChange) accountAsked = (await readStoredAccount()).actorId;
     if (activeSession.primaryEmail) {
+      const client = reused ? await createClient() : requestClient;
       const identifier = activeSession.primaryEmail;
       let home = await client.resolveRegion({ identifier });
       if (home && home.regionId !== activeSession.regionId) {
@@ -620,11 +621,11 @@ async function resolveUnfencedAuthSession(
     if (options?.signal?.aborted) {
       return { status: "signed-out", storedState };
     }
-    if (reused && !(isStored && reused.isKept())) return startOver();
+    if (pathChange && !(isStored && isKept())) return startOver();
     if (!isStored) {
-      if (isRestart) return resolveOvertakenSession();
       return { status: "unavailable", storedState, error: new Error("The stored account changed") };
     }
+    if (reused && !accountAsked) reused.actorId = answeredActorId;
     await clientStorage.set(ClientStorageKey.USER, activeSession);
     logger.info({
       at: "resolveAuthSession.session.result",
@@ -645,6 +646,7 @@ async function resolveUnfencedAuthSession(
     if (options?.signal?.aborted) {
       return { status: "signed-out", storedState };
     }
+    if (pathChange && region && !(await isAccountStored(true).catch(() => false))) return startOver();
     const canUseCachedCloudSession = canUseStoredCloudSession(
       storedState,
       error,
