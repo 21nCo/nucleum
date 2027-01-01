@@ -326,4 +326,62 @@ describe("regional FileFn setup", () => {
     expect(forgotten.writes).toEqual([]);
     expect(forgotten.cloud).toEqual(first.cloud);
   });
+
+  it("migrates the database loaded by setup even if another run changes the stored address", () => {
+    const databaseEntry = `dev/insouth/${databaseSetting}`;
+    const replacementUrl = databaseUrl("test-concurrent-password");
+    instrumentSetup(`
+      const open = globalThis.openTestKeyStore;
+      globalThis.openTestKeyStore = () => {
+        const keys = open();
+        return {
+          ...keys,
+          async get(name) {
+            const value = await keys.get(name);
+            if (name === ${JSON.stringify(databaseEntry)}) {
+              await keys.set(name, ${JSON.stringify(replacementUrl)});
+            }
+            return value;
+          }
+        };
+      };
+    `);
+    const result = run(["dev", "insouth", "--migrate"], {
+      entries: { [`dev/test-dev-account/${tokenSetting}`]: testToken, [databaseEntry]: testMigrationUrl },
+      cloud: devValues
+    });
+    expect(result.status).toBe(0);
+    expect(result.entries[databaseEntry]).toBe(replacementUrl);
+    expect(result.migrations.map(({ database }) => database)).toEqual([testMigrationUrl]);
+  });
+
+  it.each(["GET", "POST"])("times out while reading a stalled Secrets Store %s response", (method) => {
+    instrumentSetup(`
+      const fetch = globalThis.fetch;
+      AbortSignal.timeout = () => {
+        const deadline = new AbortController();
+        setTimeout(() => deadline.abort(), 20);
+        return deadline.signal;
+      };
+      globalThis.fetch = (url, request) => {
+        if (request.method !== ${JSON.stringify(method)}) return fetch(url, request);
+        return new Response(new ReadableStream({
+          start(body) {
+            request.signal?.addEventListener('abort', () => body.error(request.signal.reason), { once: true });
+          }
+        }));
+      };
+    `);
+    const result = run(["dev", "insouth", "--migrate"]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("Secrets Store request timed out. Run setup again to resume.");
+    expect(result.migrations).toEqual([]);
+  });
 });
+
+/** Installs a per-case stand-in before loading the real setup command. */
+function instrumentSetup(source: string) {
+  const entry = join(directory, "scripts/region-setup.mjs");
+  cpSync(entry, join(directory, "scripts/region-setup-under-test.mjs"));
+  writeFileSync(entry, `${source}\nawait import('./region-setup-under-test.mjs');\n`);
+}

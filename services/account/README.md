@@ -208,9 +208,11 @@ In `remote` and `both` modes each regional Worker gets:
   `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
 Before switching an environment, create both queues per region, provision each
-region with `region:setup` and build the container's base
-image (`npm --workspace @21n/file-processing run image:base`). Switching back
-to `local` needs a `deleted_classes` migration for `FileProcessingContainer`.
+region with `region:setup`, and [enable the R2 bindings](#set-up-filefn-in-one-region)
+after every region is provisioned. Build the container's base image
+(`npm --workspace @21n/file-processing run image:base`) before deploying.
+Switching back to `local` needs a `deleted_classes` migration for
+`FileProcessingContainer`.
 
 Two launchers render less than a deploy. A `--dry-run` deploy (such as
 `worker:build`) only builds the Worker bundles, so its config leaves out the
@@ -628,8 +630,10 @@ For dev, set `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID` to
 the 21n-dev account and store IDs. For pre or live, set `CLOUDFLARE_ACCOUNT_ID`
 to the production account ID. Have a token with **Secrets Store Write** for
 that account and the credentials for the selected region ready to enter when
-asked. On dev, if the regional database requires a pinned root CA, set
-`DATAFN_<REGION>_ROOT_CA_PEM` using the uppercase region name.
+asked. For dev's pinned root CA, export `DATAFN_<REGION>_ROOT_CA_PEM` in the
+terminal for the migration. Set `AUTHFN_<REGION>_ROOT_CA_PEM` on the `dev`
+GitHub environment for the processing container. Both must hold the same
+certificate. Use the uppercase region name in both variables.
 
 ```bash
 npm --workspace @21n/account-service run region:setup -- dev insouth --migrate
@@ -659,6 +663,13 @@ If an existing R2 setting or processing database URL is wrong, give the
 setting name shown by the command to the operator authorized to correct its
 Secrets Store entry. Rerun setup once they confirm the correction. Keep any
 generated list cursor key in place.
+
+After provisioning every region in the environment, enable the R2 bindings
+before deploying. In `services/account/config/environments.json`, remove
+`FILEFN_R2_ACCOUNT_ID`, `FILEFN_R2_ACCESS_KEY_ID`, and
+`FILEFN_R2_SECRET_ACCESS_KEY` from that environment's `omitSecretsStoreBindings`
+where listed. If the Worker still omits these bindings, `/files` returns
+`503 FILEFN_UNAVAILABLE` even after the store is provisioned.
 
 Run with `--forget` by itself to remove the selected region's saved migration
 URL and its environment's saved token from this computer. Other regions in

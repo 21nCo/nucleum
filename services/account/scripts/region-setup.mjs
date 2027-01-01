@@ -18,6 +18,7 @@ const tokenSetting = 'CLOUDFLARE_SECRETS_STORE_TOKEN';
 const databaseSetting = 'DATAFN_DATABASE_URL';
 const cursorSetting = 'FILEFN_LIST_CURSOR_KEY';
 const r2Settings = ['FILEFN_R2_ACCESS_KEY_ID', 'FILEFN_R2_SECRET_ACCESS_KEY', 'FILEFN_R2_ACCOUNT_ID'];
+const secretsStoreTimeoutMs = 30_000;
 const usage = `Usage: npm --workspace @21n/account-service run region:setup -- <dev|pre|live> <region> [--migrate] [--change ${tokenSetting}|${databaseSetting} | --forget]`;
 
 class SetupError extends Error {}
@@ -98,6 +99,22 @@ async function requiredInput(setting) {
   return value;
 }
 
+/** Gives each sequential setup operation a deadline through pagination and response body reads. */
+async function withSecretsStoreDeadline(operation, failureMessage) {
+  const signal = AbortSignal.timeout(secretsStoreTimeoutMs);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) => originalFetch(url, { ...options, signal });
+  try {
+    return await operation();
+  } catch {
+    throw new SetupError(signal.aborted
+      ? 'Secrets Store request timed out. Run setup again to resume.'
+      : failureMessage);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 function migrateFileFn(environment, region, databaseUrl) {
   const result = spawnSync(process.execPath, [process.env.npm_execpath, 'run', 'filefn:migrate'], {
     cwd: new URL('../', import.meta.url),
@@ -153,12 +170,11 @@ async function run() {
   const saveToken = !storedToken || change === tokenSetting;
   const saveDatabase = !storedDatabase || change === databaseSetting;
   const token = saveToken ? await requiredInput(tokenSetting) : storedToken;
-  let existing;
-  try {
-    existing = new Set((await listSecrets(accountId, storeId, token, { allPages: true, redactErrors: true })).map(({ name }) => name));
-  } catch {
-    throw new SetupError(`Could not list the Secrets Store. Check ${tokenSetting}, its permissions and the store ID.`);
-  }
+  const secrets = await withSecretsStoreDeadline(
+    () => listSecrets(accountId, storeId, token, { allPages: true, redactErrors: true }),
+    `Could not list the Secrets Store. Check ${tokenSetting}, its permissions and the store ID.`
+  );
+  const existing = new Set(secrets.map(({ name }) => name));
   const missing = settings.filter(({ name }) => !existing.has(name));
   for (const { name } of settings) console.log(`${existing.has(name) ? 'exists' : 'missing'} ${name}`);
   console.log('Existing Secrets Store values cannot be read back.');
@@ -170,20 +186,16 @@ async function run() {
     throw new SetupError('Environment confirmation did not match. Run setup again to resume.');
   }
   if (saveToken) await useKeyStore(keys, 'set', tokenSetting, tokenEntry, token);
-  if (saveDatabase) {
-    await useKeyStore(keys, 'set', databaseSetting, databaseEntry, await requiredInput(databaseSetting));
-  }
-  const databaseUrl = migrate ? await useKeyStore(keys, 'get', databaseSetting, databaseEntry) : null;
-  if (migrate && !databaseUrl) throw new SetupError(`${databaseSetting} is missing from the OS key store.`);
+  const databaseUrl = saveDatabase ? await requiredInput(databaseSetting) : storedDatabase;
+  if (saveDatabase) await useKeyStore(keys, 'set', databaseSetting, databaseEntry, databaseUrl);
   for (const { name, generate } of missing) {
     const value = generate ? randomBytes(32).toString('base64') : await requiredInput(name);
-    try {
-      await createSecrets(accountId, storeId, token, [{ name, value, scopes: ['workers'] }], {
+    await withSecretsStoreDeadline(
+      () => createSecrets(accountId, storeId, token, [{ name, value, scopes: ['workers'] }], {
         redirect: 'error', redactErrors: true
-      });
-    } catch {
-      throw new SetupError(`Could not create ${name} in the Secrets Store. Check store access and rerun to resume.`);
-    }
+      }),
+      `Could not create ${name} in the Secrets Store. Check store access and rerun to resume.`
+    );
     console.log(`created ${name}`);
   }
   if (migrate) migrateFileFn(environment, region, databaseUrl);
