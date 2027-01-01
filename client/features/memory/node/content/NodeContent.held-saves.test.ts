@@ -1,6 +1,6 @@
 import "@tests/fixtures/match-media";
 import { cleanup, render } from "@testing-library/svelte";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { BlockAction } from "@nucleum/features/memory/markdown/md.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -102,4 +102,85 @@ it("takes its message away when it closes during a retry", async () => {
   expect(publish).toHaveBeenLastCalledWith("retrying", {});
   cleanup();
   expect(publish).toHaveBeenLastCalledWith("closed", {});
+});
+
+describe("inserting several blocks", () => {
+  const pasted = ["node:paste-a", "node:paste-b"];
+  const order = [keptId, ...pasted, deletedId];
+
+  function paste() {
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({
+      detail: {
+        action: BlockAction.INSERT_MANY,
+        blocks: pasted.map((id) => ({
+          id,
+          contentType: NodeType.SIMPLE_TEXT,
+          body: id
+        }))
+      }
+    });
+    onRestructure({ detail: { root: order, children: [] } });
+  }
+
+  it("sends the pasted blocks and the note order in one write", async () => {
+    paste();
+    await pass(0);
+    const writes = direct.server.requests.filter(({ endpoint }) =>
+      ["mutation", "transact"].includes(endpoint)
+    );
+    expect(writes).toHaveLength(1);
+    const { body } = writes[0];
+    const mutations = body.steps?.map(({ mutation }: { mutation: unknown }) => mutation) ?? body;
+    expect(mutations).toEqual(expect.arrayContaining([
+      ...pasted.map((id) => expect.objectContaining({ id })),
+      expect.objectContaining({ id: noteId, record: expect.objectContaining({ mdChildOrder: order }) })
+    ]));
+  });
+
+  it("does not store a pasted block when the note order is refused", async () => {
+    direct.server.refuseForGood(({ record }) => record?.mdChildOrder !== undefined);
+    const intercept = direct.server.intercept!;
+    direct.server.intercept = (request) => {
+      if (request.endpoint !== "transact") return intercept(request);
+      return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "No" } }, { status: 403 });
+    };
+    paste();
+    await pass(5_000);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual([]);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual([keptId, deletedId]);
+  });
+
+  it("keeps a large paste with nested lines in the same transaction", async () => {
+    const [heading, ...lines] = Array.from({ length: 300 }, (_, index) => ({
+      id: `node:paste-${index}`,
+      contentType: index === 0 ? NodeType.HEADING1 : NodeType.SIMPLE_TEXT,
+      body: "A pasted line with enough text to exceed the page-close byte limit"
+    }));
+    const descendants = lines.map(({ id }) => id);
+    const blocks = [heading, ...lines];
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({
+      detail: {
+        root: [keptId, heading.id, deletedId],
+        children: [
+          { id: heading.id, children: descendants, factor: 1 },
+          ...lines.map(({ id }) => ({ id, children: [], factor: 6 }))
+        ],
+        blocks
+      }
+    });
+    await pass(0);
+    const writes = direct.server.requests.filter(({ endpoint }) =>
+      ["mutation", "transact"].includes(endpoint)
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].endpoint).toBe("transact");
+    const payload = writes[0].body;
+    expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeGreaterThan(65_536);
+    expect(payload.steps).toHaveLength(301);
+    expect(payload.steps[0].mutation.record.mdChildOrder).toEqual(descendants);
+    expect(payload.steps.at(-1).mutation.record.mdChildOrder).toEqual([keptId, heading.id, deletedId]);
+  });
 });

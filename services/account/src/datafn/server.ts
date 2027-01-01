@@ -316,6 +316,7 @@ export async function createSyncServer(
       getActorId: (ctx) => ctx.publicLink?.actorId ?? requireActorId(ctx)
     },
     limits: {
+      maxTransactSteps: 500,
       maxPayloadBytes:
         readPositiveIntegerEnv('DATAFN_MAX_PAYLOAD_BYTES') ?? 5_242_880
     },

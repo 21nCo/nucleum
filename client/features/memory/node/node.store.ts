@@ -39,6 +39,7 @@ import {
   resolveUnconfirmedFields,
   saveNoteMutation,
   saveNoteMutations,
+  saveNoteTransaction,
   verifyHeldSaveAccount
 } from "@nucleum/features/memory/node/held-note-saves";
 import {
@@ -876,24 +877,44 @@ export class ActiveNodeStore extends CollectibleStore<
       body: any;
       label?: string;
       mdParent?: IRecordId[];
-    }[]
+    }[],
+    structure?: {
+      updates: Parameters<ActiveNodeStore["updateBlock"]>[];
+      blocks: Parameters<typeof generateMarkdownText>[0];
+    }
   ) => {
-    await saveNoteMutations(
-      Resource.node,
-      blocks.map((x) => ({
-        operation: "insert",
+    const inserts = blocks.map((x) => ({
+      operation: "insert",
+      id: x.id,
+      record: {
         id: x.id,
-        record: {
-          id: x.id,
-          ...defaults,
-          contentType: x.contentType,
-          creationContext: this.id,
-          ...resolveBlockParentFields(x.mdParent, this.id),
-          body: x.body,
-          label: x.label ?? ""
-        }
-      }))
-    );
+        ...defaults,
+        contentType: x.contentType,
+        creationContext: this.id,
+        ...resolveBlockParentFields(x.mdParent, this.id),
+        body: x.body,
+        label: x.label ?? ""
+      }
+    }));
+    if (structure) {
+      const inserted = new Map(inserts.map(({ id, record }) => [id, record]));
+      const updates = structure.updates.flatMap(([id, changes]) => {
+        const hasOrder = "mdChildOrder" in changes;
+        const mdChildOrder = normalizeMdChildOrderIds(changes.mdChildOrder);
+        const text = hasOrder ? generateMarkdownText(
+          structure.blocks.filter((block) => mdChildOrder.some(resourceInList(block.id)))
+        ) : undefined;
+        const record = pruneUndefined({
+          id, ...changes, ...resolveMarkdownParentFields(changes.mdParent),
+          ...(hasOrder && { mdChildOrder, text })
+        });
+        const insert = inserted.get(id);
+        if (insert) Object.assign(insert, record);
+        return insert ? [] : [{ operation: "merge", id, system: hasOrder || undefined, record }];
+      });
+      return saveNoteTransaction(Resource.node, [...inserts, ...updates]);
+    }
+    await saveNoteMutations(Resource.node, inserts);
     return queryNodes({
       filters: {
         id: blocks.map((block) => block.id)

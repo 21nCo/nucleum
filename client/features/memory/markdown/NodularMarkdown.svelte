@@ -222,6 +222,7 @@
     //TODO - if focused - propagate only children of the focusedNode
     emitRestructure({
       root: rootStructure,
+      blocks: focusedBlock ? mergeFocusedMd(md).blocks : md.blocks,
       children: focusedBlock
         ? focusedBlockChildrenWithStructure
         : childrenWithStructure

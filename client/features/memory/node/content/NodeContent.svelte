@@ -23,6 +23,7 @@
     flushHeldSaves,
     hasRefusedEdits,
     heldSavesState,
+    isSavingNotesDirectly,
     waitForHeldEdits
   } from "@nucleum/features/memory/node/held-note-saves";
   import { ignoreReportedSaveError } from "@nucleum/features/records/reported-save-error";
@@ -83,6 +84,7 @@
     isReadOnlyMode?: boolean;
   } = $props();
   let previousRootStructure: string[] = [];
+  let pendingInsertion: BlockCreateInput[] | undefined;
   let refreshId = $state<number | undefined>(undefined);
   let markdownRef = $state<any>(undefined);
   let isInitialContentReady = $state(false);
@@ -465,10 +467,17 @@
   function onReStructure(e: CustomEvent) {
     logger.log({ at: "NodeContent - onReStructure", ...e.detail });
     if (isOpenedIncomplete) return;
+    const inserts = pendingInsertion;
+    pendingInsertion = undefined;
+    const updates: Parameters<typeof node.updateBlock>[] = [];
+    const saveStructure = (...args: Parameters<typeof node.updateBlock>) => {
+      if (inserts) updates.push(args);
+      else return node.updateBlock(...args);
+    };
     try {
       const differences = shallowDiff(previousRootStructure, e.detail.root);
       if (isValidArrayWithData(differences)) {
-        const save = node.updateBlock(
+        const save = saveStructure(
           $node.id,
           { mdChildOrder: deepCopy(e.detail.root) },
           {
@@ -477,7 +486,7 @@
           }
         );
 
-        void trackSaves([save]);
+        if (save) void trackSaves([save]);
       }
       previousRootStructure = deepCopy(e.detail.root);
       const structure = e.detail.children;
@@ -487,10 +496,9 @@
           : Array.isArray($node.mdParent)
             ? $node.mdParent
             : [];
-      if (!structure) return;
-      structure.forEach((child: INodeStructure, sortOrder: number) => {
+      structure?.forEach((child: INodeStructure, sortOrder: number) => {
         if (child.factor > hierarchyFactorLimit) {
-          node.updateBlock(
+          saveStructure(
             child.id,
             { sortOrder },
             {
@@ -501,7 +509,7 @@
           return;
         }
         const parent = resolveHeadingParent(child.id, structure, scopedParent);
-        node.updateBlock(
+        saveStructure(
           child.id,
           {
             mdChildOrder: deepCopy(child.children),
@@ -514,6 +522,7 @@
           }
         );
       });
+      if (inserts) void trackSaves([node.createBlocks(inserts, { updates, blocks: e.detail.blocks ?? inserts })]);
     } catch (e) {
       logger.error({
         at: "NodeContent - onReStructure - error",
@@ -586,12 +595,12 @@
       const detail = e.detail;
       if (!detail?.blocks) return;
       const mdParent = resolveBlockMdParent(detail);
-      const result = await node.createBlocks(
-        detail.blocks.map((block: BlockCreateInput) => ({
-          ...block,
-          mdParent: block.mdParent ?? mdParent
-        }))
-      );
+      const blocks = detail.blocks.map((block: BlockCreateInput) => ({
+        ...block,
+        mdParent: block.mdParent ?? mdParent
+      }));
+      if (isSavingNotesDirectly()) pendingInsertion = blocks;
+      else await node.createBlocks(blocks);
     }
 
     /**
