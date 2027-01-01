@@ -109,6 +109,23 @@ describe("inserting several blocks", () => {
   const pasted = ["node:paste-a", "node:paste-b"];
   const order = [keptId, ...pasted, deletedId];
 
+  /** Stores the steps of a transaction, which the shared server answers without a verdict. */
+  beforeEach(() => {
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (input, init) => {
+      const response = await answer(input, init);
+      if (!String(input).endsWith("/transact")) return response;
+      const { result } = await response.clone().json();
+      if (!result?.data) return response;
+      const { steps } = JSON.parse(String(init?.body));
+      for (const { mutation } of steps) {
+        const stored = direct.server.records.get(mutation.id);
+        direct.server.records.set(mutation.id, { ...stored, ...mutation.record, id: mutation.id });
+      }
+      return Response.json({ ok: true, result: { ok: true, results: steps.map(() => ({ ok: true })) } });
+    }) as typeof fetch);
+  });
+
   function paste() {
     const { onAction, onRestructure } = editor.props as Editor;
     onAction({
@@ -269,6 +286,20 @@ describe("inserting several blocks", () => {
     expect(direct.server.requests.filter(({ endpoint }) => endpoint === "transact")).toEqual([]);
     expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
     expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(pasted);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it("sends a paste again when the answer does not say that it is stored", async () => {
+    direct.server.intercept = ({ endpoint }) =>
+      endpoint === "transact" ? Response.json({ ok: true, result: {} }) : undefined;
+    paste();
+    await pass(0);
+    expect(publish).not.toHaveBeenCalledWith("success", {});
+    direct.server.intercept = undefined;
+    await pass(20_000);
+    const [first, second] = direct.server.requests.filter(({ endpoint }) => endpoint === "transact");
+    expect(second?.body).toEqual(first.body);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
     expect(publish).toHaveBeenLastCalledWith("success", {});
   });
 });

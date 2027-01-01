@@ -841,7 +841,8 @@ async function mutate(batch: HeldSave[]) {
     steps: mutations.map((mutation, index) => ({
       mutation: { ...mutation, clientId: "nucleum-held-note", mutationId: `${group}:${index}` }
     }))
-  }) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] };
+  }) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
+  if (typeof result?.ok !== "boolean") throw new Error("The answer does not say whether the paste is stored");
   return result.results?.find((step) => !step.ok && !step.rolledBack) ?? result;
 }
 
