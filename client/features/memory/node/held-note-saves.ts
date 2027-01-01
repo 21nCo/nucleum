@@ -94,6 +94,8 @@ type HeldSave = {
   waiters: Waiter[];
   isRetry: boolean;
   atomicGroup?: string;
+  /** The receipt of a pasted change, kept only while the change stays the same. */
+  mutationId?: string;
   /** Sent again once since a refusal although the session is valid; the next such refusal is final. */
   isReplayed?: boolean;
 };
@@ -503,7 +505,8 @@ function hold(resource: Resource, input: NoteMutation, atomicGroup?: string): Pr
       mutation: { ...mutation, resource },
       waiters: [{ resolve, reject }],
       isRetry: false,
-      atomicGroup
+      atomicGroup,
+      mutationId: atomicGroup && crypto.randomUUID()
     });
     publishState();
     if (atomicGroup) return;
@@ -615,14 +618,9 @@ async function sendPending() {
       const stored = await readStored(batch);
       if (!(await isOwnAccountSignedIn())) throw new Error("The account is not known to be signed in");
       if (inFlight !== batch) return;
-      if (group) {
-        const changed = batch.map((save) => isChangedElsewhere(save, stored));
-        if (changed.some(Boolean)) outcomes = batch.map(() => ({ ok: false, error: { code: "CONFLICT" } }));
-      } else {
-        const isDeletion = ({ mutation }: HeldSave) => mutation.operation === "trash";
-        batch = batch.filter((save) => !isDeletion(save) || !isChangedElsewhere(save, stored));
-        inFlight = batch = batch.filter((save) => isDeletion(save) || !isChangedElsewhere(save, stored));
-      }
+      const isDeletion = ({ mutation }: HeldSave) => mutation.operation === "trash";
+      batch = batch.filter((save) => !isDeletion(save) || !isChangedElsewhere(save, stored));
+      inFlight = batch = batch.filter((save) => isDeletion(save) || !isChangedElsewhere(save, stored));
     } catch (refusal) {
       const error = isRateLimitError(refusal) ? refusal : undefined;
       outcomes = batch.map(() => ({ ok: false, error }));
@@ -701,9 +699,14 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
       unsaved.push({ ...save, isRetry: true, isReplayed: true });
       return;
     }
-    if (!save.atomicGroup && isAlreadyInserted(save, outcome.error)) {
+    if (save.atomicGroup && isPermanentError(outcome.error)) {
+      unsaved.push({ ...save, atomicGroup: undefined });
+      return;
+    }
+    if (isAlreadyInserted(save, outcome.error)) {
       unsaved.push({
         ...save,
+        mutationId: undefined,
         mutation: { ...save.mutation, operation: "merge" }
       });
       return;
@@ -830,17 +833,15 @@ async function sendBatch(
 
 /** Keeps a paste together on the wire, including successful steps replayed after a lost answer. */
 async function mutate(batch: HeldSave[]) {
-  const mutations = batch.map(({ mutation }) => ({
+  const mutations = batch.map(({ mutation, mutationId }) => ({
     ...mutation,
-    version: tableOf(mutation.resource).version
+    version: tableOf(mutation.resource).version,
+    ...(mutationId && { clientId: "nucleum-held-note", mutationId })
   }));
-  const group = batch[0].atomicGroup;
-  if (!group) return datafn.mutate(mutations);
+  if (!batch[0].atomicGroup) return datafn.mutate(mutations);
   const result = await datafn.transact({
     atomic: true,
-    steps: mutations.map((mutation, index) => ({
-      mutation: { ...mutation, clientId: "nucleum-held-note", mutationId: `${group}:${index}` }
-    }))
+    steps: mutations.map((mutation) => ({ mutation }))
   }) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
   if (typeof result?.ok !== "boolean") throw new Error("The answer does not say whether the paste is stored");
   return result.results?.find((step) => !step.ok && !step.rolledBack) ?? result;

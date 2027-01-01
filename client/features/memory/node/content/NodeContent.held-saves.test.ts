@@ -188,19 +188,6 @@ describe("inserting several blocks", () => {
     ]));
   });
 
-  it("does not store a pasted block when the note order is refused", async () => {
-    direct.server.refuseForGood(({ record }) => record?.mdChildOrder !== undefined);
-    const intercept = direct.server.intercept!;
-    direct.server.intercept = (request) => {
-      if (request.endpoint !== "transact") return intercept(request);
-      return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "No" } }, { status: 403 });
-    };
-    paste();
-    await pass(5_000);
-    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual([]);
-    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual([keptId, deletedId]);
-  });
-
   it("keeps a large paste with nested lines in the same transaction", async () => {
     const [heading, ...lines] = Array.from({ length: 300 }, (_, index) => ({
       id: `node:paste-${index}`,
@@ -301,5 +288,120 @@ describe("inserting several blocks", () => {
     expect(second?.body).toEqual(first.body);
     expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
     expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  /** Refuses a paste because of the steps that match, and each of those on its own too. */
+  function refuseSteps(isRefused: (change: any) => boolean) {
+    direct.server.refuseForGood(isRefused);
+    const intercept = direct.server.intercept!;
+    direct.server.intercept = (request) => {
+      if (request.endpoint !== "transact") return intercept(request);
+      const results = request.body.steps.map(({ mutation }: { mutation: unknown }) =>
+        isRefused(mutation)
+          ? { ok: false, errors: [{ code: "CONFLICT" }], error: { code: "CONFLICT" } }
+          : { ok: false, rolledBack: true }
+      );
+      if (results.every(({ rolledBack }: { rolledBack?: boolean }) => rolledBack)) return undefined;
+      return Response.json({
+        ok: true,
+        result: { ok: false, results, error: { code: "TRANSACTION_ROLLED_BACK" } }
+      });
+    };
+  }
+
+  it("stores every pasted line when only the note order is refused", async () => {
+    refuseSteps(({ record }) => record?.mdChildOrder !== undefined);
+    paste();
+    await pass(5_000);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual([keptId, deletedId]);
+    expect(publish).toHaveBeenLastCalledWith("error", {});
+    const [{ body }] = direct.server.requests.filter(({ endpoint }) => endpoint === "transact");
+    const receipts = new Map(body.steps.map(({ mutation }: any) => [mutation.id, mutation.mutationId]));
+    for (const { id, clientId, mutationId } of direct.server.mutations().flat()) {
+      expect([clientId, mutationId]).toEqual(["nucleum-held-note", receipts.get(id)]);
+    }
+    forgetRefusedEdits(noteId);
+  });
+
+  it("stores a paste on a service that takes at most 100 steps", async () => {
+    direct.server.intercept = ({ endpoint, body }) =>
+      (endpoint === "transact" && body.steps.length > 100) || (endpoint === "mutation" && body.length > 100)
+        ? refuse("LIMIT_EXCEEDED")
+        : undefined;
+    const blocks = Array.from({ length: 250 }, (_, index) => ({
+      id: `node:paste-${index}`,
+      contentType: NodeType.SIMPLE_TEXT,
+      body: `Line ${index}`
+    }));
+    const ids = blocks.map(({ id }) => id);
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({ detail: { root: ids, children: [], blocks } });
+    await pass(5_000);
+    expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it("leaves an order without the refused line once that line is deleted", async () => {
+    const [refused, stored] = pasted;
+    refuseSteps(({ id }) => id === refused);
+    paste();
+    await pass(5_000);
+    expect(direct.server.records.has(refused)).toBe(false);
+    expect(direct.server.records.has(stored)).toBe(true);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(order);
+    direct.server.intercept = ({ endpoint, body }) =>
+      endpoint === "mutation" && body.some(({ id }: { id: string }) => id === refused)
+        ? refuse("NOT_FOUND")
+        : undefined;
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.DELETE, source: refused } });
+    onRestructure({ detail: { root: [keptId, stored, deletedId], children: [] } });
+    await pass(5_000);
+    expect(direct.server.records.has(refused)).toBe(false);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual([keptId, stored, deletedId]);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it("stores every pasted line when another device changed the order after a lost answer", async () => {
+    const theirs = [deletedId, keptId];
+    direct.server.intercept = ({ endpoint }) => {
+      if (endpoint !== "transact") return undefined;
+      direct.server.intercept = undefined;
+      const note = direct.server.records.get(noteId);
+      direct.server.records.set(noteId, { ...note, id: noteId, mdChildOrder: theirs, text: "Theirs" });
+      throw new TypeError("Failed to fetch");
+    };
+    paste();
+    await pass(30_000);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(theirs);
+    expect(publish).toHaveBeenLastCalledWith("error", {});
+    forgetRefusedEdits(noteId);
+  });
+
+  it("keeps an edit made while the answer of a separate save is lost", async () => {
+    refuseSteps(({ record }) => record?.mdChildOrder !== undefined);
+    const intercept = direct.server.intercept!;
+    let isLost = false;
+    direct.server.intercept = (request) => {
+      if (isLost || request.endpoint !== "mutation") return intercept(request);
+      isLost = true;
+      const [first] = request.body;
+      direct.server.records.set(first.id, { ...first.record, id: first.id });
+      throw new TypeError("Failed to fetch");
+    };
+    paste();
+    await pass(0);
+    const [edited] = pasted;
+    void node.updateBlock(edited, { body: "Edited" }).catch(() => undefined);
+    await pass(30_000);
+    const sent = direct.server.mutations().flat().filter(({ id }) => id === edited);
+    expect(sent.at(-1).record.body).toBe("Edited");
+    expect(sent.at(-1).mutationId).not.toBe(sent[0].mutationId);
+    expect(direct.server.records.get(edited)?.body).toBe("Edited");
+    forgetRefusedEdits(noteId);
   });
 });
