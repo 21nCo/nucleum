@@ -31,10 +31,10 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
+  fitsInTransaction,
   forgetRefusedEdits,
   type HeldChanges,
   isHoldingSaves,
-  MAX_CHANGES_PER_REQUEST,
   READ_WAIT_LIMIT_MS,
   readWithHeldChanges,
   resolveUnconfirmedFields,
@@ -914,7 +914,7 @@ export class ActiveNodeStore extends CollectibleStore<
         return insert ? [] : [{ operation: "merge", id, system: hasOrder || undefined, record }];
       });
       const all = [...inserts, ...updates];
-      const save = all.length <= MAX_CHANGES_PER_REQUEST ? saveNoteTransaction : saveNoteMutations;
+      const save = fitsInTransaction(all) ? saveNoteTransaction : saveNoteMutations;
       return save(Resource.node, all);
     }
     await saveNoteMutations(Resource.node, inserts);

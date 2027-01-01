@@ -31,7 +31,10 @@ export const HELD_SAVE_MAX_DELAY_MS = 15_000;
 export const READ_WAIT_LIMIT_MS = 3_000;
 
 /** The most changes the server takes in one request. */
-export const MAX_CHANGES_PER_REQUEST = 500;
+const MAX_CHANGES_PER_REQUEST = 500;
+
+/** The most bytes of a paste sent as one transaction, below the 5 MiB the server takes. */
+const MAX_TRANSACTION_BYTES = 4 * 1024 * 1024;
 
 /** The most records the server returns for one query. */
 const MAX_RECORDS_PER_READ = 100;
@@ -178,6 +181,12 @@ export async function saveNoteMutations(
 ): Promise<unknown> {
   if (!isHoldingSaves()) return tableOf(resource).mutate(mutations);
   return Promise.all(mutations.map((mutation) => hold(resource, mutation)));
+}
+
+/** Whether a paste is small enough, in steps and in bytes, for a single transaction. */
+export function fitsInTransaction(mutations: NoteMutation[]) {
+  return mutations.length <= MAX_CHANGES_PER_REQUEST &&
+    new TextEncoder().encode(JSON.stringify(mutations)).byteLength <= MAX_TRANSACTION_BYTES;
 }
 
 /** Enqueues a paste as a single transaction, with retry receipts that survive a lost answer. */

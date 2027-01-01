@@ -8,6 +8,7 @@ import { forgetRefusedEdits } from "@nucleum/features/memory/node/held-note-save
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
 import {
   pass,
+  refuse,
   useDirectDatafn
 } from "../../../../../tests/fixtures/direct-datafn";
 
@@ -249,5 +250,25 @@ describe("inserting several blocks", () => {
     expect(ids.filter((id) => !direct.server.records.has(id))).toEqual(["node:paste-7"]);
     expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
     forgetRefusedEdits("node:paste-7");
+  });
+
+  it("stores a paste that is larger than one request may be", async () => {
+    direct.server.intercept = ({ endpoint, body }) =>
+      ["mutation", "transact"].includes(endpoint) && JSON.stringify(body).length > 5_242_880
+        ? refuse("DATAFN_PAYLOAD_TOO_LARGE")
+        : undefined;
+    const blocks = pasted.map((id) => ({
+      id,
+      contentType: NodeType.SIMPLE_TEXT,
+      body: "a".repeat(1_572_864)
+    }));
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({ detail: { root: pasted, children: [], blocks } });
+    await pass(5_000);
+    expect(direct.server.requests.filter(({ endpoint }) => endpoint === "transact")).toEqual([]);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(pasted);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
   });
 });
