@@ -239,6 +239,7 @@ it.each([
   { property: multi, from: ["todo"], to: UNASSIGNED_VALUE, saved: [] },
   { property: languages, from: ["en"], to: UNASSIGNED_VALUE, saved: [] },
   { property: languages, from: ["en"], to: "fr", saved: ["en", "fr"] },
+  { property: multi, from: ["none"], to: "doing", saved: ["none", "doing"] },
   { property: multi, from: "todo", to: "doing", saved: ["todo", "doing"] },
   { property: languages, from: "en", to: "fr", saved: ["en", "fr"] },
   { property: multi, from: "todo", to: UNASSIGNED_VALUE, saved: [] },

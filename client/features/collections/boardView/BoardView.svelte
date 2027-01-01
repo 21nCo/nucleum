@@ -221,7 +221,9 @@
         else if (propertyConfig.type === PropertyType.RATING || propertyConfig.type === PropertyType.CHECKBOX) value = null;
       } else if (isMultiSelect && typeof newValue === "string") {
         const isSavedText = typeof currentValue === "string" && currentValue !== UNASSIGNED_VALUE;
-        value = resolveSelectPropertySelection(isSavedText ? currentValue : selected, newValue, { isMultiSelect });
+        value = isSavedText
+          ? resolveSelectPropertySelection(currentValue, newValue, { isMultiSelect })
+          : [...selected, newValue];
       }
       return [
         ...nodePropValues.filter((property) => !isSameResource(property.id, propertyId)),
