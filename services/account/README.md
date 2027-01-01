@@ -641,8 +641,10 @@ name to confirm. Omit `--migrate` to provision the store without applying tables
 
 The command shows the names that exist or are missing. It asks privately for
 missing R2 values and the processing database URL and sends them straight to
-Cloudflare. Enter the regional DataFn database URL for migrations separately
-when prompted for `DATAFN_DATABASE_URL`. The command keeps that URL in the OS
+Cloudflare. Prepare the processing URL using the TLS rules under
+[File processing](#file-processing). Enter the regional DataFn database URL
+for migrations separately when prompted for `DATAFN_DATABASE_URL`.
+The command keeps that URL in the OS
 key store for the region and keeps the Cloudflare token for the account and
 environment. It uses no `.env` files. If the configuration names a shared list
 cursor key and it is absent, the command generates it once. Existing Secrets
@@ -650,10 +652,19 @@ Store values stay in place and cannot be read back.
 
 Rerun the same command after an interruption to continue with what is missing.
 To enter a saved value again, add `--change DATAFN_DATABASE_URL` or
-`--change CLOUDFLARE_SECRETS_STORE_TOKEN`. Run with `--forget` by itself to
-remove the selected region's saved migration URL and its environment's saved
-token from this computer. Other regions in that environment will need the
-token again. This leaves the Secrets Store entries in place.
+`--change CLOUDFLARE_SECRETS_STORE_TOKEN`. If the saved URL caused a migration
+to fail, use `--change DATAFN_DATABASE_URL --migrate`.
+
+If an existing R2 setting or processing database URL is wrong, give the
+setting name shown by the command to the operator authorized to correct its
+Secrets Store entry. Rerun setup once they confirm the correction. Keep any
+generated list cursor key in place.
+
+Run with `--forget` by itself to remove the selected region's saved migration
+URL and its environment's saved token from this computer. Other regions in
+that environment will need the token again. This leaves the Secrets Store
+entries in place. Worker availability follows the configuration described
+under [Files](#files).
 
 `secrets:sync` skips templates containing `{REGION}`, including with `--replace`.
 
