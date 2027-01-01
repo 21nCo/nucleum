@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import dotenv from 'dotenv';
+import { createSecrets, listSecrets, updateSecret } from './secrets-store-client.mjs';
 import { missingSecretsStoreId, resolveSecretsStoreId, secretStoreBindingsForEnvironment } from './wrangler-config.mjs';
 
 const serviceRoot = path.resolve(import.meta.dirname, '..');
@@ -123,42 +124,6 @@ function resolveCloudflareCredentials(credentialsEnv) {
       ?? readEnvValue('CLOUDFLARE_USER_TOKEN'),
     missingMessage: 'Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_SECRETS_STORE_TOKEN or CLOUDFLARE_API_TOKEN.'
   };
-}
-
-async function listSecrets(accountId, storeId, token) {
-  const result = await cloudflare(accountId, `/secrets_store/stores/${storeId}/secrets`, token);
-  return Array.isArray(result) ? result : result?.secrets ?? [];
-}
-
-async function createSecrets(accountId, storeId, token, secrets) {
-  const result = await cloudflare(accountId, `/secrets_store/stores/${storeId}/secrets`, token, {
-    method: 'POST',
-    body: secrets
-  });
-  return Array.isArray(result) ? result : result?.secrets ?? secrets.map((secret) => ({ name: secret.name }));
-}
-
-async function updateSecret(accountId, storeId, secretId, token, secret) {
-  return cloudflare(accountId, `/secrets_store/stores/${storeId}/secrets/${secretId}`, token, {
-    method: 'PUT',
-    body: secret
-  });
-}
-
-async function cloudflare(accountId, pathname, token, options = {}) {
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}${pathname}`, {
-    method: options.method ?? 'GET',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json'
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-  const payload = await response.json();
-  if (!payload.success) {
-    throw new Error(`Cloudflare API failed: ${JSON.stringify(payload.errors)}`);
-  }
-  return payload.result;
 }
 
 function normalizeEnvironment(value) {
