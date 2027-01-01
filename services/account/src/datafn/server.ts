@@ -257,7 +257,7 @@ export async function createSyncServer(
         if (gone.length > 0) await searchProvider.updateIndices({ resource, records: gone, operation: 'delete' });
       }
     } catch (error) {
-      input.observability?.logger.error('Search index update failed; the transaction stands', { error: String(error) });
+      input.observability?.logger?.error?.('Search index update failed; the transaction stands', { error: String(error) });
     }
     return response;
   };
