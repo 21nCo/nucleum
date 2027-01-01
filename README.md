@@ -111,7 +111,7 @@ afterwards.
 
 ### Profiles
 
-`local-node`, `local-memory`, `local-multi` and `all` work out the account authority, the allowed page origins and the cookie domain from the checkout's own routes, and the debug sink allows the same pages. These values replace the ones in `services/account/.env.local` and in the Worker config. Set `ACCOUNT_LOCAL_HTTP_PORT` when the Devroll proxy uses another HTTP port than its default. Google and Apple sign-in keep their registered HTTPS redirect addresses, so test them through the [Caddyfile](Caddyfile) hosts.
+`local-node`, `local-memory`, `local-multi` and `all` work out the account authority, the allowed page origins and the cookie domain from the checkout's own routes, and the debug sink allows the same pages. These values replace the ones in `services/account/.env.local` and in the Worker config. Set `ACCOUNT_LOCAL_HTTP_PORT` when the Devroll proxy uses another HTTP port than its default. Google and Apple sign-in keep their registered HTTPS redirect addresses, so test them through the [Caddyfile](Caddyfile) hosts. An account service started by Devroll refuses those hosts: stop the Devroll stack, then start the account service with `npm --workspace @21n/account-service run dev:local` and the HTTPS values in `services/account/.env.local`.
 
 - `npx devroll up` (default profile `frontends`): runs Nucleum, Pointron, and Memotron Vite dev servers behind worktree-specific `.localhost` routes.
 - `npx devroll up --profile nucleum` (or `pointron`, `memotron`): runs a single frontend app without an account service. The deployed dev account Workers refuse these addresses; to use them, follow [Local App Against Dev Workers](services/account/README.md#local-app-against-dev-workers).
