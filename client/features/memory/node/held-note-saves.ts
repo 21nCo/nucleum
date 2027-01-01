@@ -846,7 +846,9 @@ async function mutate(batch: HeldSave[]) {
     atomic: true,
     steps: mutations.map((mutation) => ({ mutation }))
   }) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
-  if (typeof result?.ok !== "boolean") throw new Error("The answer does not say whether the paste is stored");
+  if (typeof result?.ok !== "boolean") {
+    throw Object.assign(new Error("The answer does not say whether the paste is stored"), { code: "UNKNOWN_OUTCOME" });
+  }
   return result.results?.find((step) => !step.ok && !step.rolledBack) ?? result;
 }
 

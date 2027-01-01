@@ -2769,7 +2769,7 @@ export function toProblem(
 }
 
 /** A failure's class, code and status: unlike its message, they never quote stored content. */
-function failureSummary(error: unknown): FailureSummary {
+export function failureSummary(error: unknown): FailureSummary {
   if (typeof error !== 'object' || error === null) return { name: typeof error };
   const { name, code, status } = error as { name?: unknown; code?: unknown; status?: unknown };
   return {

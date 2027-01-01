@@ -20,6 +20,7 @@ import {
 import type { SuperfunctionObservability } from '@superfunctions/observability';
 import { resolveNucleumDatafnSearchResourceFields } from '@nucleum/schema';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
+import { failureSummary } from '../api/router.js';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
@@ -257,7 +258,7 @@ export async function createSyncServer(
         if (gone.length > 0) await searchProvider.updateIndices({ resource, records: gone, operation: 'delete' });
       }
     } catch (error) {
-      input.observability?.logger?.error?.('Search index update failed; the transaction stands', { error: String(error) });
+      input.observability?.logger?.error?.('Search index update failed; the transaction stands', { failure: failureSummary(error) });
     }
     return response;
   };
