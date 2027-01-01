@@ -11,6 +11,18 @@
     },
     {
       "command": "caddy"
+    },
+    {
+      "command": "docker",
+      "profiles": [
+        "worktree-local-node"
+      ]
+    },
+    {
+      "command": "pg_isready",
+      "profiles": [
+        "worktree-local-node"
+      ]
     }
   ],
   "ports": {
@@ -73,6 +85,31 @@
       "preferred": 8790,
       "exposure": "loopback",
       "env": "DEBUG_SINK_PORT"
+    },
+    "worktree-app": {
+      "protocol": "tcp",
+      "range": [
+        15050,
+        15149
+      ],
+      "exposure": "loopback"
+    },
+    "worktree-account": {
+      "protocol": "tcp",
+      "range": [
+        18787,
+        18886
+      ],
+      "exposure": "loopback"
+    },
+    "local-postgres": {
+      "protocol": "tcp",
+      "range": [
+        55432,
+        55531
+      ],
+      "internal": 5432,
+      "exposure": "loopback"
     }
   },
   "processes": {
@@ -92,8 +129,11 @@
         "{{env.NUCLEUM_DEV_PORT}}",
         "--strictPort"
       ],
-      "ports": ["nucleum"],
+      "ports": [
+        "nucleum"
+      ],
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ITERBAR",
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -125,7 +165,9 @@
         "{{env.POINTRON_DEV_PORT}}",
         "--strictPort"
       ],
-      "ports": ["pointron"],
+      "ports": [
+        "pointron"
+      ],
       "envAllowlist": [
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -156,7 +198,9 @@
         "{{env.MEMOTRON_DEV_PORT}}",
         "--strictPort"
       ],
-      "ports": ["memotron"],
+      "ports": [
+        "memotron"
+      ],
       "envAllowlist": [
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -189,11 +233,14 @@
         "--mode",
         "pre"
       ],
-      "ports": ["nucleum-pre"],
+      "ports": [
+        "nucleum-pre"
+      ],
       "env": {
         "VITE_ENV": "pre"
       },
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ITERBAR",
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -227,7 +274,9 @@
         "--mode",
         "pre"
       ],
-      "ports": ["pointron-pre"],
+      "ports": [
+        "pointron-pre"
+      ],
       "env": {
         "VITE_ENV": "pre"
       },
@@ -263,7 +312,9 @@
         "--mode",
         "pre"
       ],
-      "ports": ["memotron-pre"],
+      "ports": [
+        "memotron-pre"
+      ],
       "env": {
         "VITE_ENV": "pre"
       },
@@ -285,22 +336,20 @@
       "adapter": "command",
       "cwd": "services/account",
       "command": [
-        "npm",
-        "exec",
-        "--offline",
-        "--",
-        "tsx",
-        "watch",
-        "--env-file=.env.local",
-        "src/node.ts"
+        "node",
+        "scripts/devroll-local.mjs",
+        "serve:env-file"
       ],
-      "ports": ["account-insouth"],
+      "ports": [
+        "account-insouth"
+      ],
       "env": {
         "PORT": "{{env.ACCOUNT_INSOUTH_PORT}}",
         "DATAFN_RATE_LIMIT_CLONE_MAX_REQUESTS": "600"
       },
       "envAllowlist": [
         "ACCOUNT_EMAIL_LOCAL_DELIVERY",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "AUTHFN_TOTP_ENCRYPTION_KEY",
         "DATABASE_URL",
         "DATAFN_DATABASE_URL",
@@ -326,23 +375,20 @@
       "adapter": "command",
       "cwd": "services/account",
       "command": [
-        "npm",
-        "exec",
-        "--offline",
-        "--",
-        "tsx",
-        "src/testing/serve-memory.ts"
+        "node",
+        "scripts/devroll-local.mjs",
+        "serve:memory"
       ],
-      "ports": ["account-insouth"],
+      "ports": [
+        "account-insouth"
+      ],
       "env": {
         "ACCOUNT_MEMORY_HOST": "127.0.0.1",
         "ACCOUNT_MEMORY_PORT": "{{env.ACCOUNT_INSOUTH_PORT}}",
-        "ACCOUNT_REGION_ID": "insouth",
-        "ACCOUNT_MEMORY_AUTHORITY": "https://account-insouth-local.nucleum.app",
-        "ACCOUNT_CORS_ORIGINS": "https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
+        "ACCOUNT_REGION_ID": "insouth"
       },
       "envAllowlist": [
-        "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "ACCOUNT_MEMORY_RATE_LIMIT"
       ],
       "health": {
@@ -363,10 +409,13 @@
         "--regions=insouth",
         "--port={{env.ACCOUNT_INSOUTH_PORT}}"
       ],
-      "ports": ["account-insouth"],
+      "ports": [
+        "account-insouth"
+      ],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -391,10 +440,13 @@
         "--regions=useast",
         "--port={{env.ACCOUNT_USEAST_PORT}}"
       ],
-      "ports": ["account-useast"],
+      "ports": [
+        "account-useast"
+      ],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -419,10 +471,13 @@
         "--regions=euwest",
         "--port={{env.ACCOUNT_EUWEST_PORT}}"
       ],
-      "ports": ["account-euwest"],
+      "ports": [
+        "account-euwest"
+      ],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
         "ACCOUNT_LOCAL_HTTPS_PORT",
+        "ACCOUNT_LOCAL_HTTP_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
@@ -442,11 +497,16 @@
       "cwd": "services/debug-sink",
       "command": [
         "node",
-        "../../tools/devfn-debug-sink.mjs",
+        "../../tools/devroll-debug-sink.mjs",
         "{{env.DEBUG_SINK_PORT}}"
       ],
-      "envAllowlist": ["DEBUG_SINK_LOCAL_HTTPS_PORT"],
-      "ports": ["debug-sink"],
+      "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTP_PORT",
+        "DEBUG_SINK_LOCAL_HTTPS_PORT"
+      ],
+      "ports": [
+        "debug-sink"
+      ],
       "health": {
         "type": "http",
         "port": "debug-sink",
@@ -454,202 +514,536 @@
         "expectedStatus": 200,
         "timeoutMs": 90000
       }
+    },
+    "worktree-app": {
+      "adapter": "command",
+      "cwd": "apps/nucleus",
+      "command": [
+        "npm",
+        "exec",
+        "--offline",
+        "--",
+        "vite",
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "{{env.DEVFN_PORT_WORKTREE_APP}}",
+        "--strictPort"
+      ],
+      "env": {
+        "VITE_ENV": "dev"
+      },
+      "ports": [
+        "worktree-app"
+      ],
+      "dependsOn": [
+        "worktree-account"
+      ],
+      "health": {
+        "type": "http",
+        "port": "worktree-app",
+        "path": "/",
+        "timeoutMs": 120000
+      }
+    },
+    "worktree-postgres-folder": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-postgres-folder.mjs"
+      ],
+      "envAllowlist": [
+        "DOCKER_CONFIG",
+        "DOCKER_CONTEXT",
+        "DOCKER_HOST"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
+    "worktree-migrate-authfn": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-local.mjs",
+        "authfn:migrate"
+      ],
+      "dependsOn": [
+        "local-postgres"
+      ],
+      "resources": [
+        "auth-db"
+      ],
+      "envAllowlist": [
+        "POSTGRES_PASSWORD"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
+    "worktree-migrate-billfn": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-local.mjs",
+        "billfn:migrate"
+      ],
+      "dependsOn": [
+        "worktree-migrate-authfn"
+      ],
+      "resources": [
+        "auth-db"
+      ],
+      "envAllowlist": [
+        "POSTGRES_PASSWORD"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
+    "worktree-migrate-datafn": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-local.mjs",
+        "datafn:migrate"
+      ],
+      "dependsOn": [
+        "worktree-migrate-billfn"
+      ],
+      "resources": [
+        "data-db"
+      ],
+      "envAllowlist": [
+        "POSTGRES_PASSWORD"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
+    "worktree-migrate-filefn": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-local.mjs",
+        "filefn:migrate"
+      ],
+      "dependsOn": [
+        "worktree-migrate-datafn"
+      ],
+      "resources": [
+        "data-db"
+      ],
+      "envAllowlist": [
+        "POSTGRES_PASSWORD"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "task": {
+        "rerun": "always",
+        "idempotent": true,
+        "timeoutMs": 60000
+      }
+    },
+    "worktree-account": {
+      "adapter": "command",
+      "cwd": "services/account",
+      "command": [
+        "node",
+        "scripts/devroll-local.mjs",
+        "serve"
+      ],
+      "ports": [
+        "worktree-account"
+      ],
+      "dependsOn": [
+        "worktree-migrate-filefn"
+      ],
+      "resources": [
+        "auth-db",
+        "data-db"
+      ],
+      "env": {
+        "PORT": "{{env.DEVFN_PORT_WORKTREE_ACCOUNT}}",
+        "ACCOUNT_REGION_ID": "insouth",
+        "ACCOUNT_EMAIL_LOCAL_DELIVERY": "true",
+        "DATAFN_RATE_LIMIT_CLONE_MAX_REQUESTS": "600"
+      },
+      "envAllowlist": [
+        "POSTGRES_PASSWORD",
+        "ACCOUNT_LOCAL_HTTP_PORT"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "health": {
+        "type": "http",
+        "port": "worktree-account",
+        "path": "/health",
+        "timeoutMs": 60000
+      }
     }
   },
   "hostnames": {
     "nucleum": {
       "target": "nucleum",
-      "domain": "local.nucleum.app",
-      "exact": true,
-      "profiles": ["frontends", "nucleum", "local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "frontends",
+        "nucleum",
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "pointron": {
       "target": "pointron",
-      "domain": "local.pointron.app",
-      "exact": true,
-      "profiles": ["frontends", "pointron", "local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "frontends",
+        "pointron",
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "memotron": {
       "target": "memotron",
-      "domain": "local.memotron.app",
-      "exact": true,
-      "profiles": ["frontends", "memotron", "local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "frontends",
+        "memotron",
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "nucleum-pre": {
       "target": "nucleum-pre",
-      "domain": "debug-pre.nucleum.app",
-      "exact": true,
-      "profiles": ["debug-pre", "all"]
+      "profiles": [
+        "debug-pre",
+        "all"
+      ],
+      "hostname": "debug-pre.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "pointron-pre": {
       "target": "pointron-pre",
-      "domain": "debug-pre.pointron.app",
-      "exact": true,
-      "profiles": ["debug-pre", "all"]
+      "profiles": [
+        "debug-pre",
+        "all"
+      ],
+      "hostname": "debug-pre.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "memotron-pre": {
       "target": "memotron-pre",
-      "domain": "debug-pre.memotron.app",
-      "exact": true,
-      "profiles": ["debug-pre", "all"]
+      "profiles": [
+        "debug-pre",
+        "all"
+      ],
+      "hostname": "debug-pre.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-nucleum-sink-exact": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.nucleum.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "exact",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-memotron-sink-exact": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.memotron.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "exact",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-pointron-sink-exact": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.pointron.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "exact",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "debug-sink-nucleum": {
       "target": "debug-sink",
-      "domain": "account-insouth-local.nucleum.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "prefix",
       "stripPrefix": true,
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "debug-sink-memotron": {
       "target": "debug-sink",
-      "domain": "account-insouth-local.memotron.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "prefix",
       "stripPrefix": true,
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "debug-sink-pointron": {
       "target": "debug-sink",
-      "domain": "account-insouth-local.pointron.app",
-      "exact": true,
       "path": "/debug-sink",
       "match": "prefix",
       "stripPrefix": true,
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-nucleum": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.nucleum.app",
-      "exact": true,
       "path": "/",
       "match": "prefix",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-memotron": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.memotron.app",
-      "exact": true,
       "path": "/",
       "match": "prefix",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "account-insouth-pointron": {
       "target": "account-insouth",
-      "domain": "account-insouth-local.pointron.app",
-      "exact": true,
       "path": "/",
       "match": "prefix",
-      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+      "profiles": [
+        "local-node",
+        "local-memory",
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-insouth-local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "account-useast-nucleum": {
       "target": "account-useast",
-      "domain": "account-useast-local.nucleum.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-useast-local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "account-useast-memotron": {
       "target": "account-useast",
-      "domain": "account-useast-local.memotron.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-useast-local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "account-useast-pointron": {
       "target": "account-useast",
-      "domain": "account-useast-local.pointron.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-useast-local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "account-euwest-nucleum": {
       "target": "account-euwest",
-      "domain": "account-euwest-local.nucleum.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-euwest-local.nucleum-{instance}.localhost",
+      "tls": "off"
     },
     "account-euwest-memotron": {
       "target": "account-euwest",
-      "domain": "account-euwest-local.memotron.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-euwest-local.memotron-{instance}.localhost",
+      "tls": "off"
     },
     "account-euwest-pointron": {
       "target": "account-euwest",
-      "domain": "account-euwest-local.pointron.app",
-      "exact": true,
-      "profiles": ["local-multi", "all"]
+      "profiles": [
+        "local-multi",
+        "all"
+      ],
+      "hostname": "account-euwest-local.pointron-{instance}.localhost",
+      "tls": "off"
     },
     "nucleum-local": {
       "target": "nucleum",
       "hostname": "nucleum-{instance}.localhost",
-      "tls": "internal",
-      "profiles": ["worktree", "worktree-nucleum"]
+      "tls": "off",
+      "profiles": [
+        "worktree",
+        "worktree-nucleum"
+      ]
     },
     "pointron-local": {
       "target": "pointron",
       "hostname": "pointron-{instance}.localhost",
-      "tls": "internal",
-      "profiles": ["worktree"]
+      "tls": "off",
+      "profiles": [
+        "worktree"
+      ]
     },
     "memotron-local": {
       "target": "memotron",
       "hostname": "memotron-{instance}.localhost",
-      "tls": "internal",
-      "profiles": ["worktree"]
+      "tls": "off",
+      "profiles": [
+        "worktree"
+      ]
+    },
+    "worktree-app": {
+      "target": "worktree-app",
+      "hostname": "local.nucleum-{instance}.localhost",
+      "tls": "off",
+      "profiles": [
+        "worktree-local-node"
+      ]
+    },
+    "worktree-account": {
+      "target": "worktree-account",
+      "hostname": "account-insouth-local.nucleum-{instance}.localhost",
+      "tls": "off",
+      "profiles": [
+        "worktree-local-node"
+      ]
     }
   },
   "profiles": {
     "frontends": {
-      "processes": ["nucleum", "pointron", "memotron"],
+      "processes": [
+        "nucleum",
+        "pointron",
+        "memotron"
+      ],
       "proxy": true
     },
     "nucleum": {
-      "processes": ["nucleum"],
+      "processes": [
+        "nucleum"
+      ],
       "proxy": true
     },
     "pointron": {
-      "processes": ["pointron"],
+      "processes": [
+        "pointron"
+      ],
       "proxy": true
     },
     "memotron": {
-      "processes": ["memotron"],
+      "processes": [
+        "memotron"
+      ],
       "proxy": true
     },
     "debug-pre": {
-      "processes": ["nucleum-pre", "pointron-pre", "memotron-pre"],
+      "processes": [
+        "nucleum-pre",
+        "pointron-pre",
+        "memotron-pre"
+      ],
       "proxy": true
     },
     "local-node": {
-      "processes": ["nucleum", "pointron", "memotron", "account-insouth", "debug-sink"],
+      "processes": [
+        "nucleum",
+        "pointron",
+        "memotron",
+        "account-insouth",
+        "debug-sink"
+      ],
       "proxy": true
     },
     "local-memory": {
-      "processes": ["nucleum", "pointron", "memotron", "account-memory-insouth", "debug-sink"],
+      "processes": [
+        "nucleum",
+        "pointron",
+        "memotron",
+        "account-memory-insouth",
+        "debug-sink"
+      ],
       "proxy": true
     },
     "local-multi": {
@@ -680,12 +1074,98 @@
       "proxy": true
     },
     "worktree": {
-      "processes": ["nucleum", "pointron", "memotron"],
+      "processes": [
+        "nucleum",
+        "pointron",
+        "memotron"
+      ],
       "proxy": true
     },
     "worktree-nucleum": {
-      "processes": ["nucleum"],
+      "processes": [
+        "nucleum"
+      ],
       "proxy": true
+    },
+    "worktree-local-node": {
+      "services": [
+        "local-postgres"
+      ],
+      "processes": [
+        "worktree-app",
+        "worktree-account"
+      ],
+      "proxy": true,
+      "resources": {
+        "auth-db": "local",
+        "data-db": "local"
+      }
+    }
+  },
+  "services": {
+    "local-postgres": {
+      "adapter": "compose",
+      "service": "postgres",
+      "file": "compose.local.yaml",
+      "projectName": "nucleum",
+      "ports": {
+        "local-postgres": 5432
+      },
+      "persistent": true,
+      "envAllowlist": [
+        "POSTGRES_PASSWORD"
+      ],
+      "secretEnv": [
+        "POSTGRES_PASSWORD"
+      ],
+      "dependsOn": [
+        "worktree-postgres-folder"
+      ],
+      "health": {
+        "type": "command",
+        "command": [
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-p",
+          "{{env.DEVFN_PORT_LOCAL_POSTGRES}}",
+          "-U",
+          "postgres",
+          "-d",
+          "nucleum_auth"
+        ],
+        "timeoutMs": 60000
+      }
+    }
+  },
+  "resources": {
+    "auth-db": {
+      "kind": "database",
+      "targets": {
+        "local": {
+          "node": "local-postgres",
+          "port": "local-postgres",
+          "scheme": "postgresql"
+        }
+      },
+      "namespace": {
+        "base": "nucleum_auth",
+        "sharing": "shared"
+      }
+    },
+    "data-db": {
+      "kind": "database",
+      "targets": {
+        "local": {
+          "node": "local-postgres",
+          "port": "local-postgres",
+          "scheme": "postgresql"
+        }
+      },
+      "namespace": {
+        "base": "nucleum_data",
+        "sharing": "shared"
+      }
     }
   }
 }

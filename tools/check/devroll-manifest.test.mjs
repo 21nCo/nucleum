@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { build, createServer as createViteServer, resolveConfig } from "vite";
 import fetchJsonPlugin from "../../apps/fetch-json-data.js";
 import { renderConfig } from "../../services/account/scripts/wrangler-config.mjs";
-import { localDebugSinkOrigins } from "../devfn-debug-sink.mjs";
+import { localDebugSinkOrigins } from "../devroll-debug-sink.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -107,13 +107,22 @@ function parseCaddyfileRoutes(source) {
   return routes;
 }
 
-test("devfn.config.json covers every Caddyfile host, path route, and preferred upstream port", () => {
+test("the standalone worktree profile runs Nucleum in dev mode", () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(root, "devroll.config.json"), "utf8")
+  );
+  const profile = manifest.profiles["worktree-local-node"];
+  assert.ok(profile.processes.includes("worktree-app"));
+  assert.equal(manifest.processes["worktree-app"].env?.VITE_ENV, "dev");
+});
+
+test("devroll.config.json preserves Caddyfile path routes and preferred upstream ports on worktree hosts", () => {
   const caddySource = fs.readFileSync(path.join(root, "Caddyfile"), "utf8");
   const caddyRoutes = parseCaddyfileRoutes(caddySource);
   assert.ok(caddyRoutes.length >= 18, "Expected all Caddyfile hosts and debug-sink routes");
 
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(root, "devfn.config.json"), "utf8")
+    fs.readFileSync(path.join(root, "devroll.config.json"), "utf8")
   );
   assert.equal(manifest.version, 1);
   assert.equal(manifest.project?.id, "nucleum");
@@ -122,11 +131,11 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
   assert.ok(manifest.hostnames && typeof manifest.hostnames === "object");
   assert.ok(manifest.profiles && typeof manifest.profiles === "object");
 
-  const exactRoutes = Object.entries(manifest.hostnames)
-    .filter(([, spec]) => Boolean(spec.domain))
+  const worktreeRoutes = Object.entries(manifest.hostnames)
+    .filter(([, spec]) => Boolean(spec.hostname))
     .map(([name, spec]) => ({ name, spec }));
 
-  for (const { name, spec } of exactRoutes) {
+  for (const { name, spec } of worktreeRoutes) {
     assert.match(
       name,
       /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/,
@@ -137,14 +146,14 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
       `Route key ${name} must be at most 40 characters`
     );
     assert.equal(
-      spec.exact,
-      true,
-      `Registered domain route ${name} must declare exact: true`
+      spec.domain,
+      undefined,
+      `Worktree route ${name} must not request a registered domain`
     );
     assert.equal(
       spec.tls,
-      undefined,
-      `Registered domain route ${name} must inherit TLS from domain registration`
+      "off",
+      `Worktree route ${name} must use HTTP`
     );
     assert.ok(
       manifest.ports[spec.target],
@@ -153,18 +162,20 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
   }
 
   for (const expected of caddyRoutes) {
-    const match = exactRoutes.find(({ spec }) => {
+    const [label, product] = expected.host.split(".");
+    const hostname = `${label}.${product}-{instance}.localhost`;
+    const match = worktreeRoutes.find(({ spec }) => {
       const routePath = (spec.path ?? "/").replace(/\/$/, "") || "/";
       const expectedPath = expected.path.replace(/\/$/, "") || "/";
       return (
-        spec.domain === expected.host &&
+        spec.hostname === hostname &&
         routePath === expectedPath &&
         Boolean(spec.stripPrefix) === expected.stripPrefix
       );
     });
     assert.ok(
       match,
-      `Missing DevFn exact route for ${expected.host}${expected.path} (stripPrefix=${expected.stripPrefix})`
+      `Missing Devroll worktree route for ${expected.host}${expected.path} (stripPrefix=${expected.stripPrefix})`
     );
     assert.equal(
       manifest.ports[match.spec.target].preferred,
@@ -179,11 +190,11 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
           !candidate.stripPrefix
       );
       assert.ok(fallbackRoute, `Expected root fallback route for ${expected.host}`);
-      const exactBareRoute = exactRoutes.find(({ spec }) => {
+      const exactBareRoute = worktreeRoutes.find(({ spec }) => {
         const routePath = (spec.path ?? "/").replace(/\/$/, "") || "/";
         const expectedPath = expected.path.replace(/\/$/, "") || "/";
         return (
-          spec.domain === expected.host &&
+          spec.hostname === hostname &&
           routePath === expectedPath &&
           spec.match === "exact" &&
           !spec.stripPrefix
@@ -202,9 +213,9 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
   }
 });
 
-test("devfn.config.json references resolve cleanly and follow loopback and secret hygiene", () => {
+test("devroll.config.json references resolve cleanly and follow loopback and secret hygiene", () => {
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(root, "devfn.config.json"), "utf8")
+    fs.readFileSync(path.join(root, "devroll.config.json"), "utf8")
   );
 
   assert.ok(
@@ -296,7 +307,7 @@ test("devfn.config.json references resolve cleanly and follow loopback and secre
   );
 });
 
-test("Vite app configs allow local, debug-pre, and .localhost DevFn routes", () => {
+test("Vite app configs allow local, debug-pre, and .localhost Devroll routes", () => {
   const expectedByApp = [
     {
       file: "apps/nucleus/vite.config.ts",
@@ -317,7 +328,7 @@ test("Vite app configs allow local, debug-pre, and .localhost DevFn routes", () 
     for (const host of hosts) {
       assert.ok(
         source.includes(`"${host}"`),
-        `${file} must allow DevFn host ${host}`
+        `${file} must allow Devroll host ${host}`
       );
     }
   }
@@ -388,7 +399,7 @@ async function viteFixture(t, respond) {
     clearViteEnv();
     Object.assign(process.env, Object.fromEntries(inherited));
   });
-  const project = await fsp.mkdtemp(path.join(os.tmpdir(), "nucleum-devfn-test-"));
+  const project = await fsp.mkdtemp(path.join(os.tmpdir(), "nucleum-devroll-test-"));
   t.after(() => fsp.rm(project, { recursive: true, force: true }));
   const appRoot = path.join(project, "apps", "nucleus");
   await fsp.mkdir(appRoot, { recursive: true });
@@ -524,10 +535,10 @@ test("fetch-json-data rejects output paths outside its project root", (t) => {
 });
 
 test("the debug-sink dev process allows only exact local origins on the selected HTTPS ports", () => {
-  const { processes } = JSON.parse(fs.readFileSync(path.join(root, "devfn.config.json"), "utf8"));
+  const { processes } = JSON.parse(fs.readFileSync(path.join(root, "devroll.config.json"), "utf8"));
   const debugSink = processes["debug-sink"];
   assert.ok(debugSink.envAllowlist.includes("DEBUG_SINK_LOCAL_HTTPS_PORT"));
-  assert.equal(path.resolve(root, debugSink.cwd, debugSink.command[1]), fileURLToPath(new URL("../devfn-debug-sink.mjs", import.meta.url)));
+  assert.equal(path.resolve(root, debugSink.cwd, debugSink.command[1]), fileURLToPath(new URL("../devroll-debug-sink.mjs", import.meta.url)));
   const defaults = localDebugSinkOrigins().split(",");
   const custom = localDebugSinkOrigins("18443").split(",");
   const hosts = ["local.nucleum.app", "local.memotron.app", "local.pointron.app"];

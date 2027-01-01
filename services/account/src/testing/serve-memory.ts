@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import type { AuthFnMultiRegionRegionConfig } from '@authfn/multi-region';
 import { createAccountTestHarness } from './harness.js';
 
 const port = Number(process.env.ACCOUNT_MEMORY_PORT ?? 3000);
@@ -19,6 +20,9 @@ const corsOrigins = withLocalHttpsOrigins(
 const harness = createAccountTestHarness({
   regionId: process.env.ACCOUNT_REGION_ID ?? 'useast',
   authority,
+  regions: process.env.ACCOUNT_REGIONS_JSON
+    ? (JSON.parse(process.env.ACCOUNT_REGIONS_JSON) as AuthFnMultiRegionRegionConfig[])
+    : undefined,
   enableRateLimit: process.env.ACCOUNT_MEMORY_RATE_LIMIT === 'true',
   corsOrigins
 });

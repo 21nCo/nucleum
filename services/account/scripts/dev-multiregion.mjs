@@ -4,6 +4,7 @@ import process from 'node:process';
 import { spawn } from 'node:child_process';
 import { applyCloudflareCredentialAliases } from '../../../tools/cloudflare/credential-aliases.mjs';
 import { missingHyperdriveIds, missingSecretsStoreId, renderWranglerConfig } from './wrangler-config.mjs';
+import { workerAddressArguments } from './worker-addresses.mjs';
 import { resolveWranglerBin } from './wrangler-bin.mjs';
 
 const serviceRoot = path.resolve(import.meta.dirname, '..');
@@ -64,7 +65,7 @@ for (const regionId of regions) {
   }
   const port = portArg ?? String(region.localPort);
   const ip = process.env.DEVFN_HOST?.trim();
-  const wranglerArgs = [wrangler, 'dev', '--config', wranglerConfig, '--env', regionalEnv, '--port', port, '--remote'];
+  const wranglerArgs = [wrangler, 'dev', '--config', wranglerConfig, '--env', regionalEnv, '--port', port, '--remote', ...workerAddressArguments(process.env)];
   if (ip) {
     wranglerArgs.push('--ip', ip);
   }

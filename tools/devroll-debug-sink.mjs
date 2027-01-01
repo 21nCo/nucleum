@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { accountSettings } from "./devroll-addresses.mjs";
 import { localBrowserOrigins } from "../services/account/scripts/wrangler-config.mjs";
 
 const accountConfig = JSON.parse(
@@ -27,9 +28,19 @@ export function localDebugSinkOrigins(httpsPort) {
   ).join(",");
 }
 
+/**
+ * Returns the browser origins the sink allows: the pages of the running copy
+ * under Devroll, and otherwise the local HTTPS product hosts.
+ */
+export function debugSinkOrigins(env) {
+  return env.DEVFN_INSTANCE_ID
+    ? accountSettings(env).ACCOUNT_CORS_ORIGINS
+    : localDebugSinkOrigins(env.DEBUG_SINK_LOCAL_HTTPS_PORT);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const require = createRequire(new URL("../services/debug-sink/package.json", import.meta.url));
-  const origins = localDebugSinkOrigins(process.env.DEBUG_SINK_LOCAL_HTTPS_PORT);
+  const origins = debugSinkOrigins(process.env);
   const args = [
     require.resolve("wrangler/bin/wrangler.js"),
     "dev",

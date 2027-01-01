@@ -33,9 +33,12 @@ process.env.VITE_PRODUCT =
     ? "nucleum"
     : process.env.VITE_PRODUCT || "nucleum";
 
-export default defineConfig(({ command, isPreview, mode }) => {
+export default defineConfig(async ({ command, isPreview, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
   const iterbarDev = isIterbarDevServe({ command, isPreview, env: process.env });
+  const copyOrigins = iterbarDev
+    ? (await import("../../tools/devroll-addresses.mjs")).copyPageOrigins(process.env, "nucleum")
+    : [];
   return {
     define: {
       __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases,
@@ -45,7 +48,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
       alias: aliasConfig
     },
     worker: {
-      format: "es"
+      format: "es" as const
     },
     server: {
       allowedHosts: [
@@ -106,7 +109,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
               projectRoot: "../..",
               origins: [
                 "https://local.nucleum.app",
-                "https://local.nucleum.app:8443"
+                "https://local.nucleum.app:8443",
+                ...copyOrigins
               ]
             })
           ]

@@ -48,7 +48,7 @@ The account environment config currently contains placeholder Hyperdrive identif
 
 ## Local runtime
 
-[devfn.config.json](../../devfn.config.json) declares the DevFn (`@devfn/cli >=0.2.0`) local HTTPS routes and leased loopback upstreams behind DevFn's shared Caddy with internal TLS. The checked-in [Caddyfile](../../Caddyfile) remains intact until parity cut-over is completed; DevFn never adopts or stops an externally started Caddy.
+[devroll.config.json](../../devroll.config.json) declares Devroll HTTP worktree routes and leased loopback upstreams. The checked-in [Caddyfile](../../Caddyfile) maps the existing local HTTPS hosts.
 
 | Host or route | Preferred loopback upstream |
 | --- | --- |
@@ -63,7 +63,7 @@ The account environment config currently contains placeholder Hyperdrive identif
 | `account-euwest-local.{nucleum,memotron,pointron}.app` | `127.0.0.1:8789` |
 | `account-insouth-local.{nucleum,memotron,pointron}.app/debug-sink/*` (`stripPrefix`) | `127.0.0.1:8790` |
 
-All 15 local names resolve to loopback (`127.0.0.1` / `::1`) via public DNS; name resolution remains outside DevFn. On macOS, DevFn's loopback-only Caddy listens on `:8443` by default (`DEVFN_PROXY_HTTPS_PORT=8443`), and `devfn forward-443` provides portless `443` access once cut-over occurs. Linked worktrees can run concurrently via the `worktree` / `worktree-nucleum` profiles using `*.localhost` internal-TLS routes.
+All 15 existing HTTPS names resolve to loopback via public DNS. Devroll gives linked worktrees distinct HTTP `*.localhost` routes. The `worktree-local-node` profile also starts its own Postgres, migrates both databases, and configures the worktree account service for its exact frontend origin.
 
 The account package supports Node development and local multi-region Worker development; these are different adapter choices. Node uses PostgreSQL connection variables and memory runtime stores. Worker mode uses its configured bindings and can depend on remote development resources. The word `local` does not by itself guarantee all persistence is local.
 

@@ -72,16 +72,10 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
 
 ### Local Debugging & Observability
 
-- Use local HTTPS product hosts through DevFn's shared Caddy (`devfn.config.json`, `@devfn/cli >=0.2.0`) — or the legacy repository `Caddyfile` until cut-over — rather than raw localhost, unless the task explicitly targets localhost behavior:
-  - Nucleum: `https://local.nucleum.app` -> leased port (preferred `127.0.0.1:5050`).
-  - Pointron: `https://local.pointron.app` -> leased port (preferred `127.0.0.1:5001`).
-  - Memotron: `https://local.memotron.app` -> leased port (preferred `127.0.0.1:5002`).
-  - On macOS without `devfn forward-443` installed, DevFn's loopback-only Caddy serves on `:8443` (`DEVFN_PROXY_HTTPS_PORT=8443`); once `devfn forward-443` is installed after cut-over, the same hosts answer on port 443 without a port suffix. All 15 local names resolve to `127.0.0.1` and `::1` via public DNS (never edit `/etc/hosts`). Trust DevFn's shared Caddy internal CA once for browser and Chrome-extension QA; DevFn never stops or adopts a Caddy it did not start.
-- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through the local HTTPS proxy. Start the stack with DevFn (`npx @devfn/cli up --profile local-node`) or run the account service directly:
-  ```bash
-  npm --workspace @21n/account-service run dev:local
-  ```
-- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS before `devfn forward-443` is installed):
+- Use the legacy repository `Caddyfile` for the existing HTTPS product hosts until cut-over (`local.nucleum.app`, `local.pointron.app`, and `local.memotron.app`). Do not edit `/etc/hosts`.
+- Use Devroll (`devroll.config.json`) for isolated HTTP worktrees. From an installed checkout run `npx devroll doctor --trust --profile worktree-local-node` and `POSTGRES_PASSWORD=test-password npm run dev:worktree`. Use the printed worktree URLs, and use separate state and ports alongside an existing proxy as described in the [README](README.md).
+- Before diagnosing a local app screen as a frontend bug, verify the account backend through the active proxy. For the legacy Caddyfile workflow start the local account service with `npm --workspace @21n/account-service run dev:local`.
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS when the existing local HTTPS proxy listens on that port):
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \
@@ -200,6 +194,9 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 
 ### Sync Impact Report
 
+- Version change: 1.14.1 to 1.14.2.
+- Replaced the DevFn steps in the Local Debugging & Observability guidance with Devroll HTTP worktrees (`devroll.config.json`), and named the legacy `Caddyfile` as the route for the existing HTTPS product hosts until cut-over (TIDY-874). No principle, test, or user-facing behavior authorization rules changed.
+
 - Version change: 1.14.0 to 1.14.1.
 - Defined which tests count as existing under the test-change rule (master decision 2026-12-24, Orca item 1533).
 
@@ -267,7 +264,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.14.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-24
+**Version**: 1.14.2 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-31
 
 ## Agent hooks (Entire)
 

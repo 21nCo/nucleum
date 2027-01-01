@@ -1,9 +1,12 @@
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { createServer as createHttpServer, get, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { loadConfigFromFile, transformWithEsbuild } from "vite";
+import { createServer, loadConfigFromFile, transformWithEsbuild, type ViteDevServer } from "vite";
 import { afterEach, expect, test, vi } from "vitest";
 
 const nucleus = fileURLToPath(new URL("../../apps/nucleus/", import.meta.url));
@@ -163,4 +166,59 @@ test("the client hook ignores imports that resolve after HMR disposal", async ()
   expect(imports).toContain("@nucleum/shared-state/app-context/app.store");
   expect(register).not.toHaveBeenCalled();
   expect(subscribe).not.toHaveBeenCalled();
+});
+
+test.each([
+  { profile: "nucleum", hosts: [/^local\.nucleum-o-/] },
+  { profile: "local-node", hosts: [/^local\.nucleum-o-/] },
+  { profile: "worktree-nucleum", hosts: [/^nucleum-o-/] },
+  { profile: "debug-pre", hosts: [/^debug-pre\.nucleum-o-/] }
+])("Iterbar accepts the page of its own copy in the $profile profile", async ({ profile, hosts }) => {
+  vi.stubEnv("ITERBAR", "1");
+  vi.stubEnv("VITE_PRODUCT", process.env.VITE_PRODUCT);
+  vi.stubEnv("VITE_DEV_FS_ALLOW", "");
+  vi.stubEnv("DEVFN_INSTANCE_ID", "000000000001");
+  vi.stubEnv("DEVFN_PROFILE", profile);
+  vi.stubEnv("ACCOUNT_LOCAL_HTTP_PORT", "18080");
+  vi.stubGlobal("fetch", () => Promise.reject(new Error("no registry in tests")));
+  const cwd = process.cwd();
+  process.chdir(nucleus);
+  let server: ViteDevServer | undefined;
+  let http: Server | undefined;
+  try {
+    const loaded = await loadConfigFromFile({ command: "serve", mode: "development" }, path.join(nucleus, "vite.config.ts"), nucleus);
+    const plugins = loaded?.config.plugins?.flat().filter((plugin) => plugin && "name" in plugin && plugin.name === "iterbar");
+    const { copyPageOrigins } = await import("../../tools/devroll-addresses.mjs");
+    const origins = copyPageOrigins(process.env, "nucleum");
+    expect(origins).toHaveLength(hosts.length);
+    server = await createServer({
+      root: nucleus,
+      configFile: false,
+      logLevel: "silent",
+      plugins,
+      optimizeDeps: { noDiscovery: true, include: [] },
+      server: { middlewareMode: true, ws: false, watch: null, allowedHosts: [".localhost"] }
+    });
+    http = createHttpServer(server.middlewares);
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const { port } = http.address() as AddressInfo;
+    const status = async (host: string) => {
+      const request = get({ port, host: "127.0.0.1", path: "/__iterbar/updates", headers: { host } });
+      const [response] = await once(request, "response");
+      response.resume();
+      return response.statusCode;
+    };
+    for (const [index, pattern] of hosts.entries()) {
+      const { host, hostname } = new URL(origins[index]);
+      expect(hostname).toMatch(pattern);
+      expect(await status(host)).toBe(200);
+      expect(await status(host.replace(/-o-[0-9a-f]{20}/, "-o-00000000000000000000"))).toBe(403);
+    }
+  } finally {
+    http?.close();
+    await server?.close();
+    vi.unstubAllGlobals();
+    process.chdir(cwd);
+  }
 });
