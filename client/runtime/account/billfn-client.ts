@@ -1,5 +1,8 @@
 import { createBillFnClient, type BillFnClient } from "@billfn/client";
-import { createAccountSessionRequestPolicy } from "@nucleum/client/runtime/account/auth";
+import {
+  createAccountSessionRequestPolicy,
+  invalidateAuthSession
+} from "@nucleum/client/runtime/account/auth";
 import {
   mapEntitlementsToUserPlan,
   type EntitledUserPlan
@@ -35,8 +38,11 @@ export async function createNucleumBillFnClient(
   return createBillFnClient({
     baseUrl: resolveBillFnBaseUrl(region),
     credentials,
-    fetch: async (input, init) =>
-      fetch(input, { ...init, headers: await getRequestHeaders(init) })
+    fetch: async (input, init) => {
+      const response = await fetch(input, { ...init, headers: await getRequestHeaders(init) });
+      if (response.status === 401) invalidateAuthSession();
+      return response;
+    }
   });
 }
 

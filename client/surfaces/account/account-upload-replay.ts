@@ -253,7 +253,7 @@ function recheckSession() {
     const ticket = beginSessionResolution();
     attempt = { controller: current, ticket };
     endAttempt(previous);
-    resolveAuthSession({ signal: current.signal })
+    resolveAuthSession({ signal: current.signal, fresh: true })
       .then((resolution) => {
         if (current.signal.aborted) abandonSessionResolution(ticket);
         else startUploadReplayForSession(resolution, ticket);

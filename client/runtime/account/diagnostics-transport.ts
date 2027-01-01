@@ -4,6 +4,7 @@ import account from "@nucleum/client/runtime/account/account.store";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
   createAccountSessionRequestPolicy,
+  invalidateAuthSession,
   resolveAuthFnBaseUrl
 } from "@nucleum/client/runtime/account/auth";
 import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
@@ -72,8 +73,11 @@ export async function sendDiagnosticReport(
       baseUrl: resolveAuthFnBaseUrl(region),
       credentials,
       bearerToken: headers.get("authorization")?.slice("Bearer ".length),
-      fetch: (input, init) =>
-        fetch(input, { ...init, cache: "no-store", redirect: "error", signal })
+      fetch: async (input, init) => {
+        const response = await fetch(input, { ...init, cache: "no-store", redirect: "error", signal });
+        if (response.status === 401) invalidateAuthSession();
+        return response;
+      }
     }).getSession();
     const currentHeaders = await getRequestHeaders(request);
     if (await determineIfOffline()) return "offline";
@@ -106,6 +110,7 @@ export async function sendDiagnosticReport(
         signal
       }
     );
+    if (response.status === 401) invalidateAuthSession();
     if (response.status === 201 && (await response.json())?.ok === true) {
       return "sent";
     }

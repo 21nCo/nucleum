@@ -2,7 +2,7 @@ import {
   createDatafnPublicLinkAuthPlugin,
   type DatafnHttpTransportOptions
 } from "@datafn/client";
-import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/account/auth";
+import { createNucleumAuthFnTransportAuth, invalidateAuthSession } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { fetchThroughPageClose } from "./page-close-fetch";
@@ -39,10 +39,13 @@ export async function createNucleumDatafnHttpOptions(
     queueRefusedMutations?: boolean;
   } = {}
 ): Promise<DatafnHttpTransportOptions> {
+  const fetchRequest = input.account ? createAccountFetch(input.account) : fetchThroughPageClose;
   return {
-    fetch: input.account
-      ? createAccountFetch(input.account)
-      : fetchThroughPageClose,
+    fetch: async (input, init) => {
+      const response = await fetchRequest(input, init);
+      if (response.status === 401) invalidateAuthSession();
+      return response;
+    },
     auth: await createNucleumAuthFnTransportAuth({
       plugins: input.publicLinkToken
         ? [createDatafnPublicLinkAuthPlugin(input.publicLinkToken)]
