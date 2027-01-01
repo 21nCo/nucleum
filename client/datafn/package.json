@@ -35,6 +35,7 @@
     "./maintenance-schedule": "./maintenance-schedule.ts",
     "./runtime-lifecycle": "./runtime-lifecycle.ts",
     "./runtime-policy": "./runtime-policy.ts",
+    "./page-close-fetch": "./page-close-fetch.ts",
     "./rate-limit": "./rate-limit.ts",
     "./remote-transport": "./remote-transport.ts",
     "./storage-lifecycle": "./storage-lifecycle.ts",

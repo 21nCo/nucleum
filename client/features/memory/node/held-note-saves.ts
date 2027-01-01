@@ -4,6 +4,7 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { authClient } from "@nucleum/client/runtime/account/auth";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
+import { KEEPALIVE_LIMIT_BYTES } from "@nucleum/datafn/page-close-fetch";
 import { isRateLimitError, resolveRetryDelay } from "@nucleum/datafn/rate-limit";
 import {
   datafnRuntime,
@@ -596,6 +597,21 @@ function requestSend() {
   sending = sendPending();
 }
 
+/** Puts the edits that wait directly before a paste into its transaction while a closing page can still send both. */
+function joinEditsToPaste(saves: HeldSave[]) {
+  const start = saves.findIndex((save) => save.atomicGroup);
+  if (start < 1 || saves.slice(0, start).some(({ mutationId }) => mutationId)) return saves;
+  const { atomicGroup } = saves[start];
+  const isAfter = (save: HeldSave, index: number) => index > start && save.atomicGroup !== atomicGroup;
+  const end = saves.findIndex(isAfter);
+  const rest = end < 0 ? [] : saves.slice(end);
+  const joined = saves.slice(0, saves.length - rest.length).map((save) =>
+    save.atomicGroup ? save : { ...save, atomicGroup, mutationId: crypto.randomUUID() });
+  const bytes = new TextEncoder().encode(JSON.stringify(transactionOf(joined))).byteLength;
+  const fits = joined.length <= MAX_CHANGES_PER_REQUEST && bytes <= KEEPALIVE_LIMIT_BYTES;
+  return fits ? [...joined, ...rest] : saves;
+}
+
 /** Sends one batch at a time and settles it only for the account that owns it. */
 async function sendPending() {
   clearTimeout(timer);
@@ -603,6 +619,7 @@ async function sendPending() {
   isComparing ||= isOtherSignedIn;
   if (pending.length === 0) return;
   if (!isAccountOpen(namespace)) return;
+  if (!isComparing) pending = joinEditsToPaste(pending);
   const limit = isComparing ? MAX_RECORDS_PER_READ : MAX_CHANGES_PER_REQUEST;
   const group = pending[0].atomicGroup;
   const boundary = pending.findIndex((save) => save.atomicGroup !== group);
@@ -759,6 +776,7 @@ function isAlreadyInserted(save: HeldSave, error: unknown) {
 /** A block another device deleted first is as gone as this deletion wants it. */
 function isAlreadyDeleted(save: HeldSave, error: unknown) {
   return (
+    !save.atomicGroup &&
     save.mutation.operation === "trash" &&
     (error as { code?: unknown } | null | undefined)?.code === "NOT_FOUND"
   );
@@ -834,18 +852,22 @@ async function sendBatch(
   ];
 }
 
-/** Keeps a paste together on the wire, including successful steps replayed after a lost answer. */
-async function mutate(batch: HeldSave[]) {
-  const mutations = batch.map(({ mutation, mutationId }) => ({
+function changesOf(batch: HeldSave[]) {
+  return batch.map(({ mutation, mutationId }) => ({
     ...mutation,
     version: tableOf(mutation.resource).version,
     ...(mutationId && { clientId: "nucleum-held-note", mutationId })
   }));
-  if (!batch[0].atomicGroup) return datafn.mutate(mutations);
-  const result = await datafn.transact({
-    atomic: true,
-    steps: mutations.map((mutation) => ({ mutation }))
-  }) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
+}
+
+function transactionOf(batch: HeldSave[]) {
+  return { atomic: true, steps: changesOf(batch).map((mutation) => ({ mutation })) };
+}
+
+/** Keeps a paste together on the wire, including successful steps replayed after a lost answer. */
+async function mutate(batch: HeldSave[]) {
+  if (!batch[0].atomicGroup) return datafn.mutate(changesOf(batch));
+  const result = await datafn.transact(transactionOf(batch)) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
   if (typeof result?.ok !== "boolean") {
     throw Object.assign(new Error("The answer does not say whether the paste is stored"), { code: "UNKNOWN_OUTCOME" });
   }

@@ -1,5 +1,5 @@
 /** Browsers refuse keepalive requests once about 64 KB of bodies are under way. */
-const KEEPALIVE_LIMIT_BYTES = 60_000;
+export const KEEPALIVE_LIMIT_BYTES = 60_000;
 
 let isPageClosing = false;
 let keepaliveBytes = 0;
