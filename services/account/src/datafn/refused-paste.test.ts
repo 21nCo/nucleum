@@ -20,7 +20,7 @@ async function post(endpoint: string, body: unknown) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body)
   }));
-  return (await response.json()).result;
+  return (await response.json() as { result: any }).result;
 }
 
 afterEach(() => server.close());

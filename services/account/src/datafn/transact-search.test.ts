@@ -40,7 +40,7 @@ async function transact(body: object) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body)
   }));
-  return (await response.json()).result;
+  return (await response.json() as { result: any }).result;
 }
 
 const indexed = () => updateIndices.mock.calls.map(([{ resource, operation, records }]) =>
