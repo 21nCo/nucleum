@@ -1,3 +1,4 @@
+import { DefaultHttpTransport } from "@datafn/client";
 import { mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../../tests/fixtures/match-media";
@@ -9,6 +10,7 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
+import { createNucleumDatafnHttpOptions } from "@nucleum/datafn/remote-transport";
 import { accountSession } from "@nucleum/surfaces/account/account-session";
 import {
   reopenSessionLifetime,
@@ -613,6 +615,96 @@ describe("checks of which one finds no session", () => {
     newer.answer(firstAccount);
     await expect(newer.check).resolves.toMatchObject({ status: "signed-out" });
     expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+  });
+});
+
+describe("a path change that starts over", () => {
+  it.each([
+    { name: "the first account", answer: firstAccount },
+    { name: "no session", answer: null }
+  ])("preserves the account stored while the second request returns $name", async ({ answer }) => {
+    await loadFirstAccount();
+    const first = waitForResponse();
+    const second = waitForResponse();
+    serveSession.mockReturnValueOnce(first.pending).mockReturnValueOnce(second.pending);
+    const check = resolveAuthSession();
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+    await refuseAccountRequest();
+    first.respond(sessionResponse(firstAccount));
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
+    await switchInOtherTab("insouth");
+    await clientStorage.set(ClientStorageKey.USER, secondAccount);
+    second.respond(sessionResponse(answer));
+
+    await expect(check).resolves.toMatchObject({
+      status: "unavailable",
+      storedState: { hasStoredCloudIdentity: true }
+    });
+    expect(await storedAccount()).toMatchObject({ id: secondAccount.actorId });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toContain(secondAccount.actorId);
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("session answers during account requests", () => {
+  it.each([
+    { outcome: "pending success", fails: false, expected: "expired" },
+    { outcome: "pending failure", fails: true, expected: "authenticated" }
+  ])("asks for each path change during sign-out with $outcome", async ({ fails, expected }) => {
+    await loadFirstAccount();
+    await resolveAuthSession();
+    const gate = waitForResponse();
+    serveSignOut.mockImplementationOnce(async () => {
+      const response = await gate.pending;
+      if (fails) throw new TypeError("Test sign-out request failed");
+      return response;
+    });
+    const signingOut = (await authClient()).signOut({ allSessions: false });
+    await vi.waitFor(() => expect(serveSignOut).toHaveBeenCalledTimes(1));
+    try {
+      serveSession.mockImplementation(() => sessionResponse(firstAccount));
+      await expect(resolveAuthSession()).resolves.toMatchObject({ status: "authenticated" });
+
+      if (!fails) serveSession.mockImplementation(() => sessionResponse(null));
+      await expect(resolveAuthSession()).resolves.toMatchObject({ status: expected });
+      expect(serveSession).toHaveBeenCalledTimes(3);
+    } finally {
+      gate.respond(authResponse({ signedOut: true }));
+      await signingOut;
+    }
+    if (fails) {
+      await resolveAuthSession();
+      await resolveAuthSession();
+      expect(serveSession).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it("drops the kept session before DataFn reads a 401 response body", async () => {
+    await loadFirstAccount();
+    await resolveAuthSession();
+    const refused = Response.json(
+      { ok: false, error: { code: "TEST_REFUSED", message: "Refused" } },
+      { status: 401 }
+    );
+    const body = waitForResponse();
+    const readResponse = vi.spyOn(refused, "json").mockImplementation(async () =>
+      (await body.pending).json()
+    );
+    vi.mocked(fetch).mockResolvedValueOnce(refused);
+    const transport = new DefaultHttpTransport(
+      "https://account-insouth.example.test/datafn",
+      await createNucleumDatafnHttpOptions()
+    );
+    const query = transport.query({});
+    try {
+      await vi.waitFor(() => expect(readResponse).toHaveBeenCalledTimes(1));
+      serveSession.mockImplementation(() => sessionResponse(null));
+      await expect(resolveAuthSession()).resolves.toMatchObject({ status: "expired" });
+      expect(serveSession).toHaveBeenCalledTimes(2);
+    } finally {
+      body.respond(Response.json({ ok: false, error: { code: "TEST_REFUSED", message: "Refused" } }));
+      await query;
+    }
   });
 });
 
