@@ -37,22 +37,25 @@ afterEach(async () => {
 });
 
 it.each([
-  ["at once", 0],
-  ["after the read stops waiting", 4_000]
-])("duplicates a note right after a paste with its lines when the server answers %s", async (name, delay) => {
-  const actorId = `test-paste-copy-${delay}`;
+  ["at once", "prompt"],
+  ["only once the copy is sent", "late"]
+])("duplicates a note right after a paste with its lines when the server answers %s", async (name, key) => {
+  const actorId = `test-paste-copy-${key}`;
   const namespace = `user:${actorId}`;
-  const noteId = `node:paste-copy-${delay}`;
-  const keptId = `node:paste-copy-kept-${delay}`;
-  let isPasted = false;
+  const noteId = `node:paste-copy-${key}`;
+  const keptId = `node:paste-copy-kept-${key}`;
+  let isHeldBack = false;
+  let answerPaste = () => {};
+  const copySent = new Promise<void>((resolve) => { answerPaste = resolve; });
   vi.spyOn(auth, "authClient").mockResolvedValue({
     getSession: async () => ({ ok: true, data: { session: { actorId } } })
   } as Awaited<ReturnType<typeof auth.authClient>>);
-  disconnect = await connectDatafnRemote(namespace, async ({ url }) => {
-    if (isPasted && /\/(transact|mutation)$/.test(url)) {
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
+  const destroy = await connectDatafnRemote(namespace, async (request: Request) => {
+    if (!isHeldBack || !/\/(transact|mutation)$/.test(request.url)) return;
+    if ((await request.text()).includes("(copy)")) answerPaste();
+    await copySent;
   });
+  disconnect = destroy;
   datafnRuntime.set({
     namespace,
     product: Product.NUCLEUM,
@@ -61,7 +64,7 @@ it.each([
     remoteUrl: "https://datafn.test/datafn",
     bootResources: [],
     backgroundResources: [],
-    destroy: disconnect
+    destroy
   });
   for (const { id, ...record } of [
     { id: noteId, label: name, contentType: NodeType.NODULAR_MARKDOWN, mdChildOrder: [keptId] },
@@ -76,11 +79,11 @@ it.each([
   await vi.waitFor(() => expect(editor.props).toBeDefined());
 
   const blocks = [1, 2, 3].map((line) => ({
-    id: `node:paste-copy-${delay}-${line}`,
+    id: `node:paste-copy-${key}-${line}`,
     contentType: NodeType.SIMPLE_TEXT,
     body: `Line ${line}`
   }));
-  isPasted = true;
+  isHeldBack = key === "late";
   const { onAction, onRestructure } = editor.props as Editor;
   onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
   onRestructure({ detail: { root: [keptId, ...blocks.map(({ id }) => id)], children: [], blocks } });
@@ -89,7 +92,7 @@ it.each([
     .find(({ value }) => value === "duplicate")
     ?.callback?.();
 
-  async function readLines(filters: object) {
+  async function readLines(filters: Record<string, unknown>) {
     const { data } = await datafn.node.query({ filters });
     expect(data).toHaveLength(1);
     return Promise.all((data[0].mdChildOrder as string[]).map(async (id) => (await datafn.node.select(id))?.body));
