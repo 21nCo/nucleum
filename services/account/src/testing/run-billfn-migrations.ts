@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSchema } from "@billfn/core";
 import { getTableName, type Table } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
-import postgres from "postgres";
 import * as authfnTables from "../db/generated/authfn-schema";
 import * as billfnTables from "../db/generated/billfn/billfn-schema";
-import { onInterrupt, run, startDisposablePostgres, type DisposablePostgres } from "./disposable-postgres";
+import { migrateBillfnHistoryPrefix, readBillfnMigrationJournal } from "./billfn-migration-history";
+import { run, startDisposablePostgres, type DisposablePostgres } from "./disposable-postgres";
 import { assertDiscountTierMigration } from "./discount-tier-migration";
 import { assertGeneratedSchemaCurrent } from "./generated-schema";
 
@@ -89,45 +85,15 @@ const catalog = {
     GROUP BY t.relname, i.relname, x.indisunique`
 } as const;
 
-/** Prepares a real Drizzle journal through 0002 using the checked-in BillFn SQL. */
-async function migrateThroughSchemaSix(databaseUrl: string): Promise<void> {
-  const journalPath = "meta/_journal.json";
-  const journal = JSON.parse(readFileSync(path.join(billfnHistory.migrationsFolder, journalPath), "utf8")) as {
-    entries: { tag: string }[];
-  };
-  const entries = journal.entries.slice(0, schemaSixMigrations);
-  assert.equal(entries.at(-1)?.tag, "0002_billing_discount_tiers");
-
-  const prefix = mkdtempSync(path.join(tmpdir(), "billfn-schema-six-"));
-  const removePrefix = () => rmSync(prefix, { recursive: true, force: true });
-  const unregister = onInterrupt(removePrefix);
-  try {
-    mkdirSync(path.join(prefix, "meta"));
-    for (const { tag } of entries) {
-      const migration = `${tag}.sql`;
-      copyFileSync(path.join(billfnHistory.migrationsFolder, migration), path.join(prefix, migration));
-    }
-    writeFileSync(path.join(prefix, journalPath), JSON.stringify({ ...journal, entries }));
-
-    const client = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
-    try {
-      await migrate(drizzle(client), { ...billfnHistory, migrationsFolder: prefix });
-    } finally {
-      await client.end({ timeout: 5 });
-    }
-  } finally {
-    unregister();
-    removePrefix();
-  }
-}
-
 /** Applies schema 6 from the checked-in history, then upgrades it through the account migration entry point. */
 async function assertSchemaSixUpgrade(pg: DisposablePostgres): Promise<void> {
   const database = "billfn_schema_six_upgrade";
   run(pg.docker, ["exec", pg.container, "createdb", "-U", "postgres", database]);
   const databaseUrl = pg.url(database);
   const sql = (input: string) => pg.sql(database, input);
-  await migrateThroughSchemaSix(databaseUrl);
+  const journal = readBillfnMigrationJournal(billfnHistory.migrationsFolder);
+  assert.equal(journal.entries[schemaSixMigrations - 1]?.tag, "0002_billing_discount_tiers");
+  await migrateBillfnHistoryPrefix(databaseUrl, billfnHistory.migrationsFolder, journal, schemaSixMigrations);
 
   const journalCount = () => sql("SELECT count(*) FROM drizzle.__drizzle_migrations_billfn");
   const tableCount = () => sql(String.raw`SELECT count(*) FROM information_schema.tables
