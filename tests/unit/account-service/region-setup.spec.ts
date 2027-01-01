@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSecrets, listSecrets } from "../../../services/account/scripts/secrets-store-client.mjs";
 
 const account = new URL("../../../services/account/", import.meta.url);
 const tokenSetting = "CLOUDFLARE_SECRETS_STORE_TOKEN";
@@ -176,6 +177,47 @@ function run(args: string[] = ["dev", "insouth"], scenario: Scenario = {}) {
 }
 
 describe("regional FileFn setup", () => {
+  it("keeps the visible confirmation prompt on screen until the operator types", () => {
+    const confirmation = "Type pre to continue";
+    const answer = "wrong-environment";
+    const result = run(["pre", "useast"], { answers: { [confirmation]: answer } });
+    expect(result.prompts).toContain(confirmation);
+    const afterLabel = result.output.split(`${confirmation}: `)[1];
+    expect(afterLabel).toContain(answer);
+    expect(afterLabel.slice(0, afterLabel.indexOf(answer))).not.toMatch(/\x1b\[[0-?]*[ -/]*[JK]/);
+  });
+
+  it("reuses the environment's R2 account ID when provisioning a second region", () => {
+    const first = run();
+    expect(first.status).toBe(0);
+    const regionValues = fileValues("DEV", "USEAST");
+    const expectedNames = Object.keys(regionValues).filter((name) => !Object.hasOwn(devValues, name));
+    const second = run(["dev", "useast"], { ...first, answers: regionValues });
+    expect(second.status).toBe(0);
+    expect(second.prompts).toEqual([databaseSetting, ...expectedNames]);
+    expect(second.writes.map(({ name }) => name)).toEqual(expectedNames);
+    expect(second.cloud).toEqual({ ...devValues, ...regionValues });
+  });
+
+  it("keeps echoed values out of setup client errors and preserves the sync message", async () => {
+    const errors = [{ code: 1001, message: `Refused ${testToken}` }, { code: testToken }];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ success: false, errors }, { status: 403 })
+    );
+    try {
+      const args = ["test-account", "test-store", testToken] as const;
+      const secrets = [{ name: Object.keys(devValues)[0], value: testToken, scopes: ["workers"] }];
+      const diagnostic = new Error("Cloudflare API failed (HTTP 403, codes: [1001])");
+      await expect.soft(listSecrets(...args, { allPages: true, redactErrors: true })).rejects.toThrow(diagnostic);
+      await expect.soft(createSecrets(...args, secrets, { redirect: "error", redactErrors: true })).rejects.toThrow(diagnostic);
+      await expect(createSecrets(...args, secrets)).rejects.toThrow(new Error(`Cloudflare API failed: ${JSON.stringify(errors)}`));
+      fetch.mockResolvedValueOnce(new Response(`Refused ${testToken}`, { status: 502 }));
+      await expect(listSecrets(...args, { redactErrors: true })).rejects.toThrow(new Error("Cloudflare API failed (HTTP 502, codes: [])"));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("provisions the selected dev region and reuses saved credentials in a new process", () => {
     const first = run();
     expect(first.status).toBe(0);

@@ -59,7 +59,7 @@ function fileSecrets(environment, region, envConfig) {
 
 /** Read a single terminal line without echo or history when it holds a secret. */
 async function ask(label, hidden = true) {
-  process.stdout.write(`${label}: `);
+  if (hidden) process.stdout.write(`${label}: `);
   const input = createInterface({
     input: process.stdin, output: hidden ? undefined : process.stdout, terminal: true, historySize: 0
   });
@@ -67,7 +67,7 @@ async function ask(label, hidden = true) {
   try {
     return await new Promise((resolve, reject) => {
       input.once('close', () => reject(new SetupError('Setup canceled. Run it again to resume.')));
-      input.question('', (answer) => resolve(answer.trim()));
+      input.question(hidden ? '' : `${label}: `, (answer) => resolve(answer.trim()));
     });
   } finally {
     input.close();
@@ -155,7 +155,7 @@ async function run() {
   const token = saveToken ? await requiredInput(tokenSetting) : storedToken;
   let existing;
   try {
-    existing = new Set((await listSecrets(accountId, storeId, token, { allPages: true })).map(({ name }) => name));
+    existing = new Set((await listSecrets(accountId, storeId, token, { allPages: true, redactErrors: true })).map(({ name }) => name));
   } catch {
     throw new SetupError(`Could not list the Secrets Store. Check ${tokenSetting}, its permissions and the store ID.`);
   }
@@ -178,7 +178,9 @@ async function run() {
   for (const { name, generate } of missing) {
     const value = generate ? randomBytes(32).toString('base64') : await requiredInput(name);
     try {
-      await createSecrets(accountId, storeId, token, [{ name, value, scopes: ['workers'] }], { redirect: 'error' });
+      await createSecrets(accountId, storeId, token, [{ name, value, scopes: ['workers'] }], {
+        redirect: 'error', redactErrors: true
+      });
     } catch {
       throw new SetupError(`Could not create ${name} in the Secrets Store. Check store access and rerun to resume.`);
     }
