@@ -215,4 +215,39 @@ describe("inserting several blocks", () => {
     expect(payload.steps[0].mutation.record.mdChildOrder).toEqual(descendants);
     expect(payload.steps.at(-1).mutation.record.mdChildOrder).toEqual([keptId, heading.id, deletedId]);
   });
+
+  /** Pastes more lines than one request may hold. */
+  function pasteOversized() {
+    const blocks = Array.from({ length: 501 }, (_, index) => ({
+      id: `node:paste-${index}`,
+      contentType: NodeType.SIMPLE_TEXT,
+      body: `Line ${index}`
+    }));
+    const ids = blocks.map(({ id }) => id);
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({ detail: { root: ids, children: [], blocks } });
+    return ids;
+  }
+
+  it("keeps a later order when an oversized paste is still being sent", async () => {
+    const release = direct.server.holdNextSave();
+    const ids = pasteOversized();
+    await pass(0);
+    const later = [...ids, keptId];
+    (editor.props as Editor).onRestructure({ detail: { root: later, children: [] } });
+    await pass(2_000);
+    release();
+    await pass(5_000);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(later);
+  });
+
+  it("stores the order of an oversized paste when one line is refused", async () => {
+    direct.server.refuseForGood(({ id }) => id === "node:paste-7");
+    const ids = pasteOversized();
+    await pass(5_000);
+    expect(ids.filter((id) => !direct.server.records.has(id))).toEqual(["node:paste-7"]);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
+    forgetRefusedEdits("node:paste-7");
+  });
 });

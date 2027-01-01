@@ -897,9 +897,8 @@ export class ActiveNodeStore extends CollectibleStore<
         label: x.label ?? ""
       }
     }));
-    const inserted = structure && new Map(inserts.map(({ id, record }) => [id, record]));
-    if (structure && inserted &&
-      inserts.length + structure.updates.filter(([id]) => !inserted.has(id)).length <= MAX_CHANGES_PER_REQUEST) {
+    if (structure) {
+      const inserted = new Map(inserts.map(({ id, record }) => [id, record]));
       const updates = structure.updates.flatMap(([id, changes]) => {
         const hasOrder = "mdChildOrder" in changes;
         const mdChildOrder = normalizeMdChildOrderIds(changes.mdChildOrder);
@@ -914,10 +913,11 @@ export class ActiveNodeStore extends CollectibleStore<
         if (insert) Object.assign(insert, record);
         return insert ? [] : [{ operation: "merge", id, system: hasOrder || undefined, record }];
       });
-      return saveNoteTransaction(Resource.node, [...inserts, ...updates]);
+      const all = [...inserts, ...updates];
+      const save = all.length <= MAX_CHANGES_PER_REQUEST ? saveNoteTransaction : saveNoteMutations;
+      return save(Resource.node, all);
     }
     await saveNoteMutations(Resource.node, inserts);
-    if (structure) return Promise.all(structure.updates.map((args) => this.updateBlock(...args)));
     return queryNodes({
       filters: {
         id: blocks.map((block) => block.id)
