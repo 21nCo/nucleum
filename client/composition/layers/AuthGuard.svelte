@@ -30,7 +30,7 @@
       await parseEmbedToken();
     }
     const result = await performLoginStatusCheck(
-      resolveProductConfig().requiredPlan
+      resolveProductConfig().requiredPlans
     );
     if (
       result &&
