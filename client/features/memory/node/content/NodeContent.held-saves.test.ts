@@ -223,7 +223,11 @@ describe("inserting several blocks", () => {
 
   /** Pastes more lines than one request may hold. */
   function pasteOversized() {
-    const blocks = Array.from({ length: 501 }, (_, index) => ({
+    return pasteLines(501);
+  }
+
+  function pasteLines(length: number) {
+    const blocks = Array.from({ length }, (_, index) => ({
       id: `node:paste-${index}`,
       contentType: NodeType.SIMPLE_TEXT,
       body: `Line ${index}`
@@ -341,6 +345,52 @@ describe("inserting several blocks", () => {
     await pass(5_000);
     expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
     expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it("stores the other lines when one line keeps failing with an unknown error", async () => {
+    direct.server.intercept = ({ endpoint, body }) => {
+      if (!["mutation", "transact"].includes(endpoint)) return undefined;
+      const changes = endpoint === "transact" ? body.steps.map(({ mutation }: any) => mutation) : body;
+      return [changes].flat().some(({ id }: { id: string }) => id === "node:paste-2")
+        ? refuse("INTERNAL")
+        : undefined;
+    };
+    const ids = pasteLines(5);
+    await pass(30_000);
+    expect(ids.filter((id) => !direct.server.records.has(id))).toEqual(["node:paste-2"]);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(ids);
+    expect(publish).not.toHaveBeenCalledWith("success", {});
+    const requests = direct.server.requests.filter(({ endpoint }) =>
+      ["mutation", "transact"].includes(endpoint)
+    );
+    expect(requests.slice(0, 3).map(({ endpoint }) => endpoint)).toEqual([
+      "transact",
+      "transact",
+      "mutation"
+    ]);
+    direct.server.intercept = undefined;
+    await pass(30_000);
+    expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it("keeps a paste in one request through several tries without a connection", async () => {
+    direct.server.intercept = ({ endpoint }) => {
+      if (endpoint !== "transact") return undefined;
+      throw new TypeError("Failed to fetch");
+    };
+    const ids = pasteLines(5);
+    await pass(60_000);
+    direct.server.intercept = undefined;
+    await pass(30_000);
+    const requests = direct.server.requests.filter(({ endpoint }) =>
+      ["mutation", "transact"].includes(endpoint)
+    );
+    expect(requests.length).toBeGreaterThan(3);
+    expect(requests.every(({ endpoint }) => endpoint === "transact")).toBe(true);
+    expect(requests.at(-1)?.body.steps).toHaveLength(6);
+    expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
     expect(publish).toHaveBeenLastCalledWith("success", {});
   });
 

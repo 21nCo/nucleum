@@ -685,6 +685,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
   let retryError: unknown;
   let shouldRetry = false;
   let isAnyRefused = false;
+  let isSeparated = false;
   batch.forEach((save, index) => {
     const outcome = outcomes[index];
     if (outcome.ok || isAlreadyDeleted(save, outcome.error)) {
@@ -699,7 +700,9 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
       unsaved.push({ ...save, isRetry: true, isReplayed: true });
       return;
     }
-    if (save.atomicGroup && isPermanentError(outcome.error)) {
+    const isUnknown = !isPermanentError(outcome.error) && !isTransientError(outcome.error);
+    if (save.atomicGroup && (isPermanentError(outcome.error) || (isUnknown && isFailing()))) {
+      isSeparated = true;
       unsaved.push({ ...save, atomicGroup: undefined });
       return;
     }
@@ -735,7 +738,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     failedAttempts += 1;
     schedule(resolveRetryDelay(retryError, failedAttempts));
   } else {
-    failedAttempts = 0;
+    if (!isSeparated) failedAttempts = 0;
     if (unsaved.length > 0 || isFlushRequested) requestSend();
     else if (pending.length > 0) scheduleHeldSend();
   }
