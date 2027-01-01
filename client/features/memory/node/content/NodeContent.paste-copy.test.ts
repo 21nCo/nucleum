@@ -10,7 +10,7 @@ import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { BlockAction } from "@nucleum/features/memory/markdown/md.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
-import { connectDatafnRemote } from "@tests/fixtures/datafn-remote";
+import { connectDatafnRemote } from "../../../../../tests/fixtures/datafn-remote";
 
 type Editor = Record<"onAction" | "onRestructure", (e: { detail: object }) => void>;
 

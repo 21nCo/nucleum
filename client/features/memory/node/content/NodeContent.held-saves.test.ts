@@ -294,6 +294,29 @@ describe("inserting several blocks", () => {
     expect(publish).toHaveBeenLastCalledWith("success", {});
   });
 
+  it.each([
+    ["an empty result", { ok: true, result: {} }],
+    ["no result", { ok: true, result: null }]
+  ])("stores every line by itself when a paste is always answered with %s", async (_name, answer) => {
+    direct.server.intercept = ({ endpoint }) =>
+      endpoint === "transact" ? Response.json(answer) : undefined;
+    paste();
+    await pass(0);
+    expect(publish).not.toHaveBeenCalledWith("success", {});
+    await pass(30_000);
+    const writes = direct.server.requests.filter(({ endpoint }) =>
+      ["mutation", "transact"].includes(endpoint)
+    );
+    expect(writes.map(({ endpoint }) => endpoint)).toEqual(["transact", "transact", "mutation"]);
+    const steps = writes[0].body.steps.map(({ mutation }: any) => mutation);
+    expect(steps.map(({ id }: any) => id)).toEqual([...pasted, noteId]);
+    expect([writes[2].body].flat().map(({ id, clientId, mutationId }) => [id, clientId, mutationId]))
+      .toEqual(steps.map(({ id, clientId, mutationId }: any) => [id, clientId, mutationId]));
+    expect(pasted.map((id) => direct.server.records.get(id)?.body)).toEqual(pasted);
+    expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(order);
+    expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
   /** Refuses a paste because of the steps that match, and each of those on its own too. */
   function refuseSteps(isRefused: (change: any) => boolean) {
     direct.server.refuseForGood(isRefused);

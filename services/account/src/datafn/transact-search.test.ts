@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import type { SearchProvider } from '@datafn/server';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import type { AuthFnSession } from 'authfn';
@@ -15,15 +16,18 @@ const change = (name: string, value: object = {}) => ({
 });
 const steps = (...changes: object[]) => ({ atomic: true, steps: changes.map((mutation) => ({ mutation })) });
 const updateIndices = vi.fn<SearchProvider['updateIndices']>();
+const logError = vi.fn();
 
 let server: SyncServer;
 
 beforeEach(async () => {
   updateIndices.mockReset().mockResolvedValue(undefined);
+  logError.mockReset();
   server = await createSyncServer({
     database: memoryAdapter({ debug: false }),
     auth: { authenticate: () => session, authorizeMutation: async () => session },
     searchProvider: { name: 'test', search: async () => [], updateIndices } as SearchProvider,
+    observability: { logger: { error: logError } } as never,
     rateLimit: false
   });
 });
@@ -68,6 +72,16 @@ it('answers that a transaction is stored when the index fails', async () => {
   updateIndices.mockRejectedValue(new Error('No index'));
   expect(await transact(steps(change('first')))).toMatchObject({ ok: true });
   expect(updateIndices).toHaveBeenCalledOnce();
+});
+
+it('logs what kind of failure the index had, without the text it quotes', async () => {
+  const failure = Object.assign(new TypeError('Cannot index "made-up note text"'), { code: 'INDEX_DOWN', status: 503 });
+  updateIndices.mockRejectedValue(failure);
+  expect(await transact(steps(change('first')))).toMatchObject({ ok: true });
+  expect(logError).toHaveBeenCalledWith(expect.stringContaining('Search index update failed'), {
+    failure: { name: 'TypeError', code: 'INDEX_DOWN', status: 503 }
+  });
+  expect(logError.mock.calls.flat().map((part) => inspect(part)).join()).not.toContain('made-up note text');
 });
 
 it('leaves a transaction sent in process to its caller, which indexes it itself', async () => {
