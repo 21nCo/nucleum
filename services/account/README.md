@@ -306,9 +306,9 @@ The account service hosts BillFn under `/billfn/*`. Customer billing routes
 require a full-app-scope AuthFn session (`actorId` as the billing subject;
 cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
 regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
-the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
-403, because the pinned BillFn has no refund authorization of its own. Checkout
-and plan changes are not open to customers yet: `/billfn/checkouts` answers 403
+the separate `BILLFN_OPS_TOKEN`. BillFn requires explicit refund authorization.
+The account service still returns 403 for `/billfn/subscriptions/refund`.
+Checkout and plan changes are not open to customers yet: `/billfn/checkouts` answers 403
 for every price in the catalog, and `/billfn/subscriptions/change` always does.
 Webhook bodies over 256 KiB answer 413 before signature verification.
 

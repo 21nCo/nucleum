@@ -50,8 +50,8 @@ export function isAccountBillingEnabled(env: { BILLFN_ENABLED?: string }): boole
 
 /**
  * Creates BillFn with AuthFn ownership and distinct ingress and reconciliation credentials.
- * `@billfn/core` 0.7.1 refunds a charge for any resolved customer without a separate
- * authorization, so the customer refund route is refused before BillFn reaches a provider.
+ * BillFn requires explicit refund authorization. The account service refuses the
+ * customer refund route before dispatch to preserve its existing 403 response.
  * Plan changes are not available to customers yet, so their route is refused the same way.
  * Checkout is not open yet either: Dodo is mounted without it, for every price.
  */

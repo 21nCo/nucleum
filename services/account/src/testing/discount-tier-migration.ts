@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
-import postgres from "postgres";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import type { Adapter } from "@superfunctions/db";
 import { DISCOUNT_TIER_MODEL } from "../billing/eligibility/discount-tiers.schema";
@@ -13,7 +9,8 @@ import { createCloudflareDatabase } from "../db/cloudflare";
 import { createNodeDatabase } from "../db/node";
 import { createAccountPurges, type AccountPurgeRunResult } from "../datafn/account-purges";
 import type { SyncServer } from "../datafn/server";
-import { onInterrupt, run, waitUntil, type DisposablePostgres } from "./disposable-postgres";
+import { migrateBillfnHistoryPrefix, readBillfnMigrationJournal } from "./billfn-migration-history";
+import { run, waitUntil, type DisposablePostgres } from "./disposable-postgres";
 
 const DATABASE = "discount_tiers_upgrade";
 const MIGRATION_TAG = "0002_billing_discount_tiers";
@@ -39,7 +36,11 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
 
   const importTiers = () => run("npx", ["tsx", "scripts/import-discount-tiers.ts", FIXTURE], options);
 
-  await migrateBefore(databaseUrl, path.join(serviceDir, "drizzle/billfn"));
+  const historyDir = path.join(serviceDir, "drizzle/billfn");
+  const journal = readBillfnMigrationJournal(historyDir);
+  const index = journal.entries.findIndex(({ tag }) => tag === MIGRATION_TAG);
+  assert(index > 0, `${MIGRATION_TAG} must follow the existing BillFn history`);
+  await migrateBillfnHistoryPrefix(databaseUrl, historyDir, journal, index);
   assert.equal(
     sql("SELECT to_regclass('public.queue_billfn_jobs') IS NOT NULL AND to_regclass('public.billing_discount_tiers') IS NULL"),
     "t"
@@ -264,28 +265,4 @@ function assertImportFails(importTiers: () => string, code: string): void {
     assert.doesNotMatch(error.message, /test-|user:/, "The import printed an account identifier");
     return true;
   });
-}
-
-/** Applies the BillFn migrations that precede the discount tier table. */
-async function migrateBefore(databaseUrl: string, historyDir: string): Promise<void> {
-  const folder = mkdtempSync(path.join(tmpdir(), "billfn-before-tiers-"));
-  const removeFolder = () => rmSync(folder, { recursive: true, force: true });
-  const unregister = onInterrupt(removeFolder);
-  const sql = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
-  try {
-    cpSync(historyDir, folder, { recursive: true });
-    const journalFile = path.join(folder, "meta/_journal.json");
-    const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: { tag: string }[] };
-    const index = journal.entries.findIndex(({ tag }) => tag === MIGRATION_TAG);
-    assert(index > 0, `${MIGRATION_TAG} must follow the existing BillFn history`);
-    writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, index) }));
-    await migrate(drizzle(sql), { migrationsFolder: folder, migrationsTable: "__drizzle_migrations_billfn" });
-  } finally {
-    try {
-      await sql.end({ timeout: 5 });
-    } finally {
-      unregister();
-      removeFolder();
-    }
-  }
 }

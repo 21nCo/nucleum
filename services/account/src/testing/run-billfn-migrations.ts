@@ -6,13 +6,14 @@ import { getTableName, type Table } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import * as authfnTables from "../db/generated/authfn-schema";
 import * as billfnTables from "../db/generated/billfn/billfn-schema";
-import { run, startDisposablePostgres } from "./disposable-postgres";
+import { migrateBillfnHistoryPrefix, readBillfnMigrationJournal } from "./billfn-migration-history";
+import { run, startDisposablePostgres, type DisposablePostgres } from "./disposable-postgres";
 import { assertDiscountTierMigration } from "./discount-tier-migration";
 import { assertGeneratedSchemaCurrent } from "./generated-schema";
 
 /**
  * Verifies the BillFn schema and migration history against the pinned
- * `@billfn/core` `getSchema()` (schema version 6, 16 tables): the checked-in
+ * `@billfn/core` `getSchema()` (schema version 7, 17 tables): the checked-in
  * Drizzle schema is the generator's current output and maps every BillFn
  * table under the `billfn` prefix `createBillFn({ namespace: 'billfn' })`
  * uses. Then, in one disposable PostgreSQL container (loopback only, an
@@ -28,12 +29,18 @@ import { assertGeneratedSchemaCurrent } from "./generated-schema";
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/billfn/billfn-schema.ts";
 const billfnSchema = getSchema({ namespace: "billfn" });
+const billfnHistory = {
+  migrationsFolder: path.join(serviceDir, "drizzle/billfn"),
+  migrationsSchema: "drizzle",
+  migrationsTable: "__drizzle_migrations_billfn"
+};
+const billfnMigrations = readMigrationFiles(billfnHistory).length;
+const schemaSixMigrations = 3;
 const historyLength = (folder: string) => readMigrationFiles({ migrationsFolder: path.join(serviceDir, folder) }).length;
-const billfnMigrations = historyLength("drizzle/billfn");
 const authfnMigrations = historyLength("drizzle/authfn");
 
-assert.equal(billfnSchema.version, 6, "@billfn/core is not at BillFn schema version 6");
-assert.equal(billfnSchema.schemas.length, 16, "@billfn/core does not declare 16 BillFn tables");
+assert.equal(billfnSchema.version, 7, "@billfn/core is not at BillFn schema version 7");
+assert.equal(billfnSchema.schemas.length, 17, "@billfn/core does not declare 17 BillFn tables");
 
 const tableName = (modelName: string) => `billfn_${modelName.replace(/[A-Z]/g, "_$&").toLowerCase()}`;
 const columnType = { string: "text", number: "integer", boolean: "boolean", json: "json" } as const;
@@ -78,6 +85,49 @@ const catalog = {
     GROUP BY t.relname, i.relname, x.indisunique`
 } as const;
 
+/** Applies schema 6 from the checked-in history, then upgrades it through the account migration entry point. */
+async function assertSchemaSixUpgrade(pg: DisposablePostgres): Promise<void> {
+  const database = "billfn_schema_six_upgrade";
+  run(pg.docker, ["exec", pg.container, "createdb", "-U", "postgres", database]);
+  const databaseUrl = pg.url(database);
+  const sql = (input: string) => pg.sql(database, input);
+  const journal = readBillfnMigrationJournal(billfnHistory.migrationsFolder);
+  assert.equal(journal.entries[schemaSixMigrations - 1]?.tag, "0002_billing_discount_tiers");
+  await migrateBillfnHistoryPrefix(databaseUrl, billfnHistory.migrationsFolder, journal, schemaSixMigrations);
+
+  const journalCount = () => sql("SELECT count(*) FROM drizzle.__drizzle_migrations_billfn");
+  const tableCount = () => sql(String.raw`SELECT count(*) FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name LIKE 'billfn\_%'`);
+  assert.equal(journalCount(), String(schemaSixMigrations));
+  assert.equal(tableCount(), "16");
+  sql(`INSERT INTO billfn_refunds (id, "billingAccountId", provider, mode, "operationStatus", status, amount, currency, "createdAt", "updatedAt")
+    VALUES ('test-refund', 'test-account', 'dodo', 'custom', 'applied', 'succeeded', 500, 'USD', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO billfn_reconciliation_jobs (id, kind, status, attempts, provider, "createdAt", "updatedAt")
+    VALUES ('test-job', 'notification-history-backfill', 'pending', 1, 'dodo', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO billing_discount_tiers (user_id, tier) VALUES ('test-user', 35);`);
+
+  const readSeededRows = () => sql(`SELECT to_jsonb(refund) - ARRAY['clientAction', 'dispatchReference', 'idempotencyKey', 'reservationId']
+    FROM billfn_refunds AS refund WHERE id = 'test-refund';
+    SELECT to_jsonb(job) - 'deferredHistoryRetry' FROM billfn_reconciliation_jobs AS job WHERE id = 'test-job';
+    SELECT to_jsonb(discount) FROM billing_discount_tiers AS discount WHERE user_id = 'test-user';`);
+  const before = readSeededRows();
+  assert.equal(before.split("\n").length, 3);
+
+  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: databaseUrl };
+  delete env.AUTHFN_DEPLOY_ENVIRONMENT;
+  for (const script of ["billfn:migrate", "billfn:migrate"])
+    run("npm", ["run", "--silent", script], { cwd: serviceDir, env, secrets: [pg.password] });
+
+  assert.equal(journalCount(), String(billfnMigrations));
+  assert.equal(tableCount(), "17");
+  for (const kind of ["columns", "unique", "indexes"] as const) {
+    const actual = new Set(sql(catalog[kind]).split("\n").filter(Boolean));
+    assert.deepEqual(actual, expected[kind], `${database}: BillFn ${kind} do not match getSchema()`);
+  }
+  assert.equal(readSeededRows(), before, `${database}: the upgrade changed existing billing rows`);
+  console.log(`${database}: schema 6 upgraded to all 17 tables and kept the existing refund, reconciliation job and discount tier`);
+}
+
 const pg = await startDisposablePostgres();
 try {
   for (const order of [["billfn:migrate", "authfn:migrate"], ["authfn:migrate", "billfn:migrate"]] as const) {
@@ -110,6 +160,7 @@ try {
         `${expected.columns.size} columns, ${expected.unique.size} unique keys and ${expected.indexes.size} indexes match getSchema()`
     );
   }
+  await assertSchemaSixUpgrade(pg);
   await assertDiscountTierMigration(pg, serviceDir);
 } finally {
   pg.stop();
