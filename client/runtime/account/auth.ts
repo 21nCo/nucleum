@@ -581,8 +581,12 @@ async function resolveUnfencedAuthSession(
       region = stored.region ?? await resolveAccountRegion();
     }
     const reused = region && attempts === 0 ? getKeptSession(region, accountAsked) : undefined;
-    const isKept = () => !reused ||
-      (reused === keptSession && reused.csrf === readAuthFnCsrfToken(reused.region));
+    const isKept = (allowClearedCookie = false) => {
+      if (!reused) return true;
+      if (reused !== keptSession) return false;
+      const csrf = readAuthFnCsrfToken(reused.region);
+      return reused.csrf === csrf || (allowClearedCookie && csrf === undefined);
+    };
     const createClient = () => authClient({
       region,
       isPreventCachedInstance: true,
@@ -599,7 +603,7 @@ async function resolveUnfencedAuthSession(
     let activeSession = session.ok ? session.data.session : undefined;
     answeredActorId = activeSession ? toActorId(activeSession.actorId) : undefined;
     answeredRegion = activeSession?.regionId;
-    if (pathChange && (!(await isAccountStored(true)) || (session.ok && !isKept()))) return startOver();
+    if (pathChange && (!(await isAccountStored(true)) || (session.ok && !isKept(!activeSession)))) return startOver();
     if (options?.signal?.aborted) return { status: "signed-out", storedState };
     if (!session.ok) {
       return resolveFailedAuthSession(storedState, session.error);

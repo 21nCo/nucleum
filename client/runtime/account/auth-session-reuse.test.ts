@@ -351,6 +351,44 @@ describe("the session check of a path change", () => {
   });
 });
 
+describe("a path check for a session ended elsewhere", () => {
+  beforeEach(async () => {
+    await loadFirstAccount();
+    await clientStorage.set(ClientStorageKey.USER, firstAccount);
+    vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "test");
+    document.cookie = "test.csrf=test-csrf";
+    serveSession.mockRejectedValue(new TypeError("Test session request failed"));
+  });
+
+  afterEach(() => {
+    document.cookie = "test.csrf=; max-age=0";
+  });
+
+  it("signs out after one request when the answer clears its cookie", async () => {
+    const clearCookie = async () => {
+      document.cookie = "test.csrf=; max-age=0";
+    };
+    await expect(checkDuring(clearCookie, null, performLoginStatusCheck)).resolves.toBe(false);
+    expect(serveSession).toHaveBeenCalledTimes(1);
+    expect(account.get().dataMode).toBe(UserDataMode.NONE);
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(await storedAccount()).toBeNull();
+  });
+
+  it("starts over when another cookie appears before the answer is used", async () => {
+    const replaceCookie = async () => {
+      document.cookie = "test.csrf=; max-age=0";
+      document.cookie = "test.csrf=test-replacement";
+    };
+    await expect(checkDuring(replaceCookie, null, resolveAuthSession)).resolves.toMatchObject({
+      status: "cached-cloud"
+    });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(await clientStorage.get(ClientStorageKey.USER)).toContain(firstAccount.actorId);
+    expect(await storedAccount()).toMatchObject({ id: firstAccount.actorId });
+  });
+});
+
 describe("a check whose stored account ends during its region lookup", () => {
   beforeEach(async () => {
     await loadFirstAccount();
