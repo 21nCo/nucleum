@@ -23,10 +23,11 @@ import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
-import type {
-  CapturedFileDeletions,
-  FileDeletionCascade,
-  FileDeletionEvents
+import {
+  writeMutations,
+  type CapturedFileDeletions,
+  type FileDeletionCascade,
+  type FileDeletionEvents
 } from './file-deletions.js';
 import {
   appKvAuthorization,
@@ -236,6 +237,30 @@ export async function createSyncServer(
     if (hook.context.session) input.fileDeletions.sweep();
     return hook.response;
   };
+  /** Indexes what a stored transaction changed, which DataFn does for single writes only. The v1 API, in process, does it itself. */
+  const indexTransaction = async (hook: DatafnRouteHookInput<SyncContext>): Promise<Response> => {
+    const { action, context, payload, request, response } = hook;
+    if (!searchProvider || action !== 'transact' || new URL(request.url).hostname === 'datafn.internal') return response;
+    try {
+      const body = await response.clone().json() as { result?: { ok?: boolean } } | null;
+      if (body?.result?.ok !== true) return response;
+      const namespace = context.publicLink?.namespace ?? resolveAccountUserNamespace(requireActorId(context));
+      const scope = { __ns: namespace, ...(input.stores?.directory && regionHeader ? { __region: regionHeader } : {}) };
+      const changes = writeMutations(action, payload).map(({ mutation }) => mutation as { resource: string; id: string; operation: string });
+      for (const resource of new Set(changes.map((change) => change.resource))) {
+        const ids = [...new Set(changes.filter((change) => change.resource === resource).map(({ id }) => id))];
+        const rows = await findScopedRows(scopedDatabase, resource, [{ field: 'id', operator: 'in', value: ids }], namespace);
+        const isGone = (id: string) => !rows.some((row) => row.id === id) &&
+          changes.some((change) => change.id === id && change.resource === resource && change.operation === 'delete');
+        const gone = ids.filter(isGone).map((id) => ({ id, ...scope }));
+        if (rows.length > 0) await searchProvider.updateIndices({ resource, records: rows.map((row) => ({ ...row, ...scope })), operation: 'upsert' });
+        if (gone.length > 0) await searchProvider.updateIndices({ resource, records: gone, operation: 'delete' });
+      }
+    } catch (error) {
+      input.observability?.logger.error('Search index update failed; the transaction stands', { error: String(error) });
+    }
+    return response;
+  };
   const server = await app.createServer<SyncContext>({
     database: input.fileDeletionEvents?.observe(input.database) ?? input.database,
     databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
@@ -332,6 +357,7 @@ export async function createSyncServer(
         answerRejectedCredential,
         answerOtherAccount,
         settleFileDeletions,
+        indexTransaction,
         async ({ response }) => {
           await input.fileDeletionEvents?.settle(input.database, response);
           return response;

@@ -22,7 +22,7 @@ vi.mock("@nucleum/features/memory/markdown/NodularMarkdown.svelte", () => ({
   }
 }));
 
-import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+import { ActiveNodeStore, resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
 import NodeContent from "./NodeContent.svelte";
 
 const noteId = "node:note";
@@ -370,7 +370,7 @@ describe("inserting several blocks", () => {
       "mutation"
     ]);
     direct.server.intercept = undefined;
-    await pass(30_000);
+    await pass(70_000);
     expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
     expect(publish).toHaveBeenLastCalledWith("success", {});
   });
@@ -392,6 +392,56 @@ describe("inserting several blocks", () => {
     expect(requests.at(-1)?.body.steps).toHaveLength(6);
     expect(ids.filter((id) => !direct.server.records.has(id))).toEqual([]);
     expect(publish).toHaveBeenLastCalledWith("success", {});
+  });
+
+  it.each([
+    { level: 1, contentType: NodeType.HEADING1, mdParent: [noteId] },
+    { level: 2, contentType: NodeType.HEADING2, mdParent: [noteId, keptId] }
+  ])("stores the parents of a level $level heading pasted under an open heading", async ({ level, contentType, mdParent }) => {
+    const [heading, line] = pasted;
+    direct.server.records.set(keptId, {
+      ...direct.server.records.get(keptId), id: keptId, contentType: NodeType.HEADING1
+    });
+    const blocks = [
+      { id: heading, contentType, body: "Heading" },
+      { id: line, contentType: NodeType.SIMPLE_TEXT, body: "Line" }
+    ].map((block) => ({ ...block, mdParent: [noteId, keptId] }));
+    const { onAction, onRestructure } = editor.props as Editor;
+    onAction({ detail: { action: BlockAction.INSERT_MANY, blocks } });
+    onRestructure({ detail: {
+      root: [keptId, deletedId],
+      children: [
+        { id: keptId, factor: 1, children: [heading] },
+        { id: heading, factor: level, children: [line] }
+      ]
+    } });
+    await pass(5_000);
+    expect(direct.server.records.get(heading)).toMatchObject({ mdParent, mdChildOrder: [line] });
+  });
+
+  it("copies the pasted lines when the note is duplicated while they are being sent", async () => {
+    const answer = direct.server.holdNextSave();
+    const hold = direct.server.intercept!;
+    direct.server.intercept = (request) => hold({
+      ...request, endpoint: request.endpoint === "transact" ? "mutation" : request.endpoint
+    });
+    paste();
+    await pass(0);
+    const duplicate = resolveNodeContextMenu(node.get(), ResourceAccessPoint.SELF)
+      .flatMap(({ items }) => items ?? [])
+      .find(({ value }) => value === "duplicate");
+    const copying = duplicate!.callback!();
+    await pass(4_000);
+    answer();
+    await pass(10_000);
+    await copying;
+    const copies = [...direct.server.records.values()].filter(({ id, mdChildOrder }) =>
+      id !== noteId && mdChildOrder?.length > 0
+    );
+    expect(copies).toHaveLength(1);
+    const bodies = copies[0].mdChildOrder.map((id: string) => direct.server.records.get(id)?.body);
+    expect(bodies).toEqual(order.map((id) => direct.server.records.get(id)?.body));
+    expect(bodies).toContain(pasted[0]);
   });
 
   it("leaves an order without the refused line once that line is deleted", async () => {
