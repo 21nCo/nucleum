@@ -162,9 +162,12 @@ export const refunds = pgTable(
   {
   amount: integer('amount'),
   billingAccountId: text('billingAccountId').notNull(),
+  clientAction: json('clientAction'),
   createdAt: text('createdAt').notNull(),
   currency: text('currency'),
+  dispatchReference: text('dispatchReference'),
   id: text('id').primaryKey().notNull().unique(),
+  idempotencyKey: text('idempotencyKey'),
   metadata: json('metadata'),
   mode: text('mode').notNull(),
   operationStatus: text('operationStatus').notNull(),
@@ -172,6 +175,7 @@ export const refunds = pgTable(
   providerChargeId: text('providerChargeId'),
   providerRefundId: text('providerRefundId'),
   reason: text('reason'),
+  reservationId: text('reservationId'),
   status: text('status').notNull(),
   subscriptionId: text('subscriptionId'),
   updatedAt: text('updatedAt').notNull(),
@@ -182,6 +186,18 @@ export const refunds = pgTable(
     refunds_subscription_idx: index('refunds_subscription_idx').on(table.subscriptionId, table.updatedAt)
   })
 );
+
+
+export const refundLedgers = pgTable('billfn_refund_ledgers', {
+  chargeTotal: integer('chargeTotal'),
+  createdAt: text('createdAt').notNull(),
+  entries: json('entries').notNull(),
+  id: text('id').primaryKey().notNull().unique(),
+  provider: text('provider').notNull(),
+  reference: text('reference').notNull(),
+  revision: integer('revision').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+});
 
 
 export const subscriptionChangeRequests = pgTable(
@@ -216,6 +232,7 @@ export const reconciliationJobs = pgTable(
   completedAt: text('completedAt'),
   createdAt: text('createdAt').notNull(),
   cursor: text('cursor'),
+  deferredHistoryRetry: text('deferredHistoryRetry'),
   error: text('error'),
   id: text('id').primaryKey().notNull().unique(),
   kind: text('kind').notNull(),
@@ -228,6 +245,7 @@ export const reconciliationJobs = pgTable(
   },
   (table) => ({
     reconciliation_jobs_account_idx: index('reconciliation_jobs_account_idx').on(table.billingAccountId, table.updatedAt),
+    reconciliation_jobs_deferred_history_retry_idx: index('reconciliation_jobs_deferred_history_retry_idx').on(table.deferredHistoryRetry, table.provider, table.status, table.updatedAt),
     reconciliation_jobs_kind_status_idx: index('reconciliation_jobs_kind_status_idx').on(table.kind, table.status, table.updatedAt),
     reconciliation_jobs_subscription_idx: index('reconciliation_jobs_subscription_idx').on(table.subscriptionId, table.updatedAt)
   })
