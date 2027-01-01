@@ -3,7 +3,8 @@ import {
   CollectionLayout,
   CollectionType,
   type ICollectionExpanded,
-  type ICollectionItem
+  type ICollectionItem,
+  type ICollectionItemPropertyValue
 } from "@nucleum/features/collections/collection.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IProperty } from "@nucleum/features/collections/properties/property.type";
@@ -16,7 +17,7 @@ import {
   isNoneResource,
   resourceInList
 } from "@nucleum/datafn/resource.utils";
-import type { ISelectItem } from "@21n/ui/elements/select/select.type";
+import type { ISelectItem, ISelectValue } from "@21n/ui/elements/select/select.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { Product } from "@nucleum/client/config/product.type";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
@@ -25,6 +26,28 @@ import { generateResourceId } from "@nucleum/datafn/id.utils";
 
 export const UNASSIGNED_VALUE = "unassigned";
 export const UNASSIGNED_LABEL = "Unassigned";
+
+type PropertyMetadata = Omit<ICollectionItemPropertyValue, "id">;
+type PropertyRow = Partial<PropertyMetadata> & {
+  id?: unknown;
+  to?: unknown;
+  $relation_metadata?: Partial<PropertyMetadata>;
+};
+
+/** Reads expanded targets, relation rows and already-flat property values in one list. */
+export function normalizePropertyRows(rows: unknown): ICollectionItemPropertyValue[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((entry) => {
+    const row = entry as PropertyRow | null | undefined;
+    const id = row?.to ?? row?.id;
+    if (!row || typeof id !== "string" || !id) return [];
+    if (!row.$relation_metadata && row.to == null && row.value !== undefined) {
+      return [row as ICollectionItemPropertyValue];
+    }
+    const { value, collectionId } = row.$relation_metadata ?? row;
+    return [{ id, value: value ?? null, ...(collectionId != null && { collectionId }) }];
+  });
+}
 
 function resolveGroupingCountKey(value: unknown) {
   if (typeof value === "string") return value;
@@ -66,6 +89,11 @@ export interface IPropertyOption extends ISelectItem {
   color?: number;
 }
 
+function isUnassigned(value: unknown) {
+  return value == null || value === UNASSIGNED_VALUE ||
+    (Array.isArray(value) && value.length === 0);
+}
+
 export function calculateGroupingCounts(
   data: ICollectionItem[],
   propertyId: IRecordId
@@ -78,7 +106,7 @@ export function calculateGroupingCounts(
   if (propertyId) {
     data.forEach((node) => {
       const prop = node.propertyValues?.find(resourceInList(propertyId))?.value;
-      if (!prop || prop === UNASSIGNED_VALUE) {
+      if (isUnassigned(prop)) {
         counts.set(UNASSIGNED_VALUE, (counts.get(UNASSIGNED_VALUE) || 0) + 1);
       } else if (Array.isArray(prop)) {
         prop.forEach((value) => {
@@ -97,25 +125,29 @@ export function calculateGroupingCounts(
 export function filterNodesByPropertyValue(
   data: ICollectionItem[],
   propertyId: IRecordId,
-  value: string
+  value: ISelectValue
 ): ICollectionItem[] {
-  if (value === UNASSIGNED_VALUE) {
-    return data?.filter((node: ICollectionItem) => {
-      const propValue = node.propertyValues?.find(resourceInList(propertyId));
-      return (
-        !propValue ||
-        propValue.value === UNASSIGNED_VALUE ||
-        (Array.isArray(propValue.value) && propValue.value.length === 0)
-      );
-    });
-  }
-  return data?.filter((node: ICollectionItem) => {
-    const prop = node.propertyValues?.find(resourceInList(propertyId));
-    if (!prop?.value) return false;
-    if (Array.isArray(prop.value)) {
-      return prop.value.includes(value);
-    }
-    return prop.value === value;
+  return data?.filter((node) => {
+    const prop = node.propertyValues?.find(resourceInList(propertyId))?.value;
+    if (value === UNASSIGNED_VALUE) return isUnassigned(prop);
+    return Array.isArray(prop) ? prop.some((entry) => entry === value) : prop === value;
+  });
+}
+
+/** Selects items for a property tab, whose switcher can emit string values. */
+export function filterCollectionItemsByTab(
+  items: ICollectionItem[],
+  propertyId: IRecordId | undefined,
+  tab: ISelectValue | undefined
+) {
+  if (!propertyId || tab === undefined || tab === "all") return items;
+  const selected = tab.toString();
+  if (!selected) return [];
+  return items.filter((item) => {
+    const value = item.propertyValues?.find(resourceInList(propertyId))?.value;
+    return Array.isArray(value)
+      ? value.some((entry) => entry?.toString() === selected)
+      : value?.toString() === selected;
   });
 }
 
@@ -158,7 +190,12 @@ export function resolveOptionsForGrouping(
       return [unassignedOption, ...filteredOptions];
     } else return filteredOptions;
   } else {
-    propertyOptions = _resolvePropertyOptions(id, properties, additionalParams);
+    propertyOptions = _resolvePropertyOptions(
+      id,
+      properties,
+      counts,
+      additionalParams
+    );
     const filteredOptions = propertyOptions.filter((option) => {
       const count = counts.get(resolveGroupingCountKey(option.value));
       return count && count > 0;

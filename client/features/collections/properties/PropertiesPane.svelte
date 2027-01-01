@@ -19,6 +19,7 @@
     type ICollectionExpanded,
     type ICollectionItem
   } from "@nucleum/features/collections/collection.type";
+  import { normalizePropertyRows } from "../collection.utils";
   import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -134,7 +135,7 @@
   const multipleTypesList = $derived(paneTypes.multipleTypesList);
   const _types = $derived(resolveSelectedTypes(paneTypes));
   const propertyValues = $derived(
-    signaledItem?.propertyValues ?? $item.propertyValues ?? []
+    normalizePropertyRows(signaledItem?.propertyValues ?? $item.propertyValues)
   );
 
   $effect(() => {

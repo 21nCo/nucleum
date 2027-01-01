@@ -18,6 +18,7 @@
     type ISelectProperty,
     type IUniversalProperty,
     PropertyType,
+    selectOptionsPropertyTypes,
     textPropertyTypes
   } from "@nucleum/features/collections/properties/property.type";
   import { type IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -63,7 +64,7 @@
     item?: ICollectionItem | null;
     parentBgIndex?: number;
     isPropertiesPaneContext?: boolean;
-    context?: "default" | "propertiesPane" | "collectionView";
+    context?: "default" | "propertiesPane" | "collectionView" | "clip";
     isReadOnlyMode?: boolean;
     onChange?: ((event: CustomEvent<any>) => void | Promise<void>) | undefined;
     onNewOption?: ((event: CustomEvent<any>) => void) | undefined;
@@ -95,14 +96,19 @@
   );
 
   function assignDefaultValue(value: IPropertyValue | null) {
+    if (property.type === PropertyType.CHECKBOX && isReadOnlyMode) {
+      return typeof value === "boolean" ? value : null;
+    }
+    if (property.type === PropertyType.NUMBER) {
+      const number = typeof value === "string" ? parseFloat(value) : value;
+      return typeof number === "number" && !Number.isNaN(number) ? number : null;
+    }
+    if (property.type === PropertyType.RATING) {
+      return typeof value === "number" ? value : null;
+    }
     if (property.type === PropertyType.DATE && typeof value === "string") {
       const dateObj = new Date(value);
       value = !isNaN(dateObj.getTime()) ? dateObj : null;
-    } else if (
-      property.type === PropertyType.NUMBER &&
-      typeof value === "string"
-    ) {
-      value = parseFloat(value);
     } else if (
       textPropertyTypes.includes(property.type) &&
       Array.isArray(value)
@@ -120,8 +126,7 @@
       !value ||
       (Array.isArray(value) && value.length === 0) ||
       (property.type === PropertyType.SINGLE_SELECT &&
-        typeof value !== "string") ||
-      (property.type === PropertyType.NUMBER && typeof value !== "number")
+        typeof value !== "string")
     ) {
       value = resolvePropertyDefaultValue(property.type) ?? null;
     }
@@ -255,9 +260,9 @@
   onDestroy(propertyDraft.dispose);
   onDestroy(ratingDraft.dispose);
 
-  function updateRating(value: number) {
+  function updateRating(value: number | null) {
     _value = value;
-    if (property.type === PropertyType.RATING && (property.config?.scale ?? 5) > 6) {
+    if (value !== null && property.type === PropertyType.RATING && (property.config?.scale ?? 5) > 6) {
       ratingDraft.schedule(value);
     }
   }
@@ -305,15 +310,22 @@
           {:else}
             N/A
           {/if}
+        {:else if selectOptionsPropertyTypes.includes(property.type)}
+          {@const selected = resolveSelectedOptions(
+            typeof _value === "string" ? [_value] : _value
+          )}
+          {selected.map((option) => option.label).join(", ") || "N/A"}
+        {:else if property.type === PropertyType.CHECKBOX}
+          {typeof _value === "boolean" ? String(_value) : "N/A"}
         {:else if property.type === PropertyType.RATING && typeof _value === "number"}
           <Rating
             isReadOnlyMode={true}
             avatar={property.config?.avatar}
-            value={_value ?? 0}
+            value={_value}
             count={property.config?.scale ?? 5}
           />
         {:else}
-          {_value && isValidString(_value.toString())
+          {_value === 0 || (_value && isValidString(_value.toString()))
             ? formatValue(_value)
             : "N/A"}
         {/if}
@@ -347,15 +359,16 @@
       {style}
       onChange={handleCheckboxChange}
     />
-  {:else if property.type === PropertyType.RATING && typeof _value === "number"}
+  {:else if property.type === PropertyType.RATING}
     {@const scale = property.config?.scale ?? 5}
     <Rating
       {parentBgIndex}
       label={resolveLabel()}
       {style}
       avatar={property.config?.avatar}
-      bind:value={() => typeof _value === "number" ? _value : 0, updateRating}
+      bind:value={() => typeof _value === "number" ? _value : null, updateRating}
       count={scale}
+      isShowUnassigned={context !== "clip"}
       onChange={scale <= 6 ? onChange : () => { void ratingDraft.flush().catch(() => undefined); }}
     />
   {:else if property.type === PropertyType.SINGLE_SELECT || property.type === PropertyType.MULTI_SELECT || property.type === PropertyType.UNIVERSAL}

@@ -58,10 +58,8 @@
 
   import AddResourceAction from "@nucleum/features/collections/AddResourceAction.svelte";
 
-  import {
-    isNoneResource,
-    resourceInList
-  } from "@nucleum/datafn/resource.utils";
+  import { isNoneResource } from "@nucleum/datafn/resource.utils";
+  import { filterCollectionItemsByTab } from "./collection.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import view from "@21n/ui/environment/view.store";
 
@@ -437,22 +435,7 @@
   }
 
   function resolveViewData(items: ICollectionItem[]) {
-    if (!activeView) return [];
-    const tabBy = activeView.tabBy;
-    if (!tabBy || (tabBy && selectedTab === "all")) {
-      return items;
-    }
-    if (tabBy && selectedTab !== undefined) {
-      return items.filter((x) => {
-        const prop = x.propertyValues?.find(resourceInList(tabBy))?.value;
-        const selectedTabValue = selectedTab?.toString();
-        if (!selectedTabValue) return false;
-        return Array.isArray(prop)
-          ? prop.some((value) => value?.toString() === selectedTabValue)
-          : prop?.toString() === selectedTabValue;
-      });
-    }
-    return items;
+    return activeView ? filterCollectionItemsByTab(items, activeView.tabBy, selectedTab) : [];
   }
 
   function resolveFilteredViewData(items: ICollectionItem[]) {

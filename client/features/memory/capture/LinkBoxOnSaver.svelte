@@ -10,6 +10,7 @@
     isSameResource
   } from "@nucleum/datafn/resource.utils";
   import type { ICollectionItemPropertyValue } from "@nucleum/features/collections/collection.type";
+  import { normalizePropertyRows } from "@nucleum/features/collections/collection.utils";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import type {
     INodeThumb,
@@ -76,18 +77,6 @@
     return (Array.isArray(rows) ? rows : [])
       .map((row: any) => row?.to ?? row?.id ?? row)
       .filter(Boolean) as IRecordId[];
-  }
-
-  function normalizePropertyRows(rows: unknown) {
-    return (Array.isArray(rows) ? rows : []).map((row: any) =>
-      row?.to
-        ? ({
-            id: row.to,
-            value: row.value ?? null,
-            collectionId: row.collectionId
-          } as ICollectionItemPropertyValue)
-        : row
-    ) as ICollectionItemPropertyValue[];
   }
 
   async function queryRelationRowsForNode(nodeId: IRecordId) {

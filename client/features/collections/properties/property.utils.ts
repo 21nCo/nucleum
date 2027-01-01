@@ -123,9 +123,11 @@ export const tabAndGroupableProperties = [
   PropertyType.UNIVERSAL
 ];
 
+/** Resolves grouping options, retaining stored whole-number ratings after a scale change. */
 export function resolvePropertyOptions(
   id: IRecordId,
   properties: IProperty[] | null,
+  counts: ReadonlyMap<string, number>,
   params?: {
     isBoardView?: boolean;
   }
@@ -145,12 +147,17 @@ export function resolvePropertyOptions(
       color: option.color
     }));
   } else if (property.type === PropertyType.RATING) {
-    return [1, 2, 3, 4, 5].map((value) => ({
-      value,
-      label: params?.isBoardView
-        ? property.label + ": " + value.toString()
-        : value.toString()
-    }));
+    return [...counts.keys()]
+      .flatMap((key) => {
+        const value = Number(key);
+        const isRating = Number.isInteger(value) && value >= 0;
+        return isRating && String(value) === key ? [value] : [];
+      })
+      .sort((a, b) => a - b)
+      .map((value) => ({
+        value,
+        label: params?.isBoardView ? `${property.label}: ${value}` : String(value)
+      }));
   } else if (property.type === PropertyType.CHECKBOX) {
     return [
       {

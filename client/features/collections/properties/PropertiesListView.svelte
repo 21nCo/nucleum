@@ -270,6 +270,7 @@
               {property}
               {item}
               isPropertiesPaneContext={isRenderAsColumn}
+              context={context === "clip" ? "clip" : "default"}
               {isReadOnlyMode}
               {parentBgIndex}
               onChange={(e) => emitPropertyValue(property.id, e.detail)}

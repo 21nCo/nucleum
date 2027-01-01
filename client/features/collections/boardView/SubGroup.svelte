@@ -31,7 +31,7 @@
     isApplyCustomColor?: boolean;
     onDropItem?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
-  let isCollapsed = true;
+  let isCollapsed = $state(true);
 
   let _data = $derived(
     filterNodesByPropertyValue(data, view.subGroupBy, subGroup.value)
@@ -63,6 +63,7 @@
 >
   <UnstyledButton
     class="label flex justify-between gap-2 w-full p-1 rounded-md"
+    aria-expanded={!isCollapsed}
     onclick={() => {
       isCollapsed = !isCollapsed;
     }}

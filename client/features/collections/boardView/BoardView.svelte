@@ -23,6 +23,7 @@
   } from "@nucleum/datafn/resource.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
+  import type { ISelectValue } from "@21n/ui/elements/select/select.type";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IActiveCollectionStore } from "../collection.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -30,6 +31,10 @@
     type IPropertyValue,
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
+  import {
+    resolveIsMultiSelectProperty,
+    resolveSelectPropertySelection
+  } from "@nucleum/features/collections/properties/property.utils";
   import {
     forgetRefusedEdits,
     isHoldingSaves,
@@ -64,6 +69,20 @@
 
   /** The latest move of each card; an older one that is refused leaves the card where it is. */
   const latestMoves = new Map<string, object>();
+
+  /** A rating above the current scale can stay in its group but cannot be assigned by a drop. */
+  function wouldAssignAboveScaleRating(
+    propertyId: IRecordId,
+    currentValue: IPropertyValue | null | undefined,
+    destination: ISelectValue | undefined
+  ) {
+    if (typeof destination !== "number" || destination === currentValue) return false;
+    const property = $collection.properties?.find(resourceInList(propertyId));
+    return (
+      property?.type === PropertyType.RATING &&
+      destination > (property.config?.scale ?? 5)
+    );
+  }
 
   async function handleDropItem(e: any) {
     const itemParam = e.detail.item;
@@ -103,6 +122,11 @@
       (property: ICollectionItemPropertyValue) =>
         isSameResource(property.id, view.subGroupBy)
     )?.value;
+
+    if (
+      wouldAssignAboveScaleRating(view.groupBy, currentGroupValue, e.detail.group) ||
+      wouldAssignAboveScaleRating(view.subGroupBy, currentSubGroupValue, e.detail.subGroup)
+    ) return;
 
     const groupValueChange = assignValueIfApplicable(
       currentGroupValue,
@@ -176,51 +200,35 @@
 
     function assignValueIfApplicable(
       currentValue: IPropertyValue | null | undefined,
-      newValue: string,
+      newValue: ISelectValue | undefined,
       nodePropValues: ICollectionItemPropertyValue[],
       propertyId: IRecordId
     ) {
-      if (!propertyId || !newValue) return;
+      if (!propertyId || newValue == null || newValue === "") return;
+      if (currentValue === newValue) return;
+      const selected = Array.isArray(currentValue) ? currentValue : [];
+      if (typeof newValue === "string" && selected.includes(newValue)) return;
 
       const propertyConfig = $collection.properties?.find(
         resourceInList(propertyId)
       );
-      if (!currentValue || typeof currentValue === "string") {
-        if (newValue && currentValue !== newValue) {
-          nodePropValues = nodePropValues.filter(
-            (property: ICollectionItemPropertyValue) =>
-              !isSameResource(property.id, propertyId)
-          );
-          nodePropValues.push({
-            id: propertyId,
-            collectionId: collection.id,
-            value:
-              propertyConfig?.type === PropertyType.MULTI_SELECT
-                ? [newValue]
-                : newValue
-          });
-          return nodePropValues;
-        }
-      } else if (Array.isArray(currentValue)) {
-        if (newValue && !currentValue.includes(newValue)) {
-          nodePropValues = nodePropValues.filter(
-            (property: ICollectionItemPropertyValue) =>
-              !isSameResource(property.id, propertyId)
-          );
-          const newValToBeAssigned =
-            newValue === UNASSIGNED_VALUE
-              ? []
-              : propertyConfig?.type === PropertyType.MULTI_SELECT
-                ? [...currentValue, newValue]
-                : newValue;
-          nodePropValues.push({
-            id: propertyId,
-            collectionId: collection.id,
-            value: newValToBeAssigned
-          });
-          return nodePropValues;
-        }
+      if (!propertyConfig) return;
+      const isMultiSelect = resolveIsMultiSelectProperty(propertyConfig);
+      let value: IPropertyValue | null = newValue;
+      if (newValue === UNASSIGNED_VALUE) {
+        if (currentValue == null || (Array.isArray(currentValue) && !currentValue.length)) return;
+        if (isMultiSelect) value = [];
+        else if (propertyConfig.type === PropertyType.RATING || propertyConfig.type === PropertyType.CHECKBOX) value = null;
+      } else if (isMultiSelect && typeof newValue === "string") {
+        const isSavedText = typeof currentValue === "string" && currentValue !== UNASSIGNED_VALUE;
+        value = isSavedText
+          ? resolveSelectPropertySelection(currentValue, newValue, { isMultiSelect })
+          : [...selected, newValue];
       }
+      return [
+        ...nodePropValues.filter((property) => !isSameResource(property.id, propertyId)),
+        { id: propertyId, collectionId: collection.id, value }
+      ];
     }
   }
 </script>
