@@ -12,7 +12,8 @@ import {
 } from "@nucleum/client/runtime/account/billfn-plan";
 import {
   determineIfActiveSubscriber,
-  determineIfPlanIsActive
+  determineIfPlanIsActive,
+  determineIfSubscriptionExpired
 } from "@nucleum/client/runtime/account/plan.utils";
 import { clearStoredCloudAuthState } from "@nucleum/client/runtime/account/auth";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -135,6 +136,56 @@ afterEach(async () => {
 });
 
 describe("mapEntitlementsToUserPlan", () => {
+  it.each([
+    { priceId: "nucleus_pro_monthly", periodEnd: "2027-01-05T00:00:00.000Z" },
+    { priceId: "nucleus_pro_yearly", periodEnd: "2028-01-05T00:00:00.000Z" },
+    { priceId: "nucleus_pro_yearly", periodEnd: undefined },
+    { priceId: "nucleus_monthly", periodEnd: "2027-01-05T00:00:00.000Z" }
+  ])("maps the billing date and expiration for $priceId with period end $periodEnd", ({ priceId, periodEnd }) => {
+    const proCatalog = createBillingCatalog("test_mode", {
+      monthly: "fake-pro-monthly",
+      yearly: "fake-pro-yearly",
+      firstYearCode: "FAKE-FIRST-YEAR"
+    });
+    const plan = mapEntitlementsToUserPlan(
+      entitlementsOf({}, { subscription: { priceId, currentPeriodEnd: periodEnd } }),
+      proCatalog
+    );
+
+    expect(plan?.entitlementExpiresAt).toEqual(new Date(EXPIRES_AT));
+    const renewalDate = priceId === "nucleus_monthly" ? EXPIRES_AT : periodEnd;
+    expect(plan?.renewalDate).toEqual(renewalDate ? new Date(renewalDate) : undefined);
+  });
+
+  it("checks the entitlement expiration independently of the later Pro billing date", () => {
+    const plan = {
+      plan: PlanType.NUCLEUS,
+      cycle: BillingCycle.MONTHLY,
+      entitlementExpiresAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+      renewalDate: new Date(Date.now() + 24 * 60 * 60 * 1000)
+    };
+
+    expect(determineIfSubscriptionExpired(plan)).toEqual({ isExpired: true, isWithinBuffer: false });
+  });
+
+  it.each([
+    { priceId: "nucleus_monthly", cycle: BillingCycle.MONTHLY, marker: undefined },
+    { priceId: "nucleus_pro_monthly", cycle: BillingCycle.MONTHLY, marker: "nucleus_pro_monthly" },
+    { priceId: "nucleus_pro_yearly", cycle: BillingCycle.YEARLY, marker: "nucleus_pro_yearly" }
+  ])("keeps the Pro marker only for Pro prices ($priceId)", ({ priceId, cycle, marker }) => {
+    const proCatalog = createBillingCatalog("test_mode", {
+      monthly: "fake-pro-monthly",
+      yearly: "fake-pro-yearly",
+      firstYearCode: "FAKE-FIRST-YEAR"
+    });
+    const plan = mapEntitlementsToUserPlan(
+      entitlementsOf({}, { subscription: { priceId } }), proCatalog
+    );
+    expect(plan).toMatchObject({ plan: PlanType.NUCLEUS, status: PlanStatus.ACTIVE, cycle });
+    if (marker) expect(plan?.proPriceId).toBe(marker);
+    else expect(plan).not.toHaveProperty("proPriceId");
+  });
+
   it.each([
     { status: "trialing", hasAccess: true, planStatus: PlanStatus.ACTIVE },
     { status: "active", hasAccess: true, planStatus: PlanStatus.ACTIVE },

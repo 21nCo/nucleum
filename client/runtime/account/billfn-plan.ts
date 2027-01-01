@@ -5,6 +5,7 @@ import {
   BillingCycle,
   PlanStatus,
   PlanType,
+  PRO_PRICE_IDS,
   TrialPlanType,
   type IUserPlan
 } from "@nucleum/schema/account/subscription";
@@ -35,6 +36,8 @@ export interface EntitledUserPlan extends IUserPlan {
   entitlementStatus: EntitlementStatus;
   /** Absent when the entitlement does not end, such as a lifetime plan. */
   entitlementExpiresAt?: Date;
+  /** Only subscriptions on a new Pro price carry this marker. */
+  proPriceId?: (typeof PRO_PRICE_IDS)[number];
 }
 
 const BILLING_CYCLES = {
@@ -134,18 +137,23 @@ function isTrialEntitlement(
 function mapSubscription(
   subscription: Subscription,
   catalogPlan: CatalogPlan
-): Partial<IUserPlan> {
+): Partial<EntitledUserPlan> {
   const price = catalogPlan.prices.find(
     ({ priceId }) => priceId === subscription.priceId
   );
   const isCancelled =
     price?.kind === "subscription" && !subscription.autoRenew;
+  const proPriceId = PRO_PRICE_IDS.find((id) => id === subscription.priceId);
   return {
     cycle: price && BILLING_CYCLES[price.interval],
     paymentDate: toDateValue(subscription.currentPeriodStart),
     provider: PAYMENT_PROVIDERS[subscription.provider],
     isAutoRenew: subscription.autoRenew,
     isCancelled,
+    ...(proPriceId && {
+      proPriceId,
+      renewalDate: toDateValue(subscription.currentPeriodEnd)
+    }),
     ...(isCancelled && { status: PlanStatus.CANCELLED })
   };
 }

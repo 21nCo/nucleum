@@ -4,6 +4,7 @@ import {
   createBillFnError,
   getSchema,
   type BillableSubject,
+  type BillFnCatalog,
   type BillFnInstance,
   type BillFnProviderAdapter
 } from "@billfn/core";
@@ -11,19 +12,21 @@ import { createDodoProvider } from "@billfn/provider-dodo";
 import type { Logger } from "@logfn/core";
 import { readBearerToken } from "@mcpfn/auth";
 import { wrapWithSchema, type Adapter } from "@superfunctions/db";
+import { createRouteContext, PayloadTooLargeError } from "@superfunctions/http";
 import { AuthFnError } from "authfn";
 import { jsonError } from "authfn/http/envelopes";
 import {
   resolveAccountFullAccessActor,
   type AccountFullAccessAuth
 } from "../auth/full-access-session.js";
-import { createBillingCatalog } from "./catalog/catalog.js";
+import { createBillingCatalog, isSoldToNewCustomers } from "./catalog/catalog.js";
 
 /** HTTP mount point for the regional BillFn instance. */
 export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
 const CHECKOUT_ROUTE_PATH = "/checkouts";
+const MAX_CHECKOUT_BODY_BYTES = 16_384;
 const REFUND_ROUTE_PATH = "/subscriptions/refund";
 const CHANGE_ROUTE_PATH = "/subscriptions/change";
 const REFUSED_CAPABILITIES = new Set(["checkout.create", "subscription.refund", "subscription.change"]);
@@ -67,9 +70,10 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     ? createStaticAdminKeyAuthorizer({ token: operationsToken })
     : undefined;
   const dodoEnvironment = env.BILLFN_DODO_ENVIRONMENT === "live_mode" ? "live_mode" : "test_mode";
+  const catalog = createBillingCatalog(dodoEnvironment);
   const billing = createBillFn({
     db: wrapWithSchema(database, getSchema({ namespace: BILLING_NAMESPACE })),
-    catalog: createBillingCatalog(dodoEnvironment),
+    catalog,
     namespace: BILLING_NAMESPACE,
     basePath: ACCOUNT_BILLING_BASE_PATH,
     region: {
@@ -128,14 +132,75 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     }
     const response = await next();
     if (routePath === CHECKOUT_ROUTE_PATH && response.status === PROVIDER_UNSUPPORTED_STATUS) {
-      throw createBillFnError({
-        code: "BILLFN_UNAUTHORIZED",
-        message: "Checkout is not open to customers"
-      });
+      throw checkoutUnavailable();
     }
     return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefusedCapabilities(response) : response;
   });
+  const checkout = billing.router.match("POST", `${ACCOUNT_BILLING_BASE_PATH}${CHECKOUT_ROUTE_PATH}`)?.route;
+  if (checkout) {
+    const handleCheckout = checkout.handler;
+    checkout.handler = async (request, context) => {
+      const body = await readCheckoutBody(request);
+      if (body instanceof Response) return body;
+      refuseRetiredCheckoutPrice(body, catalog);
+      const boundedRequest = new Request(request, { method: "POST", body });
+      subjects.set(boundedRequest, await resolveSubject(request));
+      return handleCheckout(boundedRequest, context);
+    };
+  }
   return billing;
+}
+
+/** Buffers the authenticated checkout body once before sale validation and dispatch. */
+async function readCheckoutBody(request: Request): Promise<string | Response> {
+  try {
+    return await createRouteContext(request, {}, { maxBodyBytes: MAX_CHECKOUT_BODY_BYTES }).text();
+  } catch (error) {
+    if (!(error instanceof PayloadTooLargeError)) {
+      throw createBillFnError({
+        code: "BILLFN_VALIDATION_ERROR",
+        message: "Request body must contain valid JSON"
+      });
+    }
+    return Response.json({
+      ok: false,
+      error: {
+        code: "BILLFN_PAYLOAD_TOO_LARGE",
+        message: `The checkout body may hold at most ${MAX_CHECKOUT_BODY_BYTES} bytes`,
+        status: 413,
+        retryable: false
+      }
+    }, { status: 413 });
+  }
+}
+
+/** Rejects new purchases of retired prices before BillFn creates a checkout. */
+function refuseRetiredCheckoutPrice(json: string, catalog: BillFnCatalog) {
+  let body: unknown;
+  try {
+    body = JSON.parse(json);
+  } catch {
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return;
+  const { priceId, planKey, provider, interval } = body as Record<string, unknown>;
+  if (typeof priceId !== "string") return;
+  const plan = catalog.plans.find((entry) => entry.planKey === planKey);
+  const price = plan?.prices.find((entry) =>
+    entry.priceId === priceId && entry.provider === provider &&
+    (interval === undefined || entry.interval === interval)
+  );
+  if (price && !isSoldToNewCustomers(catalog, price.priceId)) {
+    throw checkoutUnavailable({ priceId: price.priceId, reason: "retired-price" });
+  }
+}
+
+function checkoutUnavailable(details?: { priceId: string; reason: "retired-price" }) {
+  return createBillFnError({
+    code: "BILLFN_UNAUTHORIZED",
+    message: "Checkout is not open to customers",
+    details
+  });
 }
 
 /**

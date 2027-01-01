@@ -3,7 +3,7 @@ import type { Adapter } from "@superfunctions/db";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { createCapturedLogger, type CapturedLogger } from "../testing/logger.js";
-import { createBillingCatalog } from "./catalog/catalog.js";
+import { createBillingCatalog, PRO_DODO_PRODUCTS } from "./catalog/catalog.js";
 import { DISCOUNT_TIERS } from "./catalog/discount-tiers.js";
 import { DISCOUNT_TIER_MODEL } from "./eligibility/discount-tiers.schema.js";
 import { ACCOUNT_BILLING_BASE_PATH, createAccountBillFn } from "./server.js";
@@ -74,7 +74,14 @@ describe("plan prices", () => {
 
   it.each([null, ...DISCOUNT_TIERS])("refuses checkout for every price to an account with the tier %s", async (tier) => {
     if (tier) await database.create({ model: DISCOUNT_TIER_MODEL, data: { userId, tier } });
-    expect(prices).toHaveLength(15);
+    const { monthly, yearly, firstYearCode } = PRO_DODO_PRODUCTS.test_mode;
+    const expectedProIds = [
+      ...(monthly ? ["nucleus_pro_monthly"] : []),
+      ...(yearly && firstYearCode ? ["nucleus_pro_yearly"] : [])
+    ];
+    expect(prices.filter(({ priceId }) => priceId.startsWith("nucleus_pro_")).map(({ priceId }) => priceId))
+      .toEqual(expectedProIds);
+    expect(prices).toHaveLength(15 + expectedProIds.length);
     for (const { planKey, priceId } of prices) await expectCheckoutClosed(await checkout({ planKey, priceId }));
     await expectCheckoutClosed(await checkout({ planKey: "pointron-sync", interval: "month" }));
   });
@@ -134,7 +141,24 @@ describe("plan prices", () => {
 
     it("refuses every discounted price as a plan change, also without the closed route", async () => {
       const discounted = prices.filter(({ eligibility }) => eligibility);
-      expect(discounted).toHaveLength(12);
+      expect(discounted.map(({ priceId }) => priceId).sort()).toEqual([
+        "memotron-sync_lifetime_tier-35",
+        "memotron-sync_lifetime_tier-50",
+        "memotron-sync_yearly_tier-35",
+        "memotron-sync_yearly_tier-50",
+        "nucleus_lifetime_tier-35",
+        "nucleus_lifetime_tier-50",
+        "nucleus_yearly_tier-35",
+        "nucleus_yearly_tier-50",
+        "pointron-sync_lifetime_tier-35",
+        "pointron-sync_lifetime_tier-50",
+        "pointron-sync_yearly_tier-35",
+        "pointron-sync_yearly_tier-50"
+      ]);
+      const { yearly, firstYearCode } = PRO_DODO_PRODUCTS.test_mode;
+      expect(prices.filter(({ priceId }) => priceId === "nucleus_pro_yearly")).toEqual(
+        yearly && firstYearCode ? [{ planKey: "nucleus", priceId: "nucleus_pro_yearly", eligibility: undefined }] : []
+      );
       for (const { priceId: targetPriceId } of discounted) {
         await expect(billing.changeSubscription({
           subject: { actorId: userId },

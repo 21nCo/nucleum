@@ -1,12 +1,21 @@
-import { determineIfPlanIsActive } from "@nucleum/client/runtime/account/plan.utils";
+import {
+  determineIfPlanIsActive,
+  determineIfSubscriptionExpired
+} from "@nucleum/client/runtime/account/plan.utils";
 import { LicenseType } from "@nucleum/client/runtime/account/account.type";
-import { PlanStatus, type IUserPlan } from "@nucleum/schema/account/subscription";
+import type { EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
+import { toDateValue } from "@21n/shared-utils/datetime/date-arithmetic";
 import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
 import { enumToString } from "@21n/shared-utils/text.utils";
-import { BillingCycle, PlanType } from "@nucleum/schema/account/subscription";
+import {
+  BillingCycle,
+  PlanStatus,
+  PlanType,
+  type IUserPlan
+} from "@nucleum/schema/account/subscription";
 import { type IPlan } from "@nucleum/surfaces/subscription/plan-presentation.type";
 
-const plans = import.meta?.env?.VITE_PLANS;
+const plans = import.meta.env?.VITE_PLANS;
 let rates: number[] = [7, 60, 200, 15, 144, 450];
 if (plans) {
   rates = plans.split(",").map((rate: string) => parseInt(rate));
@@ -92,6 +101,81 @@ export const SUBSCRIPTION_PLANS: IPlan[] = [
   }
 ];
 
+type PlanWithProPrice = IUserPlan & Pick<EntitledUserPlan, "proPriceId" | "entitlementExpiresAt">;
+
+/**
+ * Callers pass both resolved Dodo prices and the first-year amount when web
+ * purchases go through BillFn.
+ * Legacy Nucleus customers and Apple purchases keep their existing offer.
+ */
+export function resolveOfferedPlans(
+  currentPlan: PlanWithProPrice | undefined,
+  isAppleContext: boolean,
+  proPrices?: { monthly: number; yearly: number; firstYear: number }
+): IPlan[] {
+  if (!proPrices || isAppleContext || isNucleusCustomer(currentPlan)) {
+    return SUBSCRIPTION_PLANS;
+  }
+  const { monthly, yearly, firstYear } = proPrices;
+  if (
+    ![monthly, yearly, firstYear].every((amount) => Number.isFinite(amount) && amount > 0) ||
+    firstYear >= yearly
+  ) {
+    return SUBSCRIPTION_PLANS;
+  }
+  return [
+    SUBSCRIPTION_PLANS[0],
+    {
+      ...SUBSCRIPTION_PLANS[1],
+      price: {
+        [BillingCycle.MONTHLY]: monthly,
+        [BillingCycle.YEARLY]: yearly
+      },
+      firstYearAmount: firstYear
+    }
+  ];
+}
+
+/** An active renewal can outlive a stale date kept by the legacy payment route. */
+function isNucleusCustomer(plan: PlanWithProPrice | undefined) {
+  if (plan?.plan !== PlanType.NUCLEUS || plan.proPriceId || plan.status === PlanStatus.REFUNDED) {
+    return false;
+  }
+  if (plan.status === PlanStatus.ACTIVE && plan.isAutoRenew) return true;
+  const { isExpired, isWithinBuffer } = determineIfSubscriptionExpired(plan);
+  return !isExpired || !!isWithinBuffer;
+}
+
+/** Percent the yearly price saves against twelve monthly payments. */
+export function resolveYearlySaving({ price }: IPlan) {
+  const monthly = price[BillingCycle.MONTHLY] * 12;
+  return Math.round((1 - price[BillingCycle.YEARLY] / monthly) * 100);
+}
+
+/** What a buyer of a renewing yearly plan pays today, what later years cost, and when it first renews. */
+export function resolveYearlyTerms(
+  { price, firstYearAmount }: IPlan,
+  currentPlan: IUserPlan | undefined,
+  purchaseDate = new Date()
+) {
+  if (firstYearAmount === undefined) return undefined;
+  const yearly = price[BillingCycle.YEARLY];
+  const renewalDate = new Date(purchaseDate);
+  renewalDate.setFullYear(renewalDate.getFullYear() + 1);
+  return {
+    firstYear: currentPlan?.discount?.first ? firstYearAmount : yearly,
+    yearly,
+    renewalDate
+  };
+}
+
+/** The terms of a renewing yearly plan in one sentence, shown before the payment. */
+export function resolveYearlyTermsLabel(
+  terms: NonNullable<ReturnType<typeof resolveYearlyTerms>>
+) {
+  return `$${terms.firstYear} today, then $${terms.yearly} every year from ${parseAndFormatDate(terms.renewalDate)}.`;
+}
+
 export function resolveLicenseString(userInfo: any) {
   if (userInfo?.licenseType) {
     switch (userInfo?.licenseType) {
@@ -169,13 +253,17 @@ export function resolveDiscountLabel(plan: IUserPlan) {
   return null;
 }
 
-export function resolveNextRenewalDate(plan: IUserPlan) {
-  if (
-    !plan?.paymentDate ||
-    plan.plan === PlanType.TRIAL ||
-    plan.cycle === BillingCycle.LIFETIME
-  )
+/** The date a plan renews next, or the end of access for a cancelled Pro plan. */
+export function resolveNextRenewalDate(plan: PlanWithProPrice) {
+  if (!plan || plan.plan === PlanType.TRIAL || plan.cycle === BillingCycle.LIFETIME)
     return null;
+  if (plan.proPriceId) {
+    const accessEnd =
+      plan.status === PlanStatus.CANCELLED ? toDateValue(plan.entitlementExpiresAt) : undefined;
+    const proDate = accessEnd ?? toDateValue(plan.renewalDate);
+    if (proDate) return proDate;
+  }
+  if (!plan.paymentDate) return null;
   const paymentDate = new Date(plan.paymentDate);
   let multiplier = 1;
   if (plan.cycle === BillingCycle.MONTHLY) {
