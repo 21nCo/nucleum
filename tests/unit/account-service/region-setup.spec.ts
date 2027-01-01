@@ -56,7 +56,7 @@ rawInput.isTTY = !scenario.noTerminal;
 rawInput.setRawMode = () => rawInput;
 Object.defineProperty(process, 'stdin', { value: rawInput });
 process.stdout.isTTY = !scenario.noTerminal;
-process.argv = ['node', 'region:setup', ...scenario.args];
+process.argv = [process.execPath, ...scenario.args];
 const entries = scenario.entries ?? {};
 const cloud = scenario.cloud ?? {};
 const operations = { prompts: [], reads: [], writes: [], migrations: [], keyStore: [] };
@@ -113,7 +113,7 @@ childProcess.spawnSync = (command, args, options) => {
     dotenv: options.env.DOTENV_CONFIG_PATH, environment: options.env.DATAFN_DEPLOY_ENVIRONMENT,
     rootCa: options.env.DATAFN_DEV_ROOT_CA_PEM });
   const diagnostic = Object.values(scenario.answers).join(' ');
-  return { status: scenario.migrationFails ? 1 : 0, stdout: diagnostic, stderr: diagnostic, error: new Error(diagnostic) };
+  return scenario.migrationFails ? { status: 1, stdout: diagnostic, stderr: diagnostic } : { status: 0 };
 };
 syncBuiltinESMExports();
 await import(scenario.script);
@@ -184,7 +184,10 @@ describe("regional FileFn setup", () => {
     expect(first.output).toContain("Environment dev, region insouth, Secrets Store test-dev-store.");
     expect(first.output).not.toContain("FILEFN_LIST_CURSOR_KEY");
     expect(first.reads).toEqual([{ path: "/client/v4/accounts/test-dev-account/secrets_store/stores/test-dev-store/secrets", token: `Bearer ${testToken}` }]);
-    expect(Object.values(first.entries)).toEqual([testToken, testMigrationUrl]);
+    expect(first.entries).toEqual({
+      [`dev/test-dev-account/${tokenSetting}`]: testToken,
+      [`dev/insouth/${databaseSetting}`]: testMigrationUrl
+    });
 
     const second = run(["dev", "insouth"], first);
     expect(second.status).toBe(0);
@@ -269,7 +272,10 @@ describe("regional FileFn setup", () => {
     });
     expect(changed.status).toBe(0);
     expect(changed.prompts).toEqual([tokenSetting]);
-    expect(Object.values(changed.entries)).toEqual(["test-replacement-token", testMigrationUrl]);
+    expect(changed.entries).toEqual({
+      [`dev/test-dev-account/${tokenSetting}`]: "test-replacement-token",
+      [`dev/insouth/${databaseSetting}`]: testMigrationUrl
+    });
     expect(changed.writes).toEqual([]);
     const forgotten = run(["dev", "insouth", "--forget"], changed);
     expect(forgotten.status).toBe(0);
