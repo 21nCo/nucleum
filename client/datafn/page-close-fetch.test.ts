@@ -55,4 +55,15 @@ describe("fetchThroughPageClose", () => {
     await post("c".repeat(40_000));
     expect(send.mock.calls[2][1]?.keepalive).toBe(true);
   });
+
+  it("keeps a transaction alive from the start, while the page is still open", async () => {
+    const url = "https://account.example.test/datafn/transact";
+    await fetchThroughPageClose(url, { method: "POST", body: "{}" });
+    expect(send.mock.calls[0][1]).toMatchObject({ body: "{}", keepalive: true });
+  });
+
+  it("sends a transaction past the browser's limit as an ordinary request", async () => {
+    await fetchThroughPageClose("/datafn/transact", { method: "POST", body: "a".repeat(60_001) });
+    expect(send.mock.calls[0][1]?.keepalive).toBeUndefined();
+  });
 });
