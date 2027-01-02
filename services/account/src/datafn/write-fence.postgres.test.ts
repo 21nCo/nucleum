@@ -13,6 +13,7 @@ import {
   startFileDeletionServer
 } from '../testing/file-deletion-server.js';
 import { createFileDeletionCascade } from './file-deletions.js';
+import { resolveAccountUserNamespace } from './namespace.js';
 import { createSyncServer, type SyncServer } from './server.js';
 
 const RUNS = 20;
@@ -53,13 +54,15 @@ function withHolds(database: Adapter) {
     }
   });
   const hold = (): Hold => {
-    const reached = Promise.withResolvers<TransactionAdapter>();
-    const released = Promise.withResolvers<void>();
-    armed = (trx) => {
-      reached.resolve(trx);
-      return released.promise;
-    };
-    return { reached: reached.promise, release: released.resolve };
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const reached = new Promise<TransactionAdapter>((resolve) => {
+      armed = (trx) => {
+        resolve(trx);
+        return released;
+      };
+    });
+    return { reached, release };
   };
   return { held, hold };
 }
@@ -191,7 +194,7 @@ describe('overlapping saves of one account', () => {
 it('stores the receipt in the transaction of the write', async () => {
   const actor = 'test-receipt';
   const { created } = noteChanges('node:test-receipt');
-  const receipt = [{ field: 'mutation_id', op: 'eq' as const, value: 'created' }, { field: 'client_id', op: 'eq' as const, value: created.clientId }];
+  const receipt = [{ field: 'namespace', op: 'eq' as const, value: resolveAccountUserNamespace(actor) }];
   const hold = holdNext();
   const answer = post(servers[0], actor, 'mutation', created);
   try {
