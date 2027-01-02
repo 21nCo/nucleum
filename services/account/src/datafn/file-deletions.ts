@@ -992,6 +992,21 @@ function isFileId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+/**
+ * Creates the commit events plugin for `request` mode. It stores no events:
+ * DataFn only takes its write fence, so the writes of one account run one
+ * after the other and a repeated write finds its receipt inside the
+ * transaction. The secret seals nothing here. It is random, differs between
+ * processes without harm, and is neither stored nor logged.
+ */
+export function createWriteFence(): DatafnCommitEventsPlugin {
+  return datafnCommitEventsPlugin({
+    resources: [FILE_RESOURCE],
+    secret: `${randomUUID()}${randomUUID()}`,
+    onDelete: () => undefined
+  });
+}
+
 /** Pending file deletion events, by whether they name the account whose file they may delete. */
 export interface PendingFileDeletionEvents {
   withAccount: number;

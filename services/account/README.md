@@ -252,8 +252,16 @@ on `request` until the pending row migration (TIDY-682) ships and
 ([TIDY-800](https://linear.app/21n/issue/TIDY-800)), and the removal of
 left-behind copies ([TIDY-1195](https://linear.app/21n/issue/TIDY-1195)) are
 done. FileFn 0.8.4 records failed object removals as displaced objects.
-Reclaiming those copies still needs the separate cleanup. The Worker reads
-the secret only in `commit` mode.
+Reclaiming those copies still needs the separate cleanup.
+
+Both modes take DataFn's write fence, a row per account in
+`__datafn_commit_event_fences` that DataFn creates with the first write: the
+writes of one account run one after the other, and a write with a `clientId`
+and `mutationId` finds and stores its receipt inside its own transaction, so a
+repeated write is recognised even while the first one is still running. Only
+`commit` stores events. In `request` mode the plugin's secret seals nothing, so
+the service makes a random one and neither stores nor logs it. The Worker reads
+`DATAFN_COMMIT_EVENT_SECRET` only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
 `commit` stores one event for the last file and one for each other file an
