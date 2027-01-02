@@ -671,6 +671,46 @@ describe("inserting several blocks", () => {
       expect(pasted.map((id) => sent.filter((other) => other === id).length)).toEqual([1, 1]);
       expect(publish).toHaveBeenLastCalledWith("success", {});
     });
+
+    it("sends what is left of an overwritten change with one new id, so a lost answer cannot undo a newer value", async () => {
+      const edit = (changes: object) =>
+        void node.updateBlock(keptId, changes, { isDebounced: true }).catch(() => undefined);
+      let refuseGroup = () => {};
+      const refused = new Promise<Response>((resolve) => (refuseGroup = () => resolve(refuse("CONFLICT"))));
+      const receipts = new Set<string>();
+      let tries = 0;
+      direct.server.intercept = ({ endpoint, body }) => {
+        if (endpoint === "transact") return refused;
+        if (endpoint !== "mutation") return undefined;
+        tries += 1;
+        if (tries === 3) direct.server.records.get(keptId)!.label = "Newer";
+        const result = [body].flat().map(({ id, mutationId, record }, index) => {
+          if (tries === 1 && index === 0) return { ok: false, errors: [{ code: "INTERNAL", message: "No" }] };
+          if (!receipts.has(mutationId))
+            direct.server.records.set(id, { ...direct.server.records.get(id), ...record, id });
+          if (mutationId) receipts.add(mutationId);
+          return { ok: true };
+        });
+        if (tries === 2) throw new TypeError("Failed to fetch");
+        return Response.json({ ok: true, result });
+      };
+      edit({ body: "Typed", label: "Older" });
+      paste([{ id: keptId, children: [], factor: 6 }]);
+      await pass(0);
+      edit({ body: "Typed on" });
+      refuseGroup();
+      await pass(60_000);
+      const [group, , stored, repeated, ...rest] = writes();
+      const [{ mutationId, record }] = stored.changes;
+      expect(record).toMatchObject({ label: "Older" });
+      expect(record).not.toHaveProperty("body");
+      expect(mutationId).toEqual(expect.any(String));
+      expect(group.changes.map((change) => change.mutationId)).not.toContain(mutationId);
+      expect(repeated).toEqual(stored);
+      expect(rest).toEqual([]);
+      expect(direct.server.records.get(keptId)).toMatchObject({ body: "Typed on", label: "Newer" });
+      expect(publish).toHaveBeenLastCalledWith("success", {});
+    });
   });
 
   it("shows a pasted heading in a heading tree that is already open", async () => {
