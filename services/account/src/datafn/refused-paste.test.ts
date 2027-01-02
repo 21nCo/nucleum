@@ -49,3 +49,15 @@ it('judges the steps of a refused paste again when they are sent on their own wi
   const again = await post('mutation', lines);
   expect(again.map(({ ok, deduped }: { ok: boolean; deduped: boolean }) => [ok, deduped])).toEqual([[true, true], [true, true]]);
 });
+
+it('names a resource without returning its records when it is pulled after the last change', async () => {
+  server = await createSyncServer({
+    database: memoryAdapter({ debug: false }),
+    auth: { authenticate: () => session, authorizeMutation: async () => session },
+    rateLimit: false
+  });
+  expect(await post('mutation', [change('first', {})])).toMatchObject([{ ok: true }]);
+  const pull = (linkTag: string) => post('pull', { clientId: 'nucleum-held-note', cursors: { linkTag }, limit: 1 });
+  expect((await pull('0')).records.linkTag).toHaveLength(1);
+  expect((await pull('2147483647')).records).toEqual({ linkTag: [] });
+});

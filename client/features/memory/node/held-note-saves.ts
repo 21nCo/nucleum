@@ -40,6 +40,9 @@ const MAX_TRANSACTION_BYTES = 4 * 1024 * 1024;
 /** The most records the server returns for one query. */
 const MAX_RECORDS_PER_READ = 100;
 
+/** The highest change number the server can store. */
+const LAST_CURSOR = "2147483647";
+
 const FAILED_TOAST_ID = "held-note-saves-failed";
 
 /** Save messages shared by the app-wide warning and calendar note feedback. */
@@ -697,8 +700,19 @@ function isKeptBlockTakenOut(held: Record<string, unknown>, current: Record<stri
   return stored.some((id) => !next.includes(id) && refusedEdits.has(`${id}|trash`));
 }
 
+/** Takes the fields a later change has stored out of an earlier one of the same record that is sent again. */
+function dropOverwritten(save: HeldSave, { mutation: stored }: HeldSave): HeldSave[] {
+  const fields = Object.entries(save.mutation.record ?? {});
+  const kept = fields.filter(([field]) => field === "id" || !(field in (stored.record ?? {})));
+  if (save.mutation.id !== stored.id || kept.length === fields.length) return [save];
+  const mutation = { ...save.mutation, record: Object.fromEntries(kept) };
+  if (fieldsOf(mutation).length > 0) return [{ ...save, mutation, mutationId: undefined }];
+  save.waiters.forEach((waiter) => waiter.resolve(undefined));
+  return [];
+}
+
 function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
-  const unsaved: HeldSave[] = [];
+  let unsaved: HeldSave[] = [];
   let retryError: unknown;
   let shouldRetry = false;
   let isAnyRefused = false;
@@ -710,6 +724,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
       forgetRefusedEdits(save.mutation.id, fieldsOf(save.mutation));
       remember(save.mutation.id, valuesOf(save.mutation));
       save.waiters.forEach((waiter) => waiter.resolve(undefined));
+      unsaved = unsaved.flatMap((earlier) => dropOverwritten(earlier, save));
       return;
     }
     if (outcome.isReplay) {
@@ -751,7 +766,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     newer.forEach((save) => combine(pending, save));
   }
   if (pending.length === 0 && isAccountOpen(namespace)) isComparing = false;
-  if (shouldRetry) {
+  if (shouldRetry && unsaved.length > 0) {
     failedAttempts += 1;
     schedule(resolveRetryDelay(retryError, failedAttempts));
   } else {
@@ -864,6 +879,17 @@ function transactionOf(batch: HeldSave[]) {
   return { atomic: true, steps: changesOf(batch).map((mutation) => ({ mutation })) };
 }
 
+/**
+ * Has the open lists read again after a transaction, which DataFn does not announce as a change. The cursor lies
+ * after every change, so nothing is returned; a local copy would keep that cursor and must never see it.
+ */
+function refreshOpenLists(batch: HeldSave[]) {
+  if (!isSavingNotesDirectly() || !isAccountOpen(namespace)) return;
+  const cursors = Object.fromEntries(batch.map(({ mutation }) => [mutation.resource, LAST_CURSOR]));
+  void datafn.sync.pull({ clientId: "nucleum-held-note", cursors, limit: 1 })
+    .catch((error) => logger.error({ at: "heldNoteSaves.refreshOpenLists", error }));
+}
+
 /** Keeps a paste together on the wire, including successful steps replayed after a lost answer. */
 async function mutate(batch: HeldSave[]) {
   if (!batch[0].atomicGroup) return datafn.mutate(changesOf(batch));
@@ -871,6 +897,7 @@ async function mutate(batch: HeldSave[]) {
   if (typeof result?.ok !== "boolean") {
     throw Object.assign(new Error("The answer does not say whether the paste is stored"), { code: "UNKNOWN_OUTCOME" });
   }
+  if (result.ok) refreshOpenLists(batch);
   return result.results?.find((step) => !step.ok && !step.rolledBack) ?? result;
 }
 
