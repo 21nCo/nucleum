@@ -5,7 +5,7 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSecrets, listSecrets } from "../../../services/account/scripts/secrets-store-client.mjs";
 
 const account = new URL("../../../services/account/", import.meta.url);
@@ -430,7 +430,7 @@ describe("regional FileFn setup", () => {
 
   it.each([204, 205, 304])("passes a real HTTP %i response without a body to the client", async (status) => {
     const result = await runOverLoopback("GET", (_request, response) => {
-      response.writeHead(status, { "x-test": "kept" }).end();
+      response.writeHead(status, { "x-test": "kept", connection: "close" }).end();
     });
     expect(result).toMatchObject({ signal: null, status: 1, requests: ["GET"] });
     expect(result.output).toContain(`client read HTTP ${status} kept`);
@@ -447,6 +447,10 @@ async function runOverLoopback(method: string, respond: RequestListener) {
     respond(request, response);
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const script = join(directory, "scripts/region-setup.mjs");
   const source = readFileSync(script, "utf8");
@@ -471,20 +475,21 @@ async function runOverLoopback(method: string, respond: RequestListener) {
     cwd: new URL("../../../", import.meta.url),
     timeout: 5_000,
     killSignal: "SIGKILL",
-    stdio: ["pipe", "pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
     env: { CLOUDFLARE_DEV_ACCOUNT_ID: writeTargets.dev.account, ACCOUNT_DEV_SECRETS_STORE_ID: writeTargets.dev.store }
   });
   try {
     let output = "";
+    let written = "";
     child.stdout!.on("data", (chunk) => { output += chunk; });
     child.stderr!.on("data", (chunk) => { output += chunk; });
+    child.stdio[3]!.on("data", (chunk) => { written += chunk; });
     child.stdin!.end(JSON.stringify({ script, args: ["dev", "insouth"], answers, target: writeTargets.dev }));
     const [status, signal] = await once(child, "close");
+    expect(() => JSON.parse(written), output).not.toThrow();
     return { status, signal, output, requests };
   } finally {
     child.kill("SIGKILL");
-    server.closeAllConnections();
-    server.close();
   }
 }
 
