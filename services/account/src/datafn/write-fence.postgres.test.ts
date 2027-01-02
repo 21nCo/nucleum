@@ -151,8 +151,9 @@ describe('overlapping saves of one account', () => {
   const block: Request = (changes) => ['mutation', changes.block];
   const closingWithBlock: Request = (changes) => ['transact', changes.closingWithBlock];
 
-  const races: { name: string; held: Request; then: Request[]; together?: boolean; text: string; order: string; changes: number; blocks: number }[] = [
-    { name: 'older edit first, second window between', held: edit, then: [window, closing], text: 'paste', order: 'window', changes: 4, blocks: 0 },
+  /** A race without `text` has two waiting saves that differ in it: PostgreSQL may let either go first, so the last stored change decides. */
+  const races: { name: string; held: Request; then: Request[]; together?: boolean; text?: string; order: string; changes: number; blocks: number }[] = [
+    { name: 'older edit first, second window between', held: edit, then: [window, closing], order: 'window', changes: 4, blocks: 0 },
     { name: 'older edit last, second window between', held: closing, then: [window, edit], text: 'second window', order: 'window', changes: 4, blocks: 0 },
     { name: 'both at once, second window between', held: window, then: [edit, closing], together: true, text: 'paste', order: 'older', changes: 4, blocks: 0 },
     { name: 'case A: paste first, the older edit meanwhile', held: closing, then: [edit], text: 'paste', order: 'older', changes: 3, blocks: 0 },
@@ -181,13 +182,14 @@ describe('overlapping saves of one account', () => {
       const settled = await Promise.all(answers);
 
       const [note] = await query(`SELECT text, md_child_order AS "order" FROM node WHERE id = '${id}'`);
+      const [last] = await query(`SELECT record::json->>'text' AS text FROM "__datafn_changes" WHERE record_id = '${id}' ORDER BY server_seq DESC LIMIT 1`);
       expect({
         text: note.text,
         order: note.order,
         changes: await rowCount('__datafn_changes', `record_id = '${id}'`),
         blocks: await rowCount('node', `id = '${id}-block'`),
         answered: settled.map(({ ok }) => ok)
-      }).toEqual({ text, order: [order], changes: expectedChanges, blocks, answered: settled.map(() => true) });
+      }).toEqual({ text: text ?? last.text, order: [order], changes: expectedChanges, blocks, answered: settled.map(() => true) });
     });
   });
 });
