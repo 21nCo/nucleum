@@ -1,10 +1,12 @@
 import "@tests/fixtures/match-media";
 import { cleanup, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { datafn } from "@nucleum/datafn/datafn.store";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { BlockAction } from "@nucleum/features/memory/markdown/md.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { forgetRefusedEdits } from "@nucleum/features/memory/node/held-note-saves";
+import { resolveSpaceHeadingQueries } from "@nucleum/features/spaces/space.utils";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
 import {
   pass,
@@ -623,5 +625,77 @@ describe("inserting several blocks", () => {
       expect(direct.server.records.get(deletedId)?.trashedAt).toBe(1);
       expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
     });
+
+    it.each([
+      ["the block", keptId],
+      ["the text of the note", noteId]
+    ])("keeps the newest text when the first change of %s fails once after a refused paste", async (_name, failingId) => {
+      const type = (body: string) => {
+        for (const [id, changes] of [[keptId, { body }], [noteId, { text: body }]] as const)
+          void node.updateBlock(id, changes, { isDebounced: true }).catch(() => undefined);
+      };
+      let refuseGroup = () => {};
+      const refused = new Promise<Response>((resolve) => (refuseGroup = () => resolve(refuse("CONFLICT"))));
+      let hasFailed = false;
+      direct.server.intercept = ({ endpoint, body }) => {
+        if (endpoint === "transact") return refused;
+        if (endpoint !== "mutation" || hasFailed) return undefined;
+        hasFailed = true;
+        const changes = [body].flat();
+        const failing = changes.findIndex(({ id }) => id === failingId);
+        return Response.json({
+          ok: true,
+          result: changes.map(({ id, record }, index) => {
+            if (index === failing) return { ok: false, errors: [{ code: "INTERNAL", message: "No" }] };
+            direct.server.records.set(id, { ...direct.server.records.get(id), ...record, id });
+            return { ok: true };
+          })
+        });
+      };
+      type("Typed");
+      paste([{ id: keptId, children: [], factor: 6 }]);
+      await pass(0);
+      type("Typed on");
+      await pass(0);
+      refuseGroup();
+      await pass(60_000);
+      const [group, separate] = writes();
+      expect(idsOf(group)).toEqual([keptId, noteId, ...pasted, noteId, keptId]);
+      expect(idsOf(separate)).toEqual(idsOf(group));
+      expect(separate.changes.slice(0, 4).map(({ mutationId }) => mutationId))
+        .toEqual(group.changes.slice(0, 4).map(({ mutationId }) => mutationId));
+      expect(direct.server.records.get(keptId)?.body).toBe("Typed on");
+      expect(direct.server.records.get(noteId)?.text).toBe("Typed on");
+      expect(direct.server.records.get(noteId)?.mdChildOrder).toEqual(order);
+      const sent = direct.server.mutations().flat().map(({ id }) => id);
+      expect(pasted.map((id) => sent.filter((other) => other === id).length)).toEqual([1, 1]);
+      expect(publish).toHaveBeenLastCalledWith("success", {});
+    });
+  });
+
+  it("shows a pasted heading in a heading tree that is already open", async () => {
+    direct.server.intercept = ({ endpoint, body }) =>
+      endpoint === "pull"
+        ? Response.json({
+            ok: true,
+            result: {
+              ok: true,
+              records: Object.fromEntries(Object.keys(body.cursors).map((resource) => [resource, []])),
+              deleted: {},
+              cursors: body.cursors
+            }
+          })
+        : undefined;
+    const { blocks } = resolveSpaceHeadingQueries(noteId);
+    const signal = datafn.node.signal(blocks as never);
+    let shown: { id: string }[] = [];
+    const stop = signal.subscribe((value) => (shown = (value as typeof shown) ?? []));
+    await vi.waitFor(() => expect(shown.map(({ id }) => id)).toContain(keptId));
+    paste();
+    await pass(1_000);
+    expect(pasted.filter((id) => direct.server.records.has(id))).toEqual(pasted);
+    await vi.waitFor(() => expect(shown.map(({ id }) => id)).toEqual(expect.arrayContaining(pasted)));
+    stop();
+    signal.dispose();
   });
 });
