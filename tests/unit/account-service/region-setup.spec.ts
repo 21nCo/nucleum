@@ -21,6 +21,12 @@ const fileValues = (environment: string, region: string) => ({
 const devValues = fileValues("DEV", "INSOUTH");
 const answers = { [tokenSetting]: testToken, [databaseSetting]: testMigrationUrl, ...devValues };
 const unusedEnvValue = "test-never-load-this-dotenv-value";
+const productionTarget = { account: "test-production-account", store: "3bc19f61d4d8498d9fa50d7175085316" };
+const writeTargets: Record<string, { account: string; store: string }> = {
+  dev: { account: "test-dev-account", store: "test-dev-store" },
+  pre: productionTarget,
+  live: productionTarget
+};
 
 let directory: string;
 
@@ -101,6 +107,10 @@ globalThis.fetch = async (url, request) => {
       result_info: { total_pages: Math.ceil(names.length / 2) } });
   }
   if (request.method !== 'POST') throw new Error('Unexpected method');
+  const { account, store } = scenario.target;
+  if (parsed.pathname !== '/client/v4/accounts/' + account + '/secrets_store/stores/' + store + '/secrets') {
+    return Response.json({ success: false, errors: [{ message: 'Unexpected write target' }] }, { status: 403 });
+  }
   const [secret] = JSON.parse(request.body);
   operations.writes.push(secret);
   if (scenario.refuse === secret.name || Object.hasOwn(cloud, secret.name)) {
@@ -146,7 +156,7 @@ function run(args: string[] = ["dev", "insouth"], scenario: Scenario = {}) {
   const secretAnswers = { ...answers, ...scenario.answers };
   const result = spawnSync(process.execPath, ["--input-type=module", "--eval", fixture], {
     cwd: new URL("../../../", import.meta.url),
-    input: JSON.stringify({ script: join(directory, "scripts/region-setup.mjs"), args, ...scenario, answers: secretAnswers }),
+    input: JSON.stringify({ script: join(directory, "scripts/region-setup.mjs"), args, ...scenario, answers: secretAnswers, target: writeTargets[args[0]] }),
     encoding: "utf8",
     timeout: 5_000,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
@@ -353,6 +363,24 @@ describe("regional FileFn setup", () => {
     expect(result.status).toBe(0);
     expect(result.entries[databaseEntry]).toBe(replacementUrl);
     expect(result.migrations.map(({ database }) => database)).toEqual([testMigrationUrl]);
+  });
+
+  it.each([
+    ["account", "test-dev-account", "test-other-account"],
+    ["store", "test-dev-store", "test-other-store"]
+  ])("refuses a write sent to another %s", (_part, expected, other) => {
+    instrumentSetup(`
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (url, request) => fetch(
+        request.method === 'POST' ? url.replace(${JSON.stringify(expected)}, ${JSON.stringify(other)}) : url,
+        request
+      );
+    `);
+    const result = run();
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`Could not create ${Object.keys(devValues)[0]}`);
+    expect(result.writes).toEqual([]);
+    expect(result.cloud).toEqual({});
   });
 
   it.each(["GET", "POST"])("times out while reading a stalled Secrets Store %s response", (method) => {
