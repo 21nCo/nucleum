@@ -19,7 +19,7 @@ import type {
 import type {
   AuthFnMultiRegionRegionConfig
 } from "@authfn/multi-region";
-import type { RateLimitConfig, SearchProvider } from "@datafn/server";
+import { takeCommitEventFence, type RateLimitConfig, type SearchProvider } from "@datafn/server";
 import type {
   AuthFnSocialProviderConfig,
   SocialOAuthPluginRuntimeConfig
@@ -268,7 +268,8 @@ const syncWriteChecks = new AsyncLocalStorage<SyncWriteChecks>();
 /**
  * Reads and row locks scoped to a namespace by the `__ns` column, as DataFn
  * scopes its reads. A lock is an update that changes nothing, as DataFn locks
- * a KV row it merges.
+ * a KV row it merges. It takes DataFn's write fence first, as DataFn's own
+ * writes do: the other order deadlocks with them.
  */
 function namespacedReads(database: Adapter): SyncTransactionStart {
   const scoped = wrapWithRowLevelNamespace(database, {
@@ -285,6 +286,7 @@ function namespacedReads(database: Adapter): SyncTransactionStart {
       }),
     find: (model, where, namespace) => findScopedRows(scoped, model, where, namespace),
     lock: async (resource, id, namespace) => {
+      await takeCommitEventFence(database, namespace);
       await scoped.updateMany({
         model: resource,
         where: [{ field: "id", operator: "eq", value: id }],
