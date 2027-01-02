@@ -1,5 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -405,7 +408,85 @@ describe("regional FileFn setup", () => {
     expect(result.output).toContain("Secrets Store request timed out. Run setup again to resume.");
     expect(result.migrations).toEqual([]);
   });
+
+  it.each([
+    ["GET", "stalls"],
+    ["GET", "trickles"],
+    ["POST", "stalls"],
+    ["POST", "trickles"]
+  ])("ends a real %s request whose response body %s", async (method, body) => {
+    const result = await runOverLoopback(method, (_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write("{");
+      if (body === "trickles") {
+        const trickle = setInterval(() => response.write(" "), 20);
+        response.once("close", () => clearInterval(trickle));
+      }
+    });
+    expect(result).toMatchObject({ signal: null, status: 1, requests: [method] });
+    expect(result.output).toContain("Secrets Store request timed out. Run setup again to resume.");
+    expect(result.output).not.toMatch(/^created /m);
+  }, 10_000);
+
+  it.each([204, 205, 304])("passes a real HTTP %i response without a body to the client", async (status) => {
+    const result = await runOverLoopback("GET", (_request, response) => {
+      response.writeHead(status, { "x-test": "kept" }).end();
+    });
+    expect(result).toMatchObject({ signal: null, status: 1, requests: ["GET"] });
+    expect(result.output).toContain(`client read HTTP ${status} kept`);
+    expect(result.output).toContain("Could not list the Secrets Store.");
+  }, 10_000);
 });
+
+/** Runs setup with real fetch, a short real deadline and forced garbage collection against a loopback server. */
+async function runOverLoopback(method: string, respond: RequestListener) {
+  const requests: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.method);
+    request.resume();
+    respond(request, response);
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const script = join(directory, "scripts/region-setup.mjs");
+  const source = readFileSync(script, "utf8");
+  const shortened = source.replace("secretsStoreTimeoutMs = 30_000", "secretsStoreTimeoutMs = 500");
+  expect(shortened).not.toBe(source);
+  writeFileSync(script, shortened);
+  instrumentSetup(`
+    const fetch = globalThis.fetch;
+    globalThis.fetch = (url, request) => request.method === ${JSON.stringify(method)}
+      ? globalThis.networkFetch(url.replace('https://api.cloudflare.com', ${JSON.stringify(origin)}), request)
+      : fetch(url, request);
+    const json = Response.prototype.json;
+    Response.prototype.json = function () {
+      console.log('client read HTTP ' + this.status + ' ' + this.headers.get('x-test'));
+      return json.call(this);
+    };
+    setInterval(() => gc(), 25).unref();
+  `);
+  const child = spawn(process.execPath, [
+    "--expose-gc", "--input-type=module", "--eval", `globalThis.networkFetch = globalThis.fetch;\n${fixture}`
+  ], {
+    cwd: new URL("../../../", import.meta.url),
+    timeout: 5_000,
+    killSignal: "SIGKILL",
+    stdio: ["pipe", "pipe", "pipe", "ignore"],
+    env: { CLOUDFLARE_DEV_ACCOUNT_ID: writeTargets.dev.account, ACCOUNT_DEV_SECRETS_STORE_ID: writeTargets.dev.store }
+  });
+  try {
+    let output = "";
+    child.stdout!.on("data", (chunk) => { output += chunk; });
+    child.stderr!.on("data", (chunk) => { output += chunk; });
+    child.stdin!.end(JSON.stringify({ script, args: ["dev", "insouth"], answers, target: writeTargets.dev }));
+    const [status, signal] = await once(child, "close");
+    return { status, signal, output, requests };
+  } finally {
+    child.kill("SIGKILL");
+    server.closeAllConnections();
+    server.close();
+  }
+}
 
 /** Installs a per-case stand-in before loading the real setup command. */
 function instrumentSetup(source: string) {

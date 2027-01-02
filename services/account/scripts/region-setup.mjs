@@ -99,11 +99,17 @@ async function requiredInput(setting) {
   return value;
 }
 
-/** Gives each sequential setup operation a deadline through pagination and response body reads. */
+/**
+ * Gives each sequential setup operation a deadline through pagination and response body reads.
+ * The body is piped with the signal because Node 22 can lose fetch's own abort link during garbage collection.
+ */
 async function withSecretsStoreDeadline(operation, failureMessage) {
   const signal = AbortSignal.timeout(secretsStoreTimeoutMs);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (url, options) => originalFetch(url, { ...options, signal });
+  globalThis.fetch = async (url, options) => {
+    const response = await originalFetch(url, { ...options, signal });
+    return new Response(response.body?.pipeThrough(new TransformStream(), { signal }), response);
+  };
   try {
     return await operation();
   } catch {
