@@ -616,7 +616,8 @@ function isFinalError(error: unknown): boolean {
     !(error.code === 'CONFLICT' && error.path === 'id');
 }
 
-function writeMutations(
+/** Lists the mutations of a DataFn write payload with their place in it; transact steps may be wrapped or bare. */
+export function writeMutations(
   action: DataFnAction,
   payload: unknown
 ): { slot: number; mutation: unknown }[] {

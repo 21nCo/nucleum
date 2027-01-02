@@ -4,6 +4,7 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { authClient } from "@nucleum/client/runtime/account/auth";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
+import { KEEPALIVE_LIMIT_BYTES } from "@nucleum/datafn/page-close-fetch";
 import { isRateLimitError, resolveRetryDelay } from "@nucleum/datafn/rate-limit";
 import {
   datafnRuntime,
@@ -33,8 +34,14 @@ export const READ_WAIT_LIMIT_MS = 3_000;
 /** The most changes the server takes in one request. */
 const MAX_CHANGES_PER_REQUEST = 500;
 
+/** The most bytes of a paste sent as one transaction, below the 5 MiB the server takes. */
+const MAX_TRANSACTION_BYTES = 4 * 1024 * 1024;
+
 /** The most records the server returns for one query. */
 const MAX_RECORDS_PER_READ = 100;
+
+/** The highest change number the server can store. */
+const LAST_CURSOR = "2147483647";
 
 const FAILED_TOAST_ID = "held-note-saves-failed";
 
@@ -90,6 +97,9 @@ type HeldSave = {
   mutation: HeldMutation;
   waiters: Waiter[];
   isRetry: boolean;
+  atomicGroup?: string;
+  /** The receipt of a pasted change, kept only while the change stays the same. */
+  mutationId?: string;
   /** Sent again once since a refusal although the session is valid; the next such refusal is final. */
   isReplayed?: boolean;
 };
@@ -152,6 +162,11 @@ export function isHoldingSaves() {
   );
 }
 
+/** Whether note writes use the account server without a local copy. */
+export function isSavingNotesDirectly() {
+  return lastRuntime?.mode === "sync-direct" && !get(isPublicLinkOpen);
+}
+
 function tableOf(resource: Resource): ReturnType<typeof datafn.table> {
   return resource === Resource.node ? datafn.node : datafn.table(resource);
 }
@@ -172,6 +187,26 @@ export async function saveNoteMutations(
 ): Promise<unknown> {
   if (!isHoldingSaves()) return tableOf(resource).mutate(mutations);
   return Promise.all(mutations.map((mutation) => hold(resource, mutation)));
+}
+
+/** Whether a paste is small enough, in steps and in bytes, for a single transaction. */
+export function fitsInTransaction(mutations: NoteMutation[]) {
+  return mutations.length <= MAX_CHANGES_PER_REQUEST &&
+    new TextEncoder().encode(JSON.stringify(mutations)).byteLength <= MAX_TRANSACTION_BYTES;
+}
+
+/** Enqueues a paste as a single transaction, with retry receipts that survive a lost answer. */
+export async function saveNoteTransaction(resource: Resource, mutations: NoteMutation[]) {
+  const covered = mutations.filter(({ id }) => coveredRecords.has(id));
+  if (covered.length && !(await verifyHeldSaveAccount(lastRuntime?.namespace))) {
+    toasts.error(noteSaveMessages.refused);
+    throw new ReportedSaveError("Another account's record is shown");
+  }
+  covered.forEach(({ id }) => coveredRecords.delete(id));
+  const atomicGroup = crypto.randomUUID();
+  const saves = mutations.map((mutation) => hold(resource, mutation, atomicGroup));
+  flushHeldSaves();
+  return Promise.all(saves);
 }
 
 /** Flushes waiting edits immediately without resetting an active retry delay. */
@@ -452,7 +487,7 @@ function isFailing() {
   return failedAttempts > 0;
 }
 
-function hold(resource: Resource, input: NoteMutation): Promise<unknown> {
+function hold(resource: Resource, input: NoteMutation, atomicGroup?: string): Promise<unknown> {
   install();
   namespace = lastRuntime?.namespace;
   const { debounceKey: _key, debounceMs, ...mutation } = input;
@@ -460,7 +495,7 @@ function hold(resource: Resource, input: NoteMutation): Promise<unknown> {
     return verifyHeldSaveAccount(namespace).then((verified) => {
       if (verified) {
         coveredRecords.delete(mutation.id);
-        return hold(resource, input);
+        return hold(resource, input, atomicGroup);
       }
       toasts.error(noteSaveMessages.refused);
       throw new ReportedSaveError("Another account's record is shown");
@@ -473,9 +508,12 @@ function hold(resource: Resource, input: NoteMutation): Promise<unknown> {
     const isChanged = combine(pending, {
       mutation: { ...mutation, resource },
       waiters: [{ resolve, reject }],
-      isRetry: false
+      isRetry: false,
+      atomicGroup,
+      mutationId: atomicGroup && crypto.randomUUID()
     });
     publishState();
+    if (atomicGroup) return;
     if (!debounceMs) {
       flushHeldSaves();
       return;
@@ -497,6 +535,10 @@ function schedule(delay: number) {
 
 /** Folds newer values into the last compatible save and reports any change. */
 function combine(list: HeldSave[], next: HeldSave) {
+  if (next.atomicGroup) {
+    list.push(next);
+    return true;
+  }
   for (let index = list.length - 1; index >= 0; index--) {
     const older = list[index];
     if (
@@ -505,6 +547,7 @@ function combine(list: HeldSave[], next: HeldSave) {
     ) {
       continue;
     }
+    if (older.atomicGroup) break;
     const mutation = foldMutations(older.mutation, next.mutation);
     if (mutation) {
       const isChanged = !compareObjects(older.mutation, mutation);
@@ -557,6 +600,21 @@ function requestSend() {
   sending = sendPending();
 }
 
+/** Puts the edits that wait directly before a paste into its transaction while a closing page can still send both. */
+function joinEditsToPaste(saves: HeldSave[]) {
+  const start = saves.findIndex((save) => save.atomicGroup);
+  if (start < 1 || saves.slice(0, start).some(({ mutationId }) => mutationId)) return saves;
+  const { atomicGroup } = saves[start];
+  const isAfter = (save: HeldSave, index: number) => index > start && save.atomicGroup !== atomicGroup;
+  const end = saves.findIndex(isAfter);
+  const rest = end < 0 ? [] : saves.slice(end);
+  const joined = saves.slice(0, saves.length - rest.length).map((save) =>
+    save.atomicGroup ? save : { ...save, atomicGroup, mutationId: crypto.randomUUID() });
+  const bytes = new TextEncoder().encode(JSON.stringify(transactionOf(joined))).byteLength;
+  const fits = joined.length <= MAX_CHANGES_PER_REQUEST && bytes <= KEEPALIVE_LIMIT_BYTES;
+  return fits ? [...joined, ...rest] : saves;
+}
+
 /** Sends one batch at a time and settles it only for the account that owns it. */
 async function sendPending() {
   clearTimeout(timer);
@@ -564,11 +622,15 @@ async function sendPending() {
   isComparing ||= isOtherSignedIn;
   if (pending.length === 0) return;
   if (!isAccountOpen(namespace)) return;
+  if (!isComparing) pending = joinEditsToPaste(pending);
   const limit = isComparing ? MAX_RECORDS_PER_READ : MAX_CHANGES_PER_REQUEST;
-  let batch = pending.slice(0, limit);
+  const group = pending[0].atomicGroup;
+  const boundary = pending.findIndex((save) => save.atomicGroup !== group);
+  const groupEnd = boundary < 0 ? pending.length : boundary;
+  let batch = pending.slice(0, group ? groupEnd : Math.min(groupEnd, limit));
   const sentNamespace = namespace;
   inFlight = batch;
-  pending = pending.slice(limit);
+  pending = pending.slice(batch.length);
   isFlushRequested = pending.length > 0;
   let outcomes: SaveOutcome[] | undefined;
   if (isComparing) {
@@ -590,7 +652,13 @@ async function sendPending() {
   settleBatch(batch, outcomes);
 }
 
-async function readStored(batch: HeldSave[]) {
+async function readStored(batch: HeldSave[]): Promise<Map<string, { id: unknown }>> {
+  if (batch.length > MAX_RECORDS_PER_READ) {
+    const chunks = [];
+    for (let start = 0; start < batch.length; start += MAX_RECORDS_PER_READ)
+      chunks.push(await readStored(batch.slice(start, start + MAX_RECORDS_PER_READ)));
+    return new Map(chunks.flatMap((chunk) => [...chunk]));
+  }
   const ids = batch.map(({ mutation }) => mutation.id);
   const resources = new Set(batch.map(({ mutation }) => mutation.resource));
   const results = (await datafn.query(
@@ -632,11 +700,23 @@ function isKeptBlockTakenOut(held: Record<string, unknown>, current: Record<stri
   return stored.some((id) => !next.includes(id) && refusedEdits.has(`${id}|trash`));
 }
 
+/** Takes the fields a later change has stored out of an earlier one of the same record that is sent again. */
+function dropOverwritten(save: HeldSave, { mutation: stored }: HeldSave): HeldSave[] {
+  const fields = Object.entries(save.mutation.record ?? {});
+  const kept = fields.filter(([field]) => field === "id" || !(field in (stored.record ?? {})));
+  if (save.mutation.id !== stored.id || kept.length === fields.length) return [save];
+  const mutation = { ...save.mutation, record: Object.fromEntries(kept) };
+  if (fieldsOf(mutation).length > 0) return [{ ...save, mutation, mutationId: crypto.randomUUID() }];
+  save.waiters.forEach((waiter) => waiter.resolve(undefined));
+  return [];
+}
+
 function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
-  const unsaved: HeldSave[] = [];
+  let unsaved: HeldSave[] = [];
   let retryError: unknown;
   let shouldRetry = false;
   let isAnyRefused = false;
+  let isSeparated = false;
   batch.forEach((save, index) => {
     const outcome = outcomes[index];
     if (outcome.ok || isAlreadyDeleted(save, outcome.error)) {
@@ -644,6 +724,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
       forgetRefusedEdits(save.mutation.id, fieldsOf(save.mutation));
       remember(save.mutation.id, valuesOf(save.mutation));
       save.waiters.forEach((waiter) => waiter.resolve(undefined));
+      unsaved = unsaved.flatMap((earlier) => dropOverwritten(earlier, save));
       return;
     }
     if (outcome.isReplay) {
@@ -651,9 +732,16 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
       unsaved.push({ ...save, isRetry: true, isReplayed: true });
       return;
     }
+    const isUnknown = !isPermanentError(outcome.error) && !isTransientError(outcome.error);
+    if (save.atomicGroup && (isPermanentError(outcome.error) || (isUnknown && isFailing()))) {
+      isSeparated = true;
+      unsaved.push({ ...save, atomicGroup: undefined });
+      return;
+    }
     if (isAlreadyInserted(save, outcome.error)) {
       unsaved.push({
         ...save,
+        mutationId: undefined,
         mutation: { ...save.mutation, operation: "merge" }
       });
       return;
@@ -678,11 +766,11 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     newer.forEach((save) => combine(pending, save));
   }
   if (pending.length === 0 && isAccountOpen(namespace)) isComparing = false;
-  if (shouldRetry) {
+  if (shouldRetry && unsaved.length > 0) {
     failedAttempts += 1;
     schedule(resolveRetryDelay(retryError, failedAttempts));
   } else {
-    failedAttempts = 0;
+    if (!isSeparated) failedAttempts = 0;
     if (unsaved.length > 0 || isFlushRequested) requestSend();
     else if (pending.length > 0) scheduleHeldSend();
   }
@@ -703,6 +791,7 @@ function isAlreadyInserted(save: HeldSave, error: unknown) {
 /** A block another device deleted first is as gone as this deletion wants it. */
 function isAlreadyDeleted(save: HeldSave, error: unknown) {
   return (
+    !save.atomicGroup &&
     save.mutation.operation === "trash" &&
     (error as { code?: unknown } | null | undefined)?.code === "NOT_FOUND"
   );
@@ -762,6 +851,7 @@ async function sendBatch(
   }
   const isSplit =
     batch.length > 1 &&
+    !batch[0].atomicGroup &&
     !isTransientError(error) &&
     (isPermanentError(error) || isFailing());
   if (!isSplit) return batch.map(() => ({ ok: false, error }));
@@ -777,13 +867,38 @@ async function sendBatch(
   ];
 }
 
-function mutate(batch: HeldSave[]) {
-  return datafn.mutate(
-    batch.map(({ mutation }) => ({
-      ...mutation,
-      version: tableOf(mutation.resource).version
-    }))
-  );
+function changesOf(batch: HeldSave[]) {
+  return batch.map(({ mutation, mutationId }) => ({
+    ...mutation,
+    version: tableOf(mutation.resource).version,
+    ...(mutationId && { clientId: "nucleum-held-note", mutationId })
+  }));
+}
+
+function transactionOf(batch: HeldSave[]) {
+  return { atomic: true, steps: changesOf(batch).map((mutation) => ({ mutation })) };
+}
+
+/**
+ * Has the open lists read again after a transaction, which DataFn does not announce as a change. The cursor lies
+ * after every change, so nothing is returned; a local copy would keep that cursor and must never see it.
+ */
+function refreshOpenLists(batch: HeldSave[]) {
+  if (!isSavingNotesDirectly() || !isAccountOpen(namespace)) return;
+  const cursors = Object.fromEntries(batch.map(({ mutation }) => [mutation.resource, LAST_CURSOR]));
+  void datafn.sync.pull({ clientId: "nucleum-held-note", cursors, limit: 1 })
+    .catch((error) => logger.error({ at: "heldNoteSaves.refreshOpenLists", error }));
+}
+
+/** Keeps a paste together on the wire, including successful steps replayed after a lost answer. */
+async function mutate(batch: HeldSave[]) {
+  if (!batch[0].atomicGroup) return datafn.mutate(changesOf(batch));
+  const result = await datafn.transact(transactionOf(batch)) as { ok: boolean; results?: { ok: boolean; rolledBack?: boolean }[] } | null;
+  if (typeof result?.ok !== "boolean") {
+    throw Object.assign(new Error("The answer does not say whether the paste is stored"), { code: "UNKNOWN_OUTCOME" });
+  }
+  if (result.ok) refreshOpenLists(batch);
+  return result.results?.find((step) => !step.ok && !step.rolledBack) ?? result;
 }
 
 function resolveOutcome(result: unknown): SaveOutcome {
