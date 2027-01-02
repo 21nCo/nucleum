@@ -1,8 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSecrets, listSecrets } from "../../../services/account/scripts/secrets-store-client.mjs";
 
 const account = new URL("../../../services/account/", import.meta.url);
@@ -21,6 +24,12 @@ const fileValues = (environment: string, region: string) => ({
 const devValues = fileValues("DEV", "INSOUTH");
 const answers = { [tokenSetting]: testToken, [databaseSetting]: testMigrationUrl, ...devValues };
 const unusedEnvValue = "test-never-load-this-dotenv-value";
+const productionTarget = { account: "test-production-account", store: "3bc19f61d4d8498d9fa50d7175085316" };
+const writeTargets: Record<string, { account: string; store: string }> = {
+  dev: { account: "test-dev-account", store: "test-dev-store" },
+  pre: productionTarget,
+  live: productionTarget
+};
 
 let directory: string;
 
@@ -101,6 +110,10 @@ globalThis.fetch = async (url, request) => {
       result_info: { total_pages: Math.ceil(names.length / 2) } });
   }
   if (request.method !== 'POST') throw new Error('Unexpected method');
+  const { account, store } = scenario.target;
+  if (parsed.pathname !== '/client/v4/accounts/' + account + '/secrets_store/stores/' + store + '/secrets') {
+    return Response.json({ success: false, errors: [{ message: 'Unexpected write target' }] }, { status: 403 });
+  }
   const [secret] = JSON.parse(request.body);
   operations.writes.push(secret);
   if (scenario.refuse === secret.name || Object.hasOwn(cloud, secret.name)) {
@@ -146,7 +159,7 @@ function run(args: string[] = ["dev", "insouth"], scenario: Scenario = {}) {
   const secretAnswers = { ...answers, ...scenario.answers };
   const result = spawnSync(process.execPath, ["--input-type=module", "--eval", fixture], {
     cwd: new URL("../../../", import.meta.url),
-    input: JSON.stringify({ script: join(directory, "scripts/region-setup.mjs"), args, ...scenario, answers: secretAnswers }),
+    input: JSON.stringify({ script: join(directory, "scripts/region-setup.mjs"), args, ...scenario, answers: secretAnswers, target: writeTargets[args[0]] }),
     encoding: "utf8",
     timeout: 5_000,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
@@ -326,4 +339,163 @@ describe("regional FileFn setup", () => {
     expect(forgotten.writes).toEqual([]);
     expect(forgotten.cloud).toEqual(first.cloud);
   });
+
+  it("migrates the database loaded by setup even if another run changes the stored address", () => {
+    const databaseEntry = `dev/insouth/${databaseSetting}`;
+    const replacementUrl = databaseUrl("test-concurrent-password");
+    instrumentSetup(`
+      const open = globalThis.openTestKeyStore;
+      globalThis.openTestKeyStore = () => {
+        const keys = open();
+        return {
+          ...keys,
+          async get(name) {
+            const value = await keys.get(name);
+            if (name === ${JSON.stringify(databaseEntry)}) {
+              await keys.set(name, ${JSON.stringify(replacementUrl)});
+            }
+            return value;
+          }
+        };
+      };
+    `);
+    const result = run(["dev", "insouth", "--migrate"], {
+      entries: { [`dev/test-dev-account/${tokenSetting}`]: testToken, [databaseEntry]: testMigrationUrl },
+      cloud: devValues
+    });
+    expect(result.status).toBe(0);
+    expect(result.entries[databaseEntry]).toBe(replacementUrl);
+    expect(result.migrations.map(({ database }) => database)).toEqual([testMigrationUrl]);
+  });
+
+  it.each([
+    ["account", "test-dev-account", "test-other-account"],
+    ["store", "test-dev-store", "test-other-store"]
+  ])("refuses a write sent to another %s", (_part, expected, other) => {
+    instrumentSetup(`
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (url, request) => fetch(
+        request.method === 'POST' ? url.replace(${JSON.stringify(expected)}, ${JSON.stringify(other)}) : url,
+        request
+      );
+    `);
+    const result = run();
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`Could not create ${Object.keys(devValues)[0]}`);
+    expect(result.writes).toEqual([]);
+    expect(result.cloud).toEqual({});
+  });
+
+  it.each(["GET", "POST"])("times out while reading a stalled Secrets Store %s response", (method) => {
+    instrumentSetup(`
+      const fetch = globalThis.fetch;
+      AbortSignal.timeout = () => {
+        const deadline = new AbortController();
+        setTimeout(() => deadline.abort(), 20);
+        return deadline.signal;
+      };
+      globalThis.fetch = (url, request) => {
+        if (request.method !== ${JSON.stringify(method)}) return fetch(url, request);
+        return new Response(new ReadableStream({
+          start(body) {
+            request.signal?.addEventListener('abort', () => body.error(request.signal.reason), { once: true });
+          }
+        }));
+      };
+    `);
+    const result = run(["dev", "insouth", "--migrate"]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("Secrets Store request timed out. Run setup again to resume.");
+    expect(result.migrations).toEqual([]);
+  });
+
+  it.each([
+    ["GET", "stalls"],
+    ["GET", "trickles"],
+    ["POST", "stalls"],
+    ["POST", "trickles"]
+  ])("ends a real %s request whose response body %s", async (method, body) => {
+    const result = await runOverLoopback(method, (_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write("{");
+      if (body === "trickles") {
+        const trickle = setInterval(() => response.write(" "), 20);
+        response.once("close", () => clearInterval(trickle));
+      }
+    });
+    expect(result).toMatchObject({ signal: null, status: 1, requests: [method] });
+    expect(result.output).toContain("Secrets Store request timed out. Run setup again to resume.");
+    expect(result.output).not.toMatch(/^created /m);
+  }, 10_000);
+
+  it.each([204, 205, 304])("passes a real HTTP %i response without a body to the client", async (status) => {
+    const result = await runOverLoopback("GET", (_request, response) => {
+      response.writeHead(status, { "x-test": "kept", connection: "close" }).end();
+    });
+    expect(result).toMatchObject({ signal: null, status: 1, requests: ["GET"] });
+    expect(result.output).toContain(`client read HTTP ${status} kept`);
+    expect(result.output).toContain("Could not list the Secrets Store.");
+  }, 10_000);
 });
+
+/** Runs setup with real fetch, a short real deadline and forced garbage collection against a loopback server. */
+async function runOverLoopback(method: string, respond: RequestListener) {
+  const requests: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.method);
+    request.resume();
+    respond(request, response);
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const script = join(directory, "scripts/region-setup.mjs");
+  const source = readFileSync(script, "utf8");
+  const shortened = source.replace("secretsStoreTimeoutMs = 30_000", "secretsStoreTimeoutMs = 500");
+  expect(shortened).not.toBe(source);
+  writeFileSync(script, shortened);
+  instrumentSetup(`
+    const fetch = globalThis.fetch;
+    globalThis.fetch = (url, request) => request.method === ${JSON.stringify(method)}
+      ? globalThis.networkFetch(url.replace('https://api.cloudflare.com', ${JSON.stringify(origin)}), request)
+      : fetch(url, request);
+    const json = Response.prototype.json;
+    Response.prototype.json = function () {
+      console.log('client read HTTP ' + this.status + ' ' + this.headers.get('x-test'));
+      return json.call(this);
+    };
+    setInterval(() => gc(), 25).unref();
+  `);
+  const child = spawn(process.execPath, [
+    "--expose-gc", "--input-type=module", "--eval", `globalThis.networkFetch = globalThis.fetch;\n${fixture}`
+  ], {
+    cwd: new URL("../../../", import.meta.url),
+    timeout: 5_000,
+    killSignal: "SIGKILL",
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
+    env: { CLOUDFLARE_DEV_ACCOUNT_ID: writeTargets.dev.account, ACCOUNT_DEV_SECRETS_STORE_ID: writeTargets.dev.store }
+  });
+  try {
+    let output = "";
+    let written = "";
+    child.stdout!.on("data", (chunk) => { output += chunk; });
+    child.stderr!.on("data", (chunk) => { output += chunk; });
+    child.stdio[3]!.on("data", (chunk) => { written += chunk; });
+    child.stdin!.end(JSON.stringify({ script, args: ["dev", "insouth"], answers, target: writeTargets.dev }));
+    const [status, signal] = await once(child, "close");
+    expect(() => JSON.parse(written), output).not.toThrow();
+    return { status, signal, output, requests };
+  } finally {
+    child.kill("SIGKILL");
+  }
+}
+
+/** Installs a per-case stand-in before loading the real setup command. */
+function instrumentSetup(source: string) {
+  const entry = join(directory, "scripts/region-setup.mjs");
+  cpSync(entry, join(directory, "scripts/region-setup-under-test.mjs"));
+  writeFileSync(entry, `${source}\nawait import('./region-setup-under-test.mjs');\n`);
+}
