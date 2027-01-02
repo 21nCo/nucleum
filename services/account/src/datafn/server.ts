@@ -25,6 +25,7 @@ import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
 import {
+  createWriteFence,
   writeMutations,
   type CapturedFileDeletions,
   type FileDeletionCascade,
@@ -95,7 +96,8 @@ export interface CreateSyncServerInput {
   fileDeletions?: FileDeletionCascade;
   /**
    * Schedules those deletions as DataFn commit events instead. `fileDeletions`
-   * then captures nothing and only retries the rows it already holds.
+   * then captures nothing and only retries the rows it already holds. Without
+   * it DataFn still takes its write fence, but stores no events.
    */
   fileDeletionEvents?: FileDeletionEvents;
   /** Looks up the owner account of a public link. */
@@ -211,7 +213,7 @@ export async function createSyncServer(
           })
         ]
       : []),
-    ...(input.fileDeletionEvents ? [input.fileDeletionEvents.plugin] : [])
+    input.fileDeletionEvents?.plugin ?? createWriteFence()
   ];
   const publicLinks = runtimePublicLinks;
   const scopedDatabase = scopeByNamespace(input.database);
