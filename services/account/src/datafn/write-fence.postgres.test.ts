@@ -129,11 +129,11 @@ beforeAll(async () => {
   })) postgres.sql('postgres', migration.sql.join('\n'));
   const isolation = process.env.TEST_TRANSACTION_ISOLATION;
   if (isolation) postgres.sql('postgres', `ALTER DATABASE postgres SET default_transaction_isolation = '${isolation}'`);
-  databases = [0, 1, 2].map(() => createNodeSyncDatabase(postgres.url('postgres')));
-  observer = databases[2];
+  databases = [0, 1, 2, 3].map(() => createNodeSyncDatabase(postgres.url('postgres')));
+  observer = databases[3];
   const { held, hold } = withHolds(databases[0].adapter);
   holdNext = hold;
-  servers = [await startRequestModeServer(held), await startRequestModeServer(databases[1].adapter)];
+  servers = [await startRequestModeServer(held), await startRequestModeServer(databases[1].adapter), await startRequestModeServer(databases[2].adapter)];
 }, 120_000);
 
 afterAll(async () => {
@@ -151,7 +151,8 @@ describe('overlapping saves of one account', () => {
   const block: Request = (changes) => ['mutation', changes.block];
   const closingWithBlock: Request = (changes) => ['transact', changes.closingWithBlock];
 
-  /** A race without `text` has two waiting saves that differ in it: PostgreSQL may let either go first, so the last stored change decides. */
+  /** A race without `text` has two waiting saves that differ in it: PostgreSQL may let either go first, so both orders are right. */
+  const eitherOrder = [['paste', 'second window'], ['second window', 'paste']].map((saves) => ['start', 'older edit', ...saves]);
   const races: { name: string; held: Request; then: Request[]; together?: boolean; text?: string; order: string; changes: number; blocks: number }[] = [
     { name: 'older edit first, second window between', held: edit, then: [window, closing], order: 'window', changes: 4, blocks: 0 },
     { name: 'older edit last, second window between', held: closing, then: [window, edit], text: 'second window', order: 'window', changes: 4, blocks: 0 },
@@ -172,7 +173,7 @@ describe('overlapping saves of one account', () => {
       try {
         await hold.reached;
         for (const [index, request] of then.entries()) {
-          answers.push(post(servers[1], actor, ...request(changes)));
+          answers.push(post(servers[index + 1], actor, ...request(changes)));
           if (!together) await untilWaiting(index + 1);
         }
         await untilWaiting(then.length);
@@ -182,14 +183,15 @@ describe('overlapping saves of one account', () => {
       const settled = await Promise.all(answers);
 
       const [note] = await query(`SELECT text, md_child_order AS "order" FROM node WHERE id = '${id}'`);
-      const [last] = await query(`SELECT record::json->>'text' AS text FROM "__datafn_changes" WHERE record_id = '${id}' ORDER BY server_seq DESC LIMIT 1`);
+      const stored = (await query(`SELECT record::json->>'text' AS text FROM "__datafn_changes" WHERE record_id = '${id}' ORDER BY server_seq`)).map((change) => change.text);
+      if (!text) expect(eitherOrder).toContainEqual(stored);
       expect({
         text: note.text,
         order: note.order,
         changes: await rowCount('__datafn_changes', `record_id = '${id}'`),
         blocks: await rowCount('node', `id = '${id}-block'`),
         answered: settled.map(({ ok }) => ok)
-      }).toEqual({ text: text ?? last.text, order: [order], changes: expectedChanges, blocks, answered: settled.map(() => true) });
+      }).toEqual({ text: text ?? stored.at(-1), order: [order], changes: expectedChanges, blocks, answered: settled.map(() => true) });
     });
   });
 });

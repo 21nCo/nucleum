@@ -258,7 +258,10 @@ Both modes take DataFn's write fence, a row per account in
 `__datafn_commit_event_fences` that DataFn creates with the first write: the
 writes of one account run one after the other, and a write with a `clientId`
 and `mutationId` finds and stores its receipt inside its own transaction, so a
-repeated write is recognised even while the first one is still running. Only
+repeated write is recognised even while the first one is still running.
+A single `unrelate` that deletes no watched row does not take the fence. The
+fence is made for PostgreSQL's default isolation, `READ COMMITTED`: under
+`REPEATABLE READ` a save that waited can be refused. Only
 `commit` stores events. In `request` mode the plugin's secret seals nothing, so
 the service makes a random one and neither stores nor logs it. The Worker reads
 `DATAFN_COMMIT_EVENT_SECRET` only in `commit` mode.
