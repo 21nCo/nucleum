@@ -706,7 +706,7 @@ function dropOverwritten(save: HeldSave, { mutation: stored }: HeldSave): HeldSa
   const kept = fields.filter(([field]) => field === "id" || !(field in (stored.record ?? {})));
   if (save.mutation.id !== stored.id || kept.length === fields.length) return [save];
   const mutation = { ...save.mutation, record: Object.fromEntries(kept) };
-  if (fieldsOf(mutation).length > 0) return [{ ...save, mutation, mutationId: undefined }];
+  if (fieldsOf(mutation).length > 0) return [{ ...save, mutation, mutationId: crypto.randomUUID() }];
   save.waiters.forEach((waiter) => waiter.resolve(undefined));
   return [];
 }

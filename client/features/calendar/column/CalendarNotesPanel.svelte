@@ -55,7 +55,8 @@
   let node = $state<IActiveNodeStore | undefined>(undefined);
   const captureStore = ActiveCaptureStore.resolve(mdId);
   const isSyncing = $derived(
-    $nucleumDatafnStatus.status === "syncing" ||
+    ($nucleumDatafnStatus.status === "syncing" &&
+      $nucleumDatafnStatus.nucleumMode !== "sync-direct") ||
       $nucleumDatafnStatus.status === "starting"
   );
   const isFullScreenActive = $derived(
