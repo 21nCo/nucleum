@@ -21,6 +21,7 @@ const WAIT_ATTEMPTS = 2_000;
 const runs = Array.from({ length: RUNS }, (_, index) => index + 1);
 
 type Database = ReturnType<typeof createNodeSyncDatabase>;
+type Route = Parameters<typeof postAs>[2];
 type Body = { result: { ok: boolean; deduped?: boolean; results?: { ok: boolean; deduped?: boolean }[] } };
 
 /** A transaction that has done its work and is kept from committing. */
@@ -97,7 +98,7 @@ async function untilWaiting(count: number, attempts = WAIT_ATTEMPTS): Promise<vo
 const rowCount = async (table: string, filter: string) =>
   Number((await query(`SELECT count(*)::int AS rows FROM "${table}" WHERE ${filter}`))[0].rows);
 
-async function post(server: SyncServer, actor: string, route: 'mutation' | 'transact', body: unknown) {
+async function post(server: SyncServer, actor: string, route: Route, body: unknown) {
   const response = await postAs(server, actor, route, body);
   return (await response.json() as Body).result;
 }
@@ -143,7 +144,7 @@ afterAll(async () => {
 
 describe('overlapping saves of one account', () => {
   type Changes = ReturnType<typeof noteChanges>;
-  type Request = (changes: Changes) => ['mutation' | 'transact', unknown];
+  type Request = (changes: Changes) => [Route, unknown];
   const edit: Request = (changes) => ['mutation', changes.edit];
   const window: Request = (changes) => ['mutation', changes.window];
   const closing: Request = (changes) => ['transact', changes.closing];
@@ -208,20 +209,26 @@ it('stores the receipt in the transaction of the write', async () => {
   expect(await observer.adapter.internal.findMany('__datafn_idempotency', receipt)).toHaveLength(1);
 });
 
-it.each([
+describe.each([
   { mode: 'request', events: 0, pending: 1 },
   { mode: 'commit', events: 1, pending: 0 }
-])('schedules a file deletion only the $mode way', async ({ mode, events, pending }) => {
-  const actor = `test-deletion-${mode}`;
-  const id = `file:${actor}`;
-  const server = mode === 'request' ? servers[1] : await startFileDeletionServer(databases[1].adapter);
-  try {
-    expect(await post(server, actor, 'mutation', insertTestFile(id, `file_${mode}`))).toMatchObject({ ok: true });
-    expect(await post(server, actor, 'mutation', fileTestMutation('delete', id))).toMatchObject({ ok: true });
-    expect(await rowCount('file', `id = '${id}'`)).toBe(0);
-    expect(await rowCount('__datafn_commit_events', `record_id = '${id}'`)).toBe(events);
-    expect(await rowCount('account_file_deletions', `record_id = '${id}'`)).toBe(pending);
-  } finally {
-    if (mode === 'commit') await server.close();
-  }
+])('in $mode mode', ({ mode, events, pending }) => {
+  it.each<{ route: Route; body: (mutation: object) => unknown }>([
+    { route: 'mutation', body: (mutation) => mutation },
+    { route: 'push', body: (mutation) => ({ clientId: 'file-deletion-events-test', mutations: [mutation] }) },
+    { route: 'transact', body: (mutation) => ({ atomic: true, steps: [{ mutation }] }) }
+  ])('a $route schedules a file deletion only the $mode way', async ({ route, body }) => {
+    const actor = `test-deletion-${mode}-${route}`;
+    const id = `file:${actor}`;
+    const server = mode === 'request' ? servers[1] : await startFileDeletionServer(databases[1].adapter);
+    try {
+      expect(await post(server, actor, 'mutation', insertTestFile(id, `file_${mode}_${route}`))).toMatchObject({ ok: true });
+      expect(await post(server, actor, route, body(fileTestMutation('delete', id)))).toMatchObject({ ok: true });
+      expect(await rowCount('file', `id = '${id}'`)).toBe(0);
+      expect(await rowCount('__datafn_commit_events', `record_id = '${id}'`)).toBe(events);
+      expect(await rowCount('account_file_deletions', `record_id = '${id}'`)).toBe(pending);
+    } finally {
+      if (mode === 'commit') await server.close();
+    }
+  });
 });
